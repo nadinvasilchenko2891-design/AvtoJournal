@@ -1,0 +1,96 @@
+package com.avtojournal.ui
+
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.Handyman
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.LocalCarWash
+import androidx.compose.material.icons.filled.LocalGasStation
+import androidx.compose.material.icons.filled.Receipt
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.TireRepair
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.avtojournal.AppContainer
+import com.avtojournal.data.RecordType
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+val LocalAppContainer = staticCompositionLocalOf<AppContainer> { error("AppContainer не задан") }
+
+/** Создаёт ViewModel с доступом к контейнеру зависимостей. */
+@Composable
+inline fun <reified VM : ViewModel> appViewModel(
+    key: String? = null,
+    crossinline create: (AppContainer) -> VM,
+): VM {
+    val c = LocalAppContainer.current
+    return viewModel(key = key, factory = viewModelFactory { initializer { create(c) } })
+}
+
+object Fmt {
+    private val ru = Locale("ru")
+    private val dateTime = SimpleDateFormat("dd.MM.yyyy  HH:mm", ru)
+    private val date = SimpleDateFormat("dd.MM.yyyy", ru)
+    private val time = SimpleDateFormat("HH:mm", ru)
+    private val month = SimpleDateFormat("LLLL yyyy", ru)
+    private val fileStamp = SimpleDateFormat("yyyy-MM-dd_HH-mm", ru)
+
+    fun dateTime(t: Long): String = dateTime.format(Date(t))
+    fun date(t: Long): String = date.format(Date(t))
+    fun time(t: Long): String = time.format(Date(t))
+    fun month(t: Long): String = month.format(Date(t)).replaceFirstChar { it.titlecase(ru) }
+    fun fileStamp(t: Long): String = fileStamp.format(Date(t))
+
+    fun money(v: Double, currency: String): String {
+        val s = if (v % 1.0 == 0.0) String.format(ru, "%,.0f", v) else String.format(ru, "%,.2f", v)
+        return "$s $currency"
+    }
+
+    fun number(v: Int): String = String.format(ru, "%,d", v)
+}
+
+/** Разбор чисел, введённых пользователем («1 250,50» → 1250.5). */
+fun parseDouble(s: String): Double? =
+    s.filterNot { it.isWhitespace() || it == ' ' || it == ' ' }
+        .replace(',', '.')
+        .takeIf { it.isNotBlank() }
+        ?.toDoubleOrNull()
+
+fun parseInt(s: String): Int? = s.filter { it.isDigit() }.takeIf { it.isNotBlank() }?.toIntOrNull()
+
+fun Double.asInput(): String = if (this % 1.0 == 0.0) this.toLong().toString() else this.toString()
+
+val RecordType.icon: ImageVector
+    get() = when (this) {
+        RecordType.REPAIR -> Icons.Filled.Handyman
+        RecordType.SERVICE -> Icons.Filled.Build
+        RecordType.PARTS -> Icons.Filled.Inventory2
+        RecordType.FUEL -> Icons.Filled.LocalGasStation
+        RecordType.TIRES -> Icons.Filled.TireRepair
+        RecordType.WASH -> Icons.Filled.LocalCarWash
+        RecordType.INSURANCE -> Icons.Filled.Security
+        RecordType.FINE -> Icons.Filled.Gavel
+        RecordType.OTHER -> Icons.Filled.Receipt
+    }
+
+val RecordType.color: Color
+    get() = when (this) {
+        RecordType.REPAIR -> Color(0xFFE53935)
+        RecordType.SERVICE -> Color(0xFF1E88E5)
+        RecordType.PARTS -> Color(0xFF8E24AA)
+        RecordType.FUEL -> Color(0xFF43A047)
+        RecordType.TIRES -> Color(0xFF546E7A)
+        RecordType.WASH -> Color(0xFF00ACC1)
+        RecordType.INSURANCE -> Color(0xFF3949AB)
+        RecordType.FINE -> Color(0xFFF4511E)
+        RecordType.OTHER -> Color(0xFF757575)
+    }
