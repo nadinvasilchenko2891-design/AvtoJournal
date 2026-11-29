@@ -90,8 +90,7 @@ fun CarBottomBar(
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     Box(
                         Modifier
-                            .offset(y = (-14).dp)
-                            .size(58.dp)
+                            .size(54.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primary)
                             .clickable(role = Role.Button, onClick = onAdd)
