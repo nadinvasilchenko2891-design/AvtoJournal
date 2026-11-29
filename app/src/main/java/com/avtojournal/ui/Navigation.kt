@@ -1,11 +1,13 @@
 package com.avtojournal.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.avtojournal.ui.document.DocumentEditScreen
 import com.avtojournal.ui.record.RecordEditScreen
 import com.avtojournal.ui.settings.SettingsScreen
 import com.avtojournal.ui.vehicle.VehicleDetailScreen
@@ -17,18 +19,33 @@ object Routes {
     const val SETTINGS = "settings"
     const val VEHICLE = "vehicle/{id}"
     const val VEHICLE_EDIT = "vehicle_edit?id={id}"
-    const val RECORD_EDIT = "record_edit/{vehicleId}?id={id}"
+    const val RECORD_EDIT = "record_edit/{vehicleId}?id={id}&copy={copy}"
+    const val DOCUMENT_EDIT = "document_edit/{vehicleId}?id={id}"
 
     fun vehicle(id: String) = "vehicle/$id"
     fun vehicleEdit(id: String? = null) = if (id == null) "vehicle_edit" else "vehicle_edit?id=$id"
-    fun recordEdit(vehicleId: String, id: String? = null) =
-        if (id == null) "record_edit/$vehicleId" else "record_edit/$vehicleId?id=$id"
+    fun recordEdit(vehicleId: String, id: String? = null, copyFrom: String? = null) = buildString {
+        append("record_edit/$vehicleId")
+        val params = listOfNotNull(id?.let { "id=$it" }, copyFrom?.let { "copy=$it" })
+        if (params.isNotEmpty()) append("?" + params.joinToString("&"))
+    }
+    fun documentEdit(vehicleId: String, id: String? = null) =
+        if (id == null) "document_edit/$vehicleId" else "document_edit/$vehicleId?id=$id"
 }
 
 @Composable
-fun AppNavHost() {
+fun AppNavHost(openVehicleId: String? = null, onOpenVehicleConsumed: () -> Unit = {}) {
     val nav = rememberNavController()
-    val optionalId = navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null }
+    fun optional(name: String) = navArgument(name) { type = NavType.StringType; nullable = true; defaultValue = null }
+
+    // Открытие машины из уведомления
+    LaunchedEffect(openVehicleId) {
+        if (openVehicleId != null) {
+            nav.popBackStack(Routes.VEHICLES, inclusive = false)
+            nav.navigate(Routes.vehicle(openVehicleId))
+            onOpenVehicleConsumed()
+        }
+    }
 
     NavHost(navController = nav, startDestination = Routes.VEHICLES) {
         composable(Routes.VEHICLES) {
@@ -38,7 +55,7 @@ fun AppNavHost() {
                 onSettings = { nav.navigate(Routes.SETTINGS) },
             )
         }
-        composable(Routes.VEHICLE_EDIT, arguments = listOf(optionalId)) { entry ->
+        composable(Routes.VEHICLE_EDIT, arguments = listOf(optional("id"))) { entry ->
             VehicleEditScreen(
                 vehicleId = entry.arguments?.getString("id"),
                 onDone = { nav.popBackStack() },
@@ -52,12 +69,26 @@ fun AppNavHost() {
                 onEdit = { nav.navigate(Routes.vehicleEdit(id)) },
                 onAddRecord = { nav.navigate(Routes.recordEdit(id)) },
                 onOpenRecord = { nav.navigate(Routes.recordEdit(id, it)) },
+                onOpenDocument = { nav.navigate(Routes.documentEdit(id, it)) },
             )
         }
-        composable(Routes.RECORD_EDIT, arguments = listOf(optionalId)) { entry ->
+        composable(Routes.RECORD_EDIT, arguments = listOf(optional("id"), optional("copy"))) { entry ->
+            val vehicleId = entry.arguments?.getString("vehicleId")!!
             RecordEditScreen(
-                vehicleId = entry.arguments?.getString("vehicleId")!!,
+                vehicleId = vehicleId,
                 recordId = entry.arguments?.getString("id"),
+                copyFromId = entry.arguments?.getString("copy"),
+                onDone = { nav.popBackStack() },
+                onRepeat = { fromId ->
+                    nav.popBackStack()
+                    nav.navigate(Routes.recordEdit(vehicleId, copyFrom = fromId))
+                },
+            )
+        }
+        composable(Routes.DOCUMENT_EDIT, arguments = listOf(optional("id"))) { entry ->
+            DocumentEditScreen(
+                vehicleId = entry.arguments?.getString("vehicleId")!!,
+                documentId = entry.arguments?.getString("id"),
                 onDone = { nav.popBackStack() },
             )
         }

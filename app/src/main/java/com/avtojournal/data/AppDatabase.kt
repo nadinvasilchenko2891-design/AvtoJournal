@@ -4,10 +4,16 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [Vehicle::class, CarRecord::class, Photo::class, Reminder::class],
-    version = 1,
+    entities = [
+        Vehicle::class, CarRecord::class, Photo::class, Reminder::class,
+        Part::class, MaintenanceItem::class, CarDocument::class, DocumentPhoto::class,
+        TireSet::class, OdometerReading::class,
+    ],
+    version = 2,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -15,11 +21,92 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun recordDao(): RecordDao
     abstract fun photoDao(): PhotoDao
     abstract fun reminderDao(): ReminderDao
+    abstract fun partDao(): PartDao
+    abstract fun maintenanceDao(): MaintenanceDao
+    abstract fun documentDao(): DocumentDao
+    abstract fun documentPhotoDao(): DocumentPhotoDao
+    abstract fun tireDao(): TireDao
+    abstract fun odometerDao(): OdometerDao
 
     companion object {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "avtojournal.db")
-                // При изменении схемы добавляйте Migration, чтобы не терять данные.
+                .addMigrations(MIGRATION_1_2)
                 .build()
+
+        /**
+         * Версия 1 → 2: ГБО, регламент ТО, запчасти, документы, шины, показания пробега.
+         * Старые данные сохраняются.
+         */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // --- новые поля ---
+                db.execSQL("ALTER TABLE `vehicles` ADD COLUMN `secondFuel` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `vehicles` ADD COLUMN `odometerPromptDays` INTEGER NOT NULL DEFAULT 14")
+                db.execSQL("ALTER TABLE `vehicles` ADD COLUMN `baseConsumption` REAL")
+                db.execSQL("ALTER TABLE `records` ADD COLUMN `fullTank` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `records` ADD COLUMN `fuelKind` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `records` ADD COLUMN `doneItemIds` TEXT NOT NULL DEFAULT ''")
+
+                // --- запчасти ---
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `parts` (`id` TEXT NOT NULL, `recordId` TEXT NOT NULL, " +
+                        "`name` TEXT NOT NULL, `brand` TEXT NOT NULL, `partNumber` TEXT NOT NULL, `shop` TEXT NOT NULL, " +
+                        "`price` REAL, `quantity` REAL, `warrantyUntil` INTEGER, `notes` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`), " +
+                        "FOREIGN KEY(`recordId`) REFERENCES `records`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_parts_recordId` ON `parts` (`recordId`)")
+
+                // --- регламент ---
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `maintenance_items` (`id` TEXT NOT NULL, `vehicleId` TEXT NOT NULL, " +
+                        "`title` TEXT NOT NULL, `intervalKm` INTEGER, `intervalMonths` INTEGER, `enabled` INTEGER NOT NULL, " +
+                        "`lastDoneDate` INTEGER, `lastDoneOdometer` INTEGER, `notifyKm` INTEGER NOT NULL, " +
+                        "`notifyDays` INTEGER NOT NULL, `notes` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, " +
+                        "`updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`), " +
+                        "FOREIGN KEY(`vehicleId`) REFERENCES `vehicles`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_maintenance_items_vehicleId` ON `maintenance_items` (`vehicleId`)")
+
+                // --- документы ---
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `documents` (`id` TEXT NOT NULL, `vehicleId` TEXT NOT NULL, " +
+                        "`type` TEXT NOT NULL, `title` TEXT NOT NULL, `number` TEXT NOT NULL, `issueDate` INTEGER, " +
+                        "`expiryDate` INTEGER, `notifyDays` INTEGER NOT NULL, `notes` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`), " +
+                        "FOREIGN KEY(`vehicleId`) REFERENCES `vehicles`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_documents_vehicleId` ON `documents` (`vehicleId`)")
+
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `document_photos` (`id` TEXT NOT NULL, `documentId` TEXT NOT NULL, " +
+                        "`fileName` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`), " +
+                        "FOREIGN KEY(`documentId`) REFERENCES `documents`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_document_photos_documentId` ON `document_photos` (`documentId`)")
+
+                // --- шины ---
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `tires` (`id` TEXT NOT NULL, `vehicleId` TEXT NOT NULL, " +
+                        "`season` TEXT NOT NULL, `brand` TEXT NOT NULL, `model` TEXT NOT NULL, `size` TEXT NOT NULL, " +
+                        "`dotYear` INTEGER, `storage` TEXT NOT NULL, `treadMm` REAL, `installed` INTEGER NOT NULL, " +
+                        "`installedDate` INTEGER, `installedOdometer` INTEGER, `kmDriven` INTEGER NOT NULL, " +
+                        "`notes` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`id`), " +
+                        "FOREIGN KEY(`vehicleId`) REFERENCES `vehicles`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_tires_vehicleId` ON `tires` (`vehicleId`)")
+
+                // --- показания пробега ---
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `odometer_readings` (`id` TEXT NOT NULL, `vehicleId` TEXT NOT NULL, " +
+                        "`date` INTEGER NOT NULL, `odometer` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`id`), " +
+                        "FOREIGN KEY(`vehicleId`) REFERENCES `vehicles`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_odometer_readings_vehicleId` ON `odometer_readings` (`vehicleId`)")
+            }
+        }
     }
 }

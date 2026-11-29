@@ -70,6 +70,15 @@ import com.avtojournal.ui.Fmt
 import com.avtojournal.ui.SectionTitle
 import com.avtojournal.ui.appViewModel
 import kotlinx.coroutines.launch
+import android.provider.Settings
+import androidx.biometric.BiometricManager
+import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material3.Switch
+import com.avtojournal.notify.DailyWorker
+import com.avtojournal.report.CsvExport
 import java.io.File
 
 /** Что именно ждёт выбора режима импорта. */
@@ -141,6 +150,47 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
         if (notify) message = "Настройки облака сохранены"
     }
 
+    fun exportCsv(context: Context, uri: Uri) = launchTask("Готовлю таблицу…") {
+        val n = context.contentResolver.openOutputStream(uri)?.use { CsvExport(c).write(it) }
+            ?: error("Не удалось открыть файл")
+        "Выгружено записей: $n"
+    }
+
+    fun setBackupFolder(context: Context, uri: Uri) {
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(
+                uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+        }
+        c.settings.setAutoBackupUri(uri.toString())
+        message = "Папка для автокопий выбрана"
+    }
+
+    fun disableAutoBackup(context: Context) {
+        c.settings.autoBackupUri.value?.let { old ->
+            runCatching {
+                context.contentResolver.releasePersistableUriPermission(
+                    Uri.parse(old), Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }
+        }
+        c.settings.setAutoBackupUri(null)
+    }
+
+    fun autoBackupNow() = launchTask("Делаю автокопию…") {
+        "Сохранено: ${c.autoBackup.runNow()}"
+    }
+
+    fun checkNow(context: Context) {
+        DailyWorker.runNow(context, force = true)
+        message = "Проверка запущена — уведомления придут через несколько секунд"
+    }
+
+    fun setHour(context: Context, hour: Int) {
+        c.settings.setNotificationHour(hour)
+        DailyWorker.schedule(context, hour, replace = true)
+    }
+
     companion object {
         fun backupFileName() = "avtojournal_${Fmt.fileStamp(now())}.zip"
     }
@@ -166,6 +216,24 @@ fun SettingsScreen(onBack: () -> Unit) {
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) pending = PendingImport.FromFile(uri)
+    }
+
+    val notifEnabled by c.settings.notificationsEnabled.collectAsStateWithLifecycle()
+    val notifHour by c.settings.notificationHour.collectAsStateWithLifecycle()
+    val backupUri by c.settings.autoBackupUri.collectAsStateWithLifecycle()
+    val backupDays by c.settings.autoBackupDays.collectAsStateWithLifecycle()
+    val backupKeep by c.settings.autoBackupKeep.collectAsStateWithLifecycle()
+    val lastAuto by c.settings.lastAutoBackup.collectAsStateWithLifecycle()
+    val pinEnabled by c.settings.pinEnabled.collectAsStateWithLifecycle()
+    val bioEnabled by c.settings.biometricEnabled.collectAsStateWithLifecycle()
+    var showPinSetup by remember { mutableStateOf(false) }
+    var showPinOff by remember { mutableStateOf(false) }
+
+    val csvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) vm.exportCsv(context, uri)
+    }
+    val folderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) vm.setBackupFolder(context, uri)
     }
 
     LaunchedEffect(vm.message) {
@@ -245,6 +313,96 @@ fun SettingsScreen(onBack: () -> Unit) {
 
             HorizontalDivider(Modifier.padding(top = 16.dp))
 
+            HorizontalDivider(Modifier.padding(top = 16.dp))
+
+            // ---------- Автобэкап ----------
+            SectionTitle("Автоматическая резервная копия")
+            Text(
+                "Приложение само сохраняет копию в выбранную папку (например, «Загрузки» или папку Google Диска). " +
+                    "Если телефон сломается или потеряется — данные останутся.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            val folder = backupUri
+            if (folder == null) {
+                OutlinedButton(onClick = { folderLauncher.launch(null) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    Icon(Icons.Filled.FolderOpen, null); Text("  Выбрать папку и включить")
+                }
+            } else {
+                Text(
+                    "Папка: " + (Uri.parse(folder).lastPathSegment ?: folder),
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    NumberField("Каждые, дней", backupDays, Modifier.weight(1f)) { c.settings.setAutoBackupDays(it.coerceIn(1, 365)) }
+                    NumberField("Хранить копий", backupKeep, Modifier.weight(1f)) { c.settings.setAutoBackupKeep(it.coerceIn(1, 100)) }
+                }
+                if (lastAuto > 0) Text("Последняя автокопия: ${Fmt.dateTime(lastAuto)}", style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { vm.autoBackupNow() }, enabled = enabled, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Filled.Backup, null); Text(" Сейчас")
+                    }
+                    OutlinedButton(onClick = { folderLauncher.launch(null) }, modifier = Modifier.weight(1f)) { Text("Другая папка") }
+                }
+                TextButton(onClick = { vm.disableAutoBackup(context) }) { Text("Выключить автокопии", color = MaterialTheme.colorScheme.error) }
+            }
+
+            HorizontalDivider(Modifier.padding(top = 16.dp))
+
+            // ---------- Уведомления ----------
+            SectionTitle("Уведомления")
+            SwitchRow("Напоминать о ТО, документах и пробеге", notifEnabled) { c.settings.setNotificationsEnabled(it) }
+            if (notifEnabled) {
+                NumberField("Час уведомлений (0–23)", notifHour, Modifier.fillMaxWidth()) { vm.setHour(context, it.coerceIn(0, 23)) }
+                Text(
+                    "Раз в день в это время приложение проверяет сроки. Интервал вопроса о пробеге настраивается для каждой машины в её карточке.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    OutlinedButton(onClick = { vm.checkNow(context) }, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Filled.NotificationsActive, null); Text(" Проверить")
+                    }
+                    OutlinedButton(onClick = {
+                        runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+                    }, modifier = Modifier.weight(1f)) { Text("Батарея") }
+                }
+                Text(
+                    "Если уведомления не приходят (часто на Xiaomi, Huawei, Samsung): «Батарея» → найдите АвтоЖурнал → «Не оптимизировать».",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            HorizontalDivider(Modifier.padding(top = 16.dp))
+
+            // ---------- Безопасность ----------
+            SectionTitle("Защита входа")
+            SwitchRow("Вход по PIN-коду", pinEnabled) { on -> if (on) showPinSetup = true else showPinOff = true }
+            val canBio = remember {
+                BiometricManager.from(context).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
+                    BiometricManager.BIOMETRIC_SUCCESS
+            }
+            if (pinEnabled && canBio) {
+                SwitchRow("Входить по отпечатку / лицу", bioEnabled) { c.settings.setBiometricEnabled(it) }
+            }
+
+            HorizontalDivider(Modifier.padding(top = 16.dp))
+
+            // ---------- Экспорт ----------
+            SectionTitle("Экспорт в таблицу")
+            OutlinedButton(
+                onClick = { csvLauncher.launch("avtojournal_${Fmt.fileStamp(now())}.csv") },
+                enabled = enabled, modifier = Modifier.fillMaxWidth(),
+            ) { Icon(Icons.Filled.TableChart, null); Text("  Экспорт в Excel (CSV)") }
+            Text(
+                "Все записи всех машин одной таблицей. PDF-отчёт для продажи — в меню карточки автомобиля (⋮).",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            HorizontalDivider(Modifier.padding(top = 16.dp))
+
             // ---------- Общие ----------
             SectionTitle("Общие")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -264,6 +422,20 @@ fun SettingsScreen(onBack: () -> Unit) {
                 modifier = Modifier.padding(vertical = 24.dp),
             )
         }
+    }
+
+    if (showPinSetup) {
+        PinSetupDialog(
+            onSave = { c.settings.setPin(it); showPinSetup = false; vm.message = "PIN установлен" },
+            onDismiss = { showPinSetup = false },
+        )
+    }
+    if (showPinOff) {
+        PinOffDialog(
+            check = { c.settings.checkPin(it) },
+            onOff = { c.settings.setPin(null); showPinOff = false; vm.message = "Вход по PIN выключен" },
+            onDismiss = { showPinOff = false },
+        )
     }
 
     pending?.let { p ->
@@ -359,4 +531,87 @@ private fun CloudConfigCard(p: CloudProvider, vm: SettingsViewModel, enabled: Bo
             }
         }
     }
+}
+
+
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 4.dp),
+    ) {
+        Text(label, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+/** Числовое поле, которое сохраняет значение при каждом изменении. */
+@Composable
+private fun NumberField(label: String, value: Int, modifier: Modifier, onChange: (Int) -> Unit) {
+    var text by remember(value) { mutableStateOf(value.toString()) }
+    OutlinedTextField(
+        value = text,
+        onValueChange = { t ->
+            text = t.filter(Char::isDigit).take(3)
+            text.toIntOrNull()?.let(onChange)
+        },
+        label = { Text(label) },
+        singleLine = true,
+        modifier = modifier,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+    )
+}
+
+@Composable
+private fun PinSetupDialog(onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    var pin by remember { mutableStateOf("") }
+    var pin2 by remember { mutableStateOf("") }
+    val ok = pin.length in 4..8 && pin == pin2
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Новый PIN-код") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    pin, { pin = it.filter(Char::isDigit).take(8) }, label = { Text("PIN (4–8 цифр)") }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                )
+                OutlinedTextField(
+                    pin2, { pin2 = it.filter(Char::isDigit).take(8) }, label = { Text("Повторите PIN") }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    isError = pin2.isNotEmpty() && pin2 != pin,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                )
+                Text(
+                    "Если забудете PIN, данные можно будет вернуть только из резервной копии после переустановки. Запишите его.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = { TextButton(enabled = ok, onClick = { onSave(pin) }) { Text("Сохранить") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
+    )
+}
+
+@Composable
+private fun PinOffDialog(check: (String) -> Boolean, onOff: () -> Unit, onDismiss: () -> Unit) {
+    var pin by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Выключить PIN") },
+        text = {
+            OutlinedTextField(
+                pin, { pin = it.filter(Char::isDigit).take(8); error = false }, label = { Text("Текущий PIN") }, singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                isError = error,
+                supportingText = { if (error) Text("Неверный PIN") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+            )
+        },
+        confirmButton = { TextButton(onClick = { if (check(pin)) onOff() else error = true }) { Text("Выключить") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
+    )
 }

@@ -51,6 +51,11 @@ import com.avtojournal.ui.LocalAppContainer
 import com.avtojournal.ui.SectionTitle
 import com.avtojournal.ui.appViewModel
 import com.avtojournal.ui.parseInt
+import com.avtojournal.ui.parseDouble
+import com.avtojournal.ui.asInput
+import androidx.compose.material3.Switch
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.clickable
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -66,6 +71,11 @@ data class VehicleForm(
     val initialOdometer: String = "",
     val notes: String = "",
     val photoFile: String? = null,
+    val hasLpg: Boolean = false,
+    val secondFuel: String = "Газ",
+    val baseConsumption: String = "",
+    val askOdometer: Boolean = true,
+    val odometerPromptDays: String = "14",
 )
 
 class VehicleEditViewModel(
@@ -87,6 +97,10 @@ class VehicleEditViewModel(
                     year = v.year?.toString().orEmpty(), plate = v.plate, vin = v.vin,
                     fuelType = v.fuelType, initialOdometer = v.initialOdometer?.toString().orEmpty(),
                     notes = v.notes, photoFile = v.photoFile,
+                    hasLpg = v.isBiFuel, secondFuel = v.secondFuel.ifBlank { "Газ" },
+                    baseConsumption = v.baseConsumption?.asInput().orEmpty(),
+                    askOdometer = v.odometerPromptDays > 0,
+                    odometerPromptDays = (if (v.odometerPromptDays > 0) v.odometerPromptDays else 14).toString(),
                 )
             }
             loaded = true
@@ -128,6 +142,9 @@ class VehicleEditViewModel(
                 initialOdometer = parseInt(f.initialOdometer),
                 notes = f.notes.trim(),
                 photoFile = f.photoFile,
+                secondFuel = if (f.hasLpg) f.secondFuel.trim().ifBlank { "Газ" } else "",
+                baseConsumption = if (f.hasLpg) parseDouble(f.baseConsumption) else null,
+                odometerPromptDays = if (f.askOdometer) (parseInt(f.odometerPromptDays) ?: 14).coerceAtLeast(1) else 0,
             )
         )
         onDone()
@@ -240,7 +257,7 @@ fun VehicleEditScreen(vehicleId: String?, onDone: () -> Unit) {
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             )
 
-            SectionTitle("Топливо")
+            SectionTitle("Основное топливо")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 fuelTypes.forEach { t ->
                     FilterChip(
@@ -249,6 +266,57 @@ fun VehicleEditScreen(vehicleId: String?, onDone: () -> Unit) {
                         label = { Text(t) },
                     )
                 }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().clickable { vm.form = f.copy(hasLpg = !f.hasLpg) }.padding(top = 8.dp),
+            ) {
+                Text("Установлено ГБО (второе топливо)", modifier = Modifier.weight(1f))
+                Switch(checked = f.hasLpg, onCheckedChange = { vm.form = f.copy(hasLpg = it) })
+            }
+            if (f.hasLpg) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = f.secondFuel, onValueChange = { vm.form = f.copy(secondFuel = it) },
+                        label = { Text("Второе топливо") }, singleLine = true, modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = f.baseConsumption,
+                        onValueChange = { vm.form = f.copy(baseConsumption = it.filter { c -> c.isDigit() || c == '.' || c == ',' }) },
+                        label = { Text("Расход без ГБО") }, suffix = { Text("л/100") }, singleLine = true,
+                        modifier = Modifier.weight(1f),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    )
+                }
+                Text(
+                    "«Расход без ГБО» — сколько машина ест на основном топливе. Нужен для оценки экономии от газа.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            SectionTitle("Напоминание обновить пробег")
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().clickable { vm.form = f.copy(askOdometer = !f.askOdometer) },
+            ) {
+                Text("Спрашивать пробег, если давно не вносил данные", modifier = Modifier.weight(1f))
+                Switch(checked = f.askOdometer, onCheckedChange = { vm.form = f.copy(askOdometer = it) })
+            }
+            if (f.askOdometer) {
+                OutlinedTextField(
+                    value = f.odometerPromptDays,
+                    onValueChange = { vm.form = f.copy(odometerPromptDays = it.filter(Char::isDigit).take(3)) },
+                    label = { Text("Через сколько дней спрашивать") }, suffix = { Text("дней") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
+                Text(
+                    "Придёт уведомление с полем ввода — пробег можно вписать прямо в шторке.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
             SectionTitle("Заметки")

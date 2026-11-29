@@ -56,6 +56,15 @@ object Fmt {
     }
 
     fun number(v: Int): String = String.format(ru, "%,d", v)
+
+    /** Деньги всегда с копейками: 2,35 ₴ — для цены литра и стоимости км. */
+    fun money2(v: Double, currency: String): String = String.format(ru, "%,.2f", v) + " " + currency
+
+    /** Дробное число без лишних нулей: 9,4 / 45 / 0,75 */
+    fun decimal(v: Double): String {
+        val s = String.format(ru, "%.2f", v).trimEnd('0').trimEnd(',', '.')
+        return s.ifEmpty { "0" }
+    }
 }
 
 /** Разбор чисел, введённых пользователем («1 250,50» → 1250.5). */

@@ -1,0 +1,231 @@
+package com.avtojournal.data
+
+import java.util.Calendar
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+const val DAY_MS = 24L * 60 * 60 * 1000
+
+/**
+ * Оценка пробега без GPS: берём все известные точки (записи, отдельные показания,
+ * начальный пробег) и считаем средний пробег в день.
+ */
+data class OdometerInfo(
+    /** Наибольший известный пробег. */
+    val lastOdometer: Int,
+    /** Когда он был известен. */
+    val lastDate: Long,
+    /** Средний пробег в день, null — мало данных. */
+    val kmPerDay: Double?,
+    /** Дата последнего внесения любых данных о пробеге. */
+    val lastEntryDate: Long,
+) {
+    fun estimate(at: Long = now()): Int {
+        val rate = kmPerDay ?: return lastOdometer
+        val days = max(0L, at - lastDate).toDouble() / DAY_MS
+        return lastOdometer + (rate * days).roundToInt()
+    }
+
+    val hasData get() = lastOdometer > 0
+
+    companion object {
+        fun compute(vehicle: Vehicle?, records: List<CarRecord>, readings: List<OdometerReading>): OdometerInfo {
+            val points = ArrayList<Pair<Long, Int>>()
+            records.forEach { r -> r.odometer?.let { points += r.date to it } }
+            readings.forEach { points += it.date to it.odometer }
+            vehicle?.initialOdometer?.let { points += vehicle.createdAt to it }
+            if (points.isEmpty()) return OdometerInfo(0, vehicle?.createdAt ?: now(), null, vehicle?.createdAt ?: 0L)
+
+            val last = points.maxWith(compareBy<Pair<Long, Int>> { it.second }.thenBy { it.first })
+            val lastEntry = points.maxOf { it.first }
+
+            // Берём точки за последний год до последней известной
+            fun rateFor(windowDays: Long, minSpanDays: Long): Double? {
+                val from = last.first - windowDays * DAY_MS
+                val window = points.filter { it.first in from..last.first && it.second <= last.second }
+                if (window.size < 2) return null
+                val first = window.minBy { it.first }
+                val spanDays = (last.first - first.first).toDouble() / DAY_MS
+                if (spanDays < minSpanDays) return null
+                val km = last.second - first.second
+                if (km <= 0) return null
+                return km / spanDays
+            }
+            val rate = rateFor(365, 14) ?: rateFor(3650, 7)
+            return OdometerInfo(last.second, last.first, rate, lastEntry)
+        }
+    }
+}
+
+enum class DueStatus { OK, SOON, OVERDUE, UNKNOWN, DISABLED }
+
+data class DueInfo(
+    val dueOdometer: Int?,
+    val dueDate: Long?,
+    val kmLeft: Int?,
+    val daysLeft: Int?,
+    val status: DueStatus,
+)
+
+object Maintenance {
+    fun addMonths(time: Long, months: Int): Long =
+        Calendar.getInstance().apply { timeInMillis = time; add(Calendar.MONTH, months) }.timeInMillis
+
+    /** Когда следующее обслуживание по пункту регламента («что наступит раньше»). */
+    fun due(item: MaintenanceItem, currentOdometer: Int, nowMs: Long = now()): DueInfo {
+        if (!item.enabled) return DueInfo(null, null, null, null, DueStatus.DISABLED)
+        val dueOdo = if (item.intervalKm != null && item.lastDoneOdometer != null)
+            item.lastDoneOdometer + item.intervalKm else null
+        val dueDate = if (item.intervalMonths != null && item.lastDoneDate != null)
+            addMonths(item.lastDoneDate, item.intervalMonths) else null
+        if (dueOdo == null && dueDate == null) return DueInfo(null, null, null, null, DueStatus.UNKNOWN)
+
+        val kmLeft = dueOdo?.let { it - currentOdometer }
+        val daysLeft = dueDate?.let { ((it - nowMs).toDouble() / DAY_MS).let { d -> kotlin.math.floor(d).toInt() } }
+        val status = when {
+            (kmLeft != null && kmLeft <= 0) || (daysLeft != null && daysLeft < 0) -> DueStatus.OVERDUE
+            (kmLeft != null && kmLeft <= item.notifyKm) || (daysLeft != null && daysLeft <= item.notifyDays) -> DueStatus.SOON
+            else -> DueStatus.OK
+        }
+        return DueInfo(dueOdo, dueDate, kmLeft, daysLeft, status)
+    }
+
+    /** Типовой регламент — можно добавить одной кнопкой и потом отредактировать. */
+    fun template(vehicle: Vehicle): List<MaintenanceItem> {
+        val v = vehicle.id
+        val list = mutableListOf(
+            MaintenanceItem(vehicleId = v, title = "Моторное масло и масляный фильтр", intervalKm = 10_000, intervalMonths = 12),
+            MaintenanceItem(vehicleId = v, title = "Воздушный фильтр", intervalKm = 20_000, intervalMonths = 24),
+            MaintenanceItem(vehicleId = v, title = "Салонный фильтр", intervalKm = 15_000, intervalMonths = 12),
+            MaintenanceItem(vehicleId = v, title = "Топливный фильтр", intervalKm = 40_000, intervalMonths = 48),
+            MaintenanceItem(vehicleId = v, title = "Свечи зажигания", intervalKm = 30_000, intervalMonths = 36),
+            MaintenanceItem(vehicleId = v, title = "Тормозная жидкость", intervalMonths = 24),
+            MaintenanceItem(vehicleId = v, title = "Антифриз", intervalKm = 60_000, intervalMonths = 48),
+            MaintenanceItem(vehicleId = v, title = "Ремень ГРМ", intervalKm = 60_000, intervalMonths = 60),
+            MaintenanceItem(vehicleId = v, title = "Масло в КПП", intervalKm = 60_000),
+            MaintenanceItem(vehicleId = v, title = "Проверка тормозных колодок", intervalKm = 15_000, intervalMonths = 12),
+        )
+        if (vehicle.fuelType.contains("Дизель", ignoreCase = true)) {
+            list.removeAll { it.title == "Свечи зажигания" }
+        }
+        if (vehicle.isBiFuel) {
+            list += MaintenanceItem(vehicleId = v, title = "Фильтры ГБО (жидкой и паровой фазы)", intervalKm = 10_000, intervalMonths = 12)
+            list += MaintenanceItem(vehicleId = v, title = "Регулировка / диагностика ГБО", intervalKm = 20_000, intervalMonths = 12)
+        }
+        return list
+    }
+}
+
+/** Статистика расхода по одному виду топлива (метод «от полного до полного бака»). */
+data class FuelStats(
+    val kind: Int,
+    val points: List<Pair<Long, Double>>, // дата → л/100 км
+    val avgConsumption: Double?,          // л/100 км
+    val totalLiters: Double,
+    val totalCost: Double,
+    val avgPrice: Double?,                // цена литра
+)
+
+data class FuelSummary(
+    val stats: List<FuelStats>,
+    /** Стоимость топлива на 1 км (все виды топлива). */
+    val fuelCostPerKm: Double?,
+    /** Общая стоимость 1 км (все расходы). */
+    val totalCostPerKm: Double?,
+    /** Оценка экономии от ГБО (если указан базовый расход). */
+    val lpgSavings: Double?,
+    val distance: Int,
+)
+
+object Fuel {
+    fun stats(records: List<CarRecord>, kind: Int): FuelStats {
+        val fills = records
+            .filter { it.type == RecordType.FUEL && it.fuelKind == kind && it.odometer != null && (it.liters ?: 0.0) > 0 }
+            .sortedWith(compareBy<CarRecord> { it.odometer }.thenBy { it.date })
+        val all = records.filter { it.type == RecordType.FUEL && it.fuelKind == kind }
+        val totalLiters = all.sumOf { it.liters ?: 0.0 }
+        val totalCost = all.sumOf { it.cost }
+
+        val points = ArrayList<Pair<Long, Double>>()
+        var lastFull: Int? = null
+        var acc = 0.0
+        var segLiters = 0.0
+        var segKm = 0
+        for (f in fills) {
+            val odo = f.odometer ?: continue
+            if (lastFull == null) {
+                if (f.fullTank) { lastFull = odo; acc = 0.0 }
+                continue
+            }
+            acc += f.liters ?: 0.0
+            if (f.fullTank) {
+                val dist = odo - lastFull
+                if (dist > 0) {
+                    points += f.date to acc / dist * 100.0
+                    segLiters += acc
+                    segKm += dist
+                }
+                lastFull = odo
+                acc = 0.0
+            }
+        }
+        val avg = if (segKm > 0) segLiters / segKm * 100.0 else null
+        val pricedLiters = all.filter { (it.liters ?: 0.0) > 0 && it.cost > 0 }
+        val avgPrice = if (pricedLiters.isNotEmpty())
+            pricedLiters.sumOf { it.cost } / pricedLiters.sumOf { it.liters ?: 0.0 } else null
+        return FuelStats(kind, points.sortedBy { it.first }, avg, totalLiters, totalCost, avgPrice)
+    }
+
+    fun summary(vehicle: Vehicle, records: List<CarRecord>, readings: List<OdometerReading>): FuelSummary {
+        val kinds = if (vehicle.isBiFuel) listOf(0, 1) else listOf(0)
+        val stats = kinds.map { stats(records, it) }
+
+        val fuelFills = records.filter { it.type == RecordType.FUEL && it.odometer != null }.sortedBy { it.odometer }
+        val fuelDist = if (fuelFills.size >= 2) (fuelFills.last().odometer!! - fuelFills.first().odometer!!) else 0
+        // стоимость топлива после первой заправки, на пройденную дистанцию
+        val fuelCost = if (fuelFills.size >= 2) fuelFills.drop(1).sumOf { it.cost } else 0.0
+        val fuelCostPerKm = if (fuelDist > 0 && fuelCost > 0) fuelCost / fuelDist else null
+
+        val odo = (records.mapNotNull { it.odometer } + readings.map { it.odometer } +
+            listOfNotNull(vehicle.initialOdometer))
+        val distance = if (odo.size >= 2) odo.max() - odo.min() else 0
+        val totalCost = records.sumOf { it.cost }
+        val totalCostPerKm = if (distance > 0 && totalCost > 0) totalCost / distance else null
+
+        val savings = run {
+            val base = vehicle.baseConsumption ?: return@run null
+            if (!vehicle.isBiFuel || fuelDist <= 0) return@run null
+            val petrolPrice = stats.firstOrNull { it.kind == 0 }?.avgPrice ?: return@run null
+            val wouldCost = base / 100.0 * fuelDist * petrolPrice
+            wouldCost - fuelCost
+        }
+        return FuelSummary(stats, fuelCostPerKm, totalCostPerKm, savings, distance)
+    }
+}
+
+object Costs {
+    /** Суммы по месяцам за последние [months] месяцев: (начало месяца → сумма). */
+    fun monthly(records: List<CarRecord>, months: Int = 12, nowMs: Long = now()): List<Pair<Long, Double>> {
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = nowMs
+            set(Calendar.DAY_OF_MONTH, 1); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+            add(Calendar.MONTH, -(months - 1))
+        }
+        val result = ArrayList<Pair<Long, Double>>()
+        repeat(months) {
+            val start = cal.timeInMillis
+            cal.add(Calendar.MONTH, 1)
+            val end = cal.timeInMillis
+            result += start to records.filter { it.date in start until end }.sumOf { it.cost }
+        }
+        return result
+    }
+
+    fun byYear(records: List<CarRecord>): List<Pair<Int, Double>> {
+        val cal = Calendar.getInstance()
+        return records.groupBy { cal.timeInMillis = it.date; cal.get(Calendar.YEAR) }
+            .map { (y, list) -> y to list.sumOf { it.cost } }
+            .sortedByDescending { it.first }
+    }
+}

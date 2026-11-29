@@ -5,21 +5,30 @@ import com.avtojournal.sync.CloudProvider
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.security.MessageDigest
 
 /**
  * Простые настройки на SharedPreferences.
  * Примечание: пароли облака хранятся во внутреннем хранилище приложения (недоступно другим приложениям).
- * Для большей защиты можно перейти на EncryptedSharedPreferences / Android Keystore.
  */
 class AppSettings(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
-    private val _currency = MutableStateFlow(prefs.getString(KEY_CURRENCY, "₴") ?: "₴")
+    private fun str(key: String, def: String) = MutableStateFlow(prefs.getString(key, def) ?: def)
+    private fun bool(key: String, def: Boolean) = MutableStateFlow(prefs.getBoolean(key, def))
+    private fun int(key: String, def: Int) = MutableStateFlow(prefs.getInt(key, def))
+
+    // ---------- Общие ----------
+    private val _currency = str(KEY_CURRENCY, "₴")
     val currency: StateFlow<String> = _currency.asStateFlow()
 
-    private val _distanceUnit = MutableStateFlow(prefs.getString(KEY_UNIT, "км") ?: "км")
+    private val _distanceUnit = str(KEY_UNIT, "км")
     val distanceUnit: StateFlow<String> = _distanceUnit.asStateFlow()
 
+    fun setCurrency(v: String) { prefs.edit().putString(KEY_CURRENCY, v).apply(); _currency.value = v }
+    fun setDistanceUnit(v: String) { prefs.edit().putString(KEY_UNIT, v).apply(); _distanceUnit.value = v }
+
+    // ---------- Облако ----------
     private val _cloudProviderId = MutableStateFlow(prefs.getString(KEY_CLOUD, null))
     /** null — облако отключено. */
     val cloudProviderId: StateFlow<String?> = _cloudProviderId.asStateFlow()
@@ -27,21 +36,8 @@ class AppSettings(context: Context) {
     private val _lastSync = MutableStateFlow(prefs.getLong(KEY_LAST_SYNC, 0L))
     val lastSync: StateFlow<Long> = _lastSync.asStateFlow()
 
-    fun setCurrency(v: String) {
-        prefs.edit().putString(KEY_CURRENCY, v).apply(); _currency.value = v
-    }
-
-    fun setDistanceUnit(v: String) {
-        prefs.edit().putString(KEY_UNIT, v).apply(); _distanceUnit.value = v
-    }
-
-    fun setCloudProvider(id: String?) {
-        prefs.edit().putString(KEY_CLOUD, id).apply(); _cloudProviderId.value = id
-    }
-
-    fun setLastSync(t: Long) {
-        prefs.edit().putLong(KEY_LAST_SYNC, t).apply(); _lastSync.value = t
-    }
+    fun setCloudProvider(id: String?) { prefs.edit().putString(KEY_CLOUD, id).apply(); _cloudProviderId.value = id }
+    fun setLastSync(t: Long) { prefs.edit().putLong(KEY_LAST_SYNC, t).apply(); _lastSync.value = t }
 
     fun cloudConfig(p: CloudProvider): Map<String, String> =
         p.configFields.associate { f -> f.key to (prefs.getString("cloud.${p.id}.${f.key}", null) ?: f.default) }
@@ -52,10 +48,79 @@ class AppSettings(context: Context) {
         e.apply()
     }
 
+    // ---------- Уведомления ----------
+    private val _notifications = bool(KEY_NOTIF, true)
+    val notificationsEnabled: StateFlow<Boolean> = _notifications.asStateFlow()
+    fun setNotificationsEnabled(v: Boolean) { prefs.edit().putBoolean(KEY_NOTIF, v).apply(); _notifications.value = v }
+
+    /** Час, в который приходят ежедневные уведомления. */
+    private val _notifHour = int(KEY_NOTIF_HOUR, 9)
+    val notificationHour: StateFlow<Int> = _notifHour.asStateFlow()
+    fun setNotificationHour(v: Int) { prefs.edit().putInt(KEY_NOTIF_HOUR, v).apply(); _notifHour.value = v }
+
+    /** Когда последний раз уведомляли по ключу (чтобы не спамить). */
+    fun lastNotified(key: String): Long = prefs.getLong("notified.$key", 0L)
+    fun setNotified(key: String, t: Long = now()) { prefs.edit().putLong("notified.$key", t).apply() }
+
+    // ---------- Автобэкап ----------
+    private val _autoBackupUri = MutableStateFlow(prefs.getString(KEY_AB_URI, null))
+    /** Папка (SAF tree URI), куда складываются автокопии. null — автобэкап выключен. */
+    val autoBackupUri: StateFlow<String?> = _autoBackupUri.asStateFlow()
+    fun setAutoBackupUri(v: String?) { prefs.edit().putString(KEY_AB_URI, v).apply(); _autoBackupUri.value = v }
+
+    private val _autoBackupDays = int(KEY_AB_DAYS, 7)
+    val autoBackupDays: StateFlow<Int> = _autoBackupDays.asStateFlow()
+    fun setAutoBackupDays(v: Int) { prefs.edit().putInt(KEY_AB_DAYS, v).apply(); _autoBackupDays.value = v }
+
+    private val _autoBackupKeep = int(KEY_AB_KEEP, 5)
+    val autoBackupKeep: StateFlow<Int> = _autoBackupKeep.asStateFlow()
+    fun setAutoBackupKeep(v: Int) { prefs.edit().putInt(KEY_AB_KEEP, v).apply(); _autoBackupKeep.value = v }
+
+    private val _lastAutoBackup = MutableStateFlow(prefs.getLong(KEY_AB_LAST, 0L))
+    val lastAutoBackup: StateFlow<Long> = _lastAutoBackup.asStateFlow()
+    fun setLastAutoBackup(t: Long) { prefs.edit().putLong(KEY_AB_LAST, t).apply(); _lastAutoBackup.value = t }
+
+    // ---------- Блокировка ----------
+    private val _pinEnabled = MutableStateFlow(prefs.getString(KEY_PIN_HASH, null) != null)
+    val pinEnabled: StateFlow<Boolean> = _pinEnabled.asStateFlow()
+
+    private val _biometric = bool(KEY_BIO, false)
+    val biometricEnabled: StateFlow<Boolean> = _biometric.asStateFlow()
+    fun setBiometricEnabled(v: Boolean) { prefs.edit().putBoolean(KEY_BIO, v).apply(); _biometric.value = v }
+
+    fun setPin(pin: String?) {
+        if (pin == null) {
+            prefs.edit().remove(KEY_PIN_HASH).remove(KEY_PIN_SALT).putBoolean(KEY_BIO, false).apply()
+            _pinEnabled.value = false
+            _biometric.value = false
+        } else {
+            val salt = newId()
+            prefs.edit().putString(KEY_PIN_SALT, salt).putString(KEY_PIN_HASH, hash(salt + pin)).apply()
+            _pinEnabled.value = true
+        }
+    }
+
+    fun checkPin(pin: String): Boolean {
+        val salt = prefs.getString(KEY_PIN_SALT, null) ?: return false
+        return prefs.getString(KEY_PIN_HASH, null) == hash(salt + pin)
+    }
+
+    private fun hash(s: String): String =
+        MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+
     private companion object {
         const val KEY_CURRENCY = "currency"
         const val KEY_UNIT = "distance_unit"
         const val KEY_CLOUD = "cloud_provider"
         const val KEY_LAST_SYNC = "last_sync"
+        const val KEY_NOTIF = "notifications"
+        const val KEY_NOTIF_HOUR = "notifications_hour"
+        const val KEY_AB_URI = "auto_backup_uri"
+        const val KEY_AB_DAYS = "auto_backup_days"
+        const val KEY_AB_KEEP = "auto_backup_keep"
+        const val KEY_AB_LAST = "auto_backup_last"
+        const val KEY_PIN_HASH = "pin_hash"
+        const val KEY_PIN_SALT = "pin_salt"
+        const val KEY_BIO = "biometric"
     }
 }

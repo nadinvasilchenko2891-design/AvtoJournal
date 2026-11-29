@@ -4,10 +4,16 @@ import android.content.Context
 import androidx.room.withTransaction
 import com.avtojournal.BuildConfig
 import com.avtojournal.data.AppDatabase
+import com.avtojournal.data.CarDocument
 import com.avtojournal.data.CarRecord
+import com.avtojournal.data.DocumentPhoto
+import com.avtojournal.data.MaintenanceItem
+import com.avtojournal.data.OdometerReading
+import com.avtojournal.data.Part
 import com.avtojournal.data.Photo
 import com.avtojournal.data.PhotoStorage
 import com.avtojournal.data.Reminder
+import com.avtojournal.data.TireSet
 import com.avtojournal.data.Vehicle
 import com.avtojournal.data.now
 import kotlinx.coroutines.Dispatchers
@@ -38,10 +44,17 @@ data class BackupData(
     val records: List<CarRecord> = emptyList(),
     val photos: List<Photo> = emptyList(),
     val reminders: List<Reminder> = emptyList(),
+    // ---- v2 ----
+    val parts: List<Part> = emptyList(),
+    val maintenance: List<MaintenanceItem> = emptyList(),
+    val documents: List<CarDocument> = emptyList(),
+    val documentPhotos: List<DocumentPhoto> = emptyList(),
+    val tires: List<TireSet> = emptyList(),
+    val odometerReadings: List<OdometerReading> = emptyList(),
 )
 
 const val FORMAT_ID = "avtojournal-backup"
-const val FORMAT_VERSION = 1
+const val FORMAT_VERSION = 2
 
 enum class ImportMode {
     /** Добавить новые и обновить изменённые (по дате изменения). Ничего не удаляет. */
@@ -55,9 +68,11 @@ data class ImportResult(
     val records: Int,
     val photos: Int,
     val reminders: Int,
+    val other: Int = 0,
 ) {
     override fun toString() =
-        "Авто: $vehicles, записей: $records, фото: $photos, напоминаний: $reminders"
+        "Авто: $vehicles, записей: $records, фото: $photos, напоминаний: $reminders" +
+            if (other > 0) ", прочее: $other" else ""
 }
 
 class BackupException(message: String, cause: Throwable? = null) : Exception(message, cause)
@@ -81,8 +96,15 @@ class BackupManager(
             records = db.recordDao().getAll(),
             photos = db.photoDao().getAll(),
             reminders = db.reminderDao().getAll(),
+            parts = db.partDao().getAll(),
+            maintenance = db.maintenanceDao().getAll(),
+            documents = db.documentDao().getAll(),
+            documentPhotos = db.documentPhotoDao().getAll(),
+            tires = db.tireDao().getAll(),
+            odometerReadings = db.odometerDao().getAll(),
         )
-        val fileNames = (data.photos.map { it.fileName } + data.vehicles.mapNotNull { it.photoFile }).toSet()
+        val fileNames = (data.photos.map { it.fileName } + data.documentPhotos.map { it.fileName } +
+            data.vehicles.mapNotNull { it.photoFile }).toSet()
         var photoCount = 0
         ZipOutputStream(out.buffered()).use { zip ->
             zip.putNextEntry(ZipEntry(DATA_ENTRY))
@@ -97,7 +119,10 @@ class BackupManager(
                 photoCount++
             }
         }
-        ImportResult(data.vehicles.size, data.records.size, photoCount, data.reminders.size)
+        ImportResult(
+            data.vehicles.size, data.records.size, photoCount, data.reminders.size,
+            data.parts.size + data.maintenance.size + data.documents.size + data.tires.size,
+        )
     }
 
     suspend fun exportToFile(file: File): ImportResult = file.outputStream().use { export(it) }
@@ -147,6 +172,12 @@ class BackupManager(
 
         if (mode == ImportMode.REPLACE) {
             db.withTransaction {
+                db.documentPhotoDao().deleteEverything()
+                db.documentDao().deleteAll()
+                db.partDao().deleteEverything()
+                db.maintenanceDao().deleteAll()
+                db.tireDao().deleteAll()
+                db.odometerDao().deleteAll()
                 photoDao.deleteEverything()
                 reminderDao.deleteAll()
                 recordDao.deleteAll()
@@ -163,7 +194,7 @@ class BackupManager(
             return true
         }
 
-        var v = 0; var r = 0; var p = 0; var rem = 0
+        var v = 0; var r = 0; var p = 0; var rem = 0; var other = 0
         db.withTransaction {
             val existingVehicles = vehicleDao.getAll().associateBy { it.id }
             val vehiclesToSave = b.vehicles.filter { inc ->
@@ -203,8 +234,56 @@ class BackupManager(
             }
             reminderDao.upsertAll(remindersToSave)
             rem = remindersToSave.size
+
+            // ---- v2 ----
+            fun <T> newer(incoming: List<T>, existing: Map<String, T>, id: (T) -> String, upd: (T) -> Long) =
+                incoming.filter { inc -> existing[id(inc)]?.let { upd(inc) > upd(it) } ?: true }
+
+            val partDao = db.partDao()
+            val partsToSave = newer(
+                b.parts.filter { it.recordId in allRecordIds },
+                partDao.getAll().associateBy { it.id }, { it.id }, { it.updatedAt },
+            )
+            partDao.upsertAll(partsToSave)
+
+            val mDao = db.maintenanceDao()
+            val mToSave = newer(
+                b.maintenance.filter { it.vehicleId in allVehicleIds },
+                mDao.getAll().associateBy { it.id }, { it.id }, { it.updatedAt },
+            )
+            mDao.upsertAll(mToSave)
+
+            val dDao = db.documentDao()
+            val existingDocs = dDao.getAll().associateBy { it.id }
+            val docsToSave = newer(
+                b.documents.filter { it.vehicleId in allVehicleIds },
+                existingDocs, { it.id }, { it.updatedAt },
+            )
+            dDao.upsertAll(docsToSave)
+
+            val allDocIds = existingDocs.keys + docsToSave.map { it.id }
+            val dpDao = db.documentPhotoDao()
+            val existingDp = dpDao.getAllIds().toSet()
+            val dpToSave = b.documentPhotos.filter { ph ->
+                ph.id !in existingDp && ph.documentId in allDocIds && copyPhoto(ph.fileName)
+            }
+            dpDao.upsertAll(dpToSave)
+
+            val tDao = db.tireDao()
+            val tiresToSave = newer(
+                b.tires.filter { it.vehicleId in allVehicleIds },
+                tDao.getAll().associateBy { it.id }, { it.id }, { it.updatedAt },
+            )
+            tDao.upsertAll(tiresToSave)
+
+            val oDao = db.odometerDao()
+            val existingReadings = oDao.getAll().map { it.id }.toSet()
+            val readingsToSave = b.odometerReadings.filter { it.vehicleId in allVehicleIds && it.id !in existingReadings }
+            oDao.upsertAll(readingsToSave)
+
+            other = partsToSave.size + mToSave.size + docsToSave.size + dpToSave.size + tiresToSave.size + readingsToSave.size
         }
-        return ImportResult(v, r, p, rem)
+        return ImportResult(v, r, p, rem, other)
     }
 
     companion object {

@@ -1,0 +1,277 @@
+package com.avtojournal.ui.document
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.avtojournal.data.CarDocument
+import com.avtojournal.data.CarRepository
+import com.avtojournal.data.DocumentPhoto
+import com.avtojournal.data.DocumentTypes
+import com.avtojournal.data.PhotoStorage
+import com.avtojournal.data.newId
+import com.avtojournal.data.now
+import com.avtojournal.ui.ConfirmDialog
+import com.avtojournal.ui.DateTimeRow
+import com.avtojournal.ui.PhotoThumb
+import com.avtojournal.ui.PhotoViewerDialog
+import com.avtojournal.ui.SectionTitle
+import com.avtojournal.ui.appViewModel
+import com.avtojournal.ui.parseInt
+import kotlinx.coroutines.launch
+
+class DocumentEditViewModel(
+    private val repo: CarRepository,
+    private val photoStorage: PhotoStorage,
+    private val vehicleId: String,
+    private val documentId: String?,
+) : ViewModel() {
+    var type by mutableStateOf(DocumentTypes.first())
+    var title by mutableStateOf("")
+    var number by mutableStateOf("")
+    var hasIssue by mutableStateOf(false)
+    var issueDate by mutableStateOf(now())
+    var hasExpiry by mutableStateOf(true)
+    var expiryDate by mutableStateOf(now() + 365L * 24 * 3600 * 1000)
+    var notifyDays by mutableStateOf("14")
+    var notes by mutableStateOf("")
+    var loaded by mutableStateOf(documentId == null)
+        private set
+    var importing by mutableIntStateOf(0)
+        private set
+
+    val photos = mutableStateListOf<DocumentPhoto>()
+    private var originalPhotos: List<DocumentPhoto> = emptyList()
+    private var original: CarDocument? = null
+    private val id = documentId ?: newId()
+
+    init {
+        if (documentId != null) viewModelScope.launch {
+            repo.getDocument(documentId)?.let { d ->
+                original = d
+                type = d.type; title = d.title; number = d.number
+                hasIssue = d.issueDate != null; issueDate = d.issueDate ?: now()
+                hasExpiry = d.expiryDate != null; expiryDate = d.expiryDate ?: expiryDate
+                notifyDays = d.notifyDays.toString(); notes = d.notes
+                originalPhotos = repo.getDocumentPhotos(documentId)
+                photos.addAll(originalPhotos)
+            }
+            loaded = true
+        }
+    }
+
+    fun addPhotos(uris: List<Uri>) = viewModelScope.launch {
+        importing += uris.size
+        for (u in uris) {
+            photoStorage.importFromUri(u)?.let { photos.add(DocumentPhoto(documentId = id, fileName = it)) }
+            importing--
+        }
+    }
+
+    fun removePhoto(p: DocumentPhoto) {
+        photos.remove(p)
+        if (originalPhotos.none { it.id == p.id }) photoStorage.delete(p.fileName)
+    }
+
+    fun file(p: DocumentPhoto) = photoStorage.file(p.fileName)
+
+    private var saving = false
+    fun save(onDone: () -> Unit) = viewModelScope.launch {
+        if (saving) return@launch
+        saving = true
+        val base = original ?: CarDocument(id = id, vehicleId = vehicleId, type = type)
+        val doc = base.copy(
+            type = type,
+            title = title.trim(),
+            number = number.trim(),
+            issueDate = if (hasIssue) issueDate else null,
+            expiryDate = if (hasExpiry) expiryDate else null,
+            notifyDays = parseInt(notifyDays) ?: 14,
+            notes = notes.trim(),
+        )
+        val added = photos.filter { p -> originalPhotos.none { it.id == p.id } }
+        val removed = originalPhotos.filter { p -> photos.none { it.id == p.id } }
+        repo.saveDocument(doc, added, removed)
+        onDone()
+    }
+
+    fun delete(onDone: () -> Unit) = viewModelScope.launch {
+        if (documentId != null) repo.deleteDocument(documentId)
+        onDone()
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun DocumentEditScreen(vehicleId: String, documentId: String?, onDone: () -> Unit) {
+    val vm = appViewModel { DocumentEditViewModel(it.repository, it.photos, vehicleId, documentId) }
+    val photosStorage = com.avtojournal.ui.LocalAppContainer.current.photos
+    var confirmDelete by remember { mutableStateOf(false) }
+    var viewerIndex by remember { mutableStateOf<Int?>(null) }
+
+    var cameraUri by rememberSaveable { mutableStateOf<String?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val u = cameraUri
+        if (ok && u != null) vm.addPhotos(listOf(Uri.parse(u)))
+    }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
+        if (uris.isNotEmpty()) vm.addPhotos(uris)
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(if (documentId == null) "Новый документ" else "Документ") },
+                navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
+                actions = {
+                    if (documentId != null) {
+                        IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, "Удалить") }
+                    }
+                    TextButton(onClick = { vm.save(onDone) }, enabled = vm.loaded && vm.importing == 0) {
+                        Icon(Icons.Filled.Check, null)
+                        Text(" Сохранить")
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        if (!vm.loaded) return@Scaffold
+        Column(
+            Modifier.padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        ) {
+            SectionTitle("Тип документа")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                DocumentTypes.forEach { t ->
+                    FilterChip(selected = vm.type == t, onClick = { vm.type = t }, label = { Text(t) })
+                }
+            }
+            SectionTitle("Данные")
+            OutlinedTextField(
+                vm.title, { vm.title = it }, label = { Text("Название (необязательно)") },
+                placeholder = { Text("ОСАГО — страховая «…»") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                vm.number, { vm.number = it }, label = { Text("Номер / серия") },
+                singleLine = true, modifier = Modifier.fillMaxWidth(),
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { vm.hasIssue = !vm.hasIssue }) {
+                Checkbox(vm.hasIssue, { vm.hasIssue = it })
+                Text("Дата выдачи")
+            }
+            if (vm.hasIssue) DateTimeRow(vm.issueDate, { vm.issueDate = it }, showTime = false)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { vm.hasExpiry = !vm.hasExpiry }) {
+                Checkbox(vm.hasExpiry, { vm.hasExpiry = it })
+                Text("Действует до")
+            }
+            if (vm.hasExpiry) {
+                DateTimeRow(vm.expiryDate, { vm.expiryDate = it }, showTime = false)
+                OutlinedTextField(
+                    vm.notifyDays, { vm.notifyDays = it.filter(Char::isDigit).take(3) },
+                    label = { Text("Напомнить заранее за") }, suffix = { Text("дней") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
+            }
+
+            SectionTitle("Фото документа")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    val u = photosStorage.newCameraUri()
+                    cameraUri = u.toString()
+                    camera.launch(u)
+                }) {
+                    Icon(Icons.Filled.CameraAlt, null, Modifier.size(18.dp))
+                    Text("  Камера")
+                }
+                OutlinedButton(onClick = {
+                    gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }) {
+                    Icon(Icons.Filled.PhotoLibrary, null, Modifier.size(18.dp))
+                    Text("  Галерея")
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                vm.photos.forEachIndexed { i, p ->
+                    PhotoThumb(vm.file(p), 100.dp, onClick = { viewerIndex = i }, onRemove = { vm.removePhoto(p) })
+                }
+                repeat(vm.importing) {
+                    Box(Modifier.size(100.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                }
+            }
+
+            SectionTitle("Заметки")
+            OutlinedTextField(
+                vm.notes, { vm.notes = it }, label = { Text("Телефон страховой, условия…") },
+                minLines = 3, modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                "Фото документов хранятся только на этом телефоне и в ваших резервных копиях.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 16.dp),
+            )
+        }
+    }
+
+    if (confirmDelete) {
+        ConfirmDialog(
+            title = "Удалить документ?",
+            text = "Документ и его фото будут удалены.",
+            onConfirm = { vm.delete(onDone) },
+            onDismiss = { confirmDelete = false },
+        )
+    }
+    viewerIndex?.let { idx ->
+        PhotoViewerDialog(vm.photos.map { vm.file(it) }, idx) { viewerIndex = null }
+    }
+}

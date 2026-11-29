@@ -14,16 +14,28 @@ android {
         applicationId = "com.avtojournal.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "2.0.0"
+    }
+
+    // Постоянный ключ подписи: благодаря ему новые версии ставятся поверх старых
+    // без удаления приложения и потери данных. Не удаляйте файл avtojournal.keystore.
+    signingConfigs {
+        create("personal") {
+            storeFile = file("avtojournal.keystore")
+            storePassword = "avtojournal"
+            keyAlias = "avtojournal"
+            keyPassword = "avtojournal"
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("personal")
+        }
         release {
             isMinifyEnabled = false
-            // Для личного использования release подписывается debug-ключом,
-            // чтобы APK можно было сразу установить. Для Google Play замените на свой ключ.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("personal")
         }
     }
 
@@ -64,4 +76,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
+    implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.fragment:fragment-ktx:1.8.5")
 }
