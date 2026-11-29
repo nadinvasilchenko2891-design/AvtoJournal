@@ -38,6 +38,9 @@ interface RecordDao {
     @Query("SELECT * FROM records WHERE vehicleId = :vehicleId ORDER BY date DESC")
     fun observeByVehicle(vehicleId: String): Flow<List<CarRecord>>
 
+    @Query("SELECT * FROM records")
+    fun observeAll(): Flow<List<CarRecord>>
+
     @Query("SELECT * FROM records WHERE vehicleId = :vehicleId ORDER BY date DESC")
     suspend fun getByVehicle(vehicleId: String): List<CarRecord>
 
@@ -101,6 +104,9 @@ interface ReminderDao {
     @Query("SELECT * FROM reminders WHERE vehicleId = :vehicleId ORDER BY done, COALESCE(dueDate, 9223372036854775807)")
     fun observeByVehicle(vehicleId: String): Flow<List<Reminder>>
 
+    @Query("SELECT * FROM reminders")
+    fun observeAll(): Flow<List<Reminder>>
+
     @Query("SELECT * FROM reminders WHERE id = :id")
     suspend fun get(id: String): Reminder?
 
@@ -162,6 +168,9 @@ interface MaintenanceDao {
     @Query("SELECT * FROM maintenance_items WHERE vehicleId = :vehicleId ORDER BY title COLLATE NOCASE")
     suspend fun getByVehicle(vehicleId: String): List<MaintenanceItem>
 
+    @Query("SELECT * FROM maintenance_items")
+    fun observeAll(): Flow<List<MaintenanceItem>>
+
     @Query("SELECT * FROM maintenance_items WHERE id = :id")
     suspend fun get(id: String): MaintenanceItem?
 
@@ -185,6 +194,9 @@ interface MaintenanceDao {
 interface DocumentDao {
     @Query("SELECT * FROM documents WHERE vehicleId = :vehicleId ORDER BY COALESCE(expiryDate, 9223372036854775807)")
     fun observeByVehicle(vehicleId: String): Flow<List<CarDocument>>
+
+    @Query("SELECT * FROM documents")
+    fun observeAll(): Flow<List<CarDocument>>
 
     @Query("SELECT * FROM documents WHERE id = :id")
     suspend fun get(id: String): CarDocument?
@@ -257,6 +269,9 @@ interface OdometerDao {
 
     @Query("SELECT * FROM odometer_readings WHERE vehicleId = :vehicleId ORDER BY date DESC")
     suspend fun getByVehicle(vehicleId: String): List<OdometerReading>
+
+    @Query("SELECT * FROM odometer_readings")
+    fun observeAll(): Flow<List<OdometerReading>>
 
     @Query("SELECT * FROM odometer_readings")
     suspend fun getAll(): List<OdometerReading>

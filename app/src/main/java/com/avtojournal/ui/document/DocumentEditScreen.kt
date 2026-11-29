@@ -176,17 +176,14 @@ fun DocumentEditScreen(vehicleId: String, documentId: String?, onDone: () -> Uni
                     if (documentId != null) {
                         IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, "Удалить") }
                     }
-                    TextButton(onClick = { vm.save(onDone) }, enabled = vm.loaded && vm.importing == 0) {
-                        Icon(Icons.Filled.Check, null)
-                        Text(" Сохранить")
-                    }
                 },
             )
         },
+        bottomBar = { com.avtojournal.ui.SaveBar("Сохранить документ", vm.loaded && vm.importing == 0) { vm.save(onDone) } },
     ) { padding ->
         if (!vm.loaded) return@Scaffold
         Column(
-            Modifier.padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         ) {
             SectionTitle("Тип документа")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

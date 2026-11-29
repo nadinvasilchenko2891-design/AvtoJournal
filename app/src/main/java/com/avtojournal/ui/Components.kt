@@ -51,6 +51,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.Button
+import androidx.compose.material3.Surface
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
@@ -274,4 +281,19 @@ fun AppFab(label: String, icon: ImageVector, onClick: () -> Unit) {
         text = { Text(label) },
         modifier = Modifier.semantics { contentDescription = label },
     )
+}
+
+/** Большая кнопка «Сохранить» внизу формы — под большим пальцем. Поднимается над клавиатурой. */
+@Composable
+fun SaveBar(text: String, enabled: Boolean, onClick: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.background) {
+        Box(Modifier.navigationBarsPadding().imePadding().padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Button(
+                onClick = onClick,
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+                shape = RoundedCornerShape(16.dp),
+            ) { Text(text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp) }
+        }
+    }
 }

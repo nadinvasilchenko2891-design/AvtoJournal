@@ -17,6 +17,7 @@ import com.avtojournal.ui.vehicle.VehicleListScreen
 object Routes {
     const val VEHICLES = "vehicles"
     const val SETTINGS = "settings"
+    const val NAV_SETTINGS = "nav_settings"
     const val VEHICLE = "vehicle/{id}"
     const val VEHICLE_EDIT = "vehicle_edit?id={id}"
     const val RECORD_EDIT = "record_edit/{vehicleId}?id={id}&copy={copy}"
@@ -70,6 +71,7 @@ fun AppNavHost(openVehicleId: String? = null, onOpenVehicleConsumed: () -> Unit 
                 onAddRecord = { nav.navigate(Routes.recordEdit(id)) },
                 onOpenRecord = { nav.navigate(Routes.recordEdit(id, it)) },
                 onOpenDocument = { nav.navigate(Routes.documentEdit(id, it)) },
+                onNavSettings = { nav.navigate(Routes.NAV_SETTINGS) },
             )
         }
         composable(Routes.RECORD_EDIT, arguments = listOf(optional("id"), optional("copy"))) { entry ->
@@ -91,6 +93,9 @@ fun AppNavHost(openVehicleId: String? = null, onOpenVehicleConsumed: () -> Unit 
                 documentId = entry.arguments?.getString("id"),
                 onDone = { nav.popBackStack() },
             )
+        }
+        composable(Routes.NAV_SETTINGS) {
+            com.avtojournal.ui.vehicle.NavSettingsScreen(onDone = { nav.popBackStack() })
         }
         composable(Routes.SETTINGS) {
             SettingsScreen(onBack = { nav.popBackStack() })

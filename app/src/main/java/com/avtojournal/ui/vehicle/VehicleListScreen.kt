@@ -17,18 +17,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -37,81 +35,188 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import coil.compose.AsyncImage
+import com.avtojournal.data.CarDocument
+import com.avtojournal.data.CarRecord
 import com.avtojournal.data.CarRepository
+import com.avtojournal.data.DAY_MS
+import com.avtojournal.data.DueStatus
+import com.avtojournal.data.Maintenance
+import com.avtojournal.data.MaintenanceItem
+import com.avtojournal.data.OdometerInfo
+import com.avtojournal.data.OdometerReading
 import com.avtojournal.data.PhotoStorage
+import com.avtojournal.data.Reminder
 import com.avtojournal.data.Vehicle
-import com.avtojournal.data.VehicleSummary
+import com.avtojournal.data.now
 import com.avtojournal.ui.Fmt
 import com.avtojournal.ui.LocalAppContainer
 import com.avtojournal.ui.appViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import java.util.Calendar
 
-data class VehicleItem(val vehicle: Vehicle, val summary: VehicleSummary?)
+/** Машина в «Гараже» со сводкой. */
+data class GarageItem(
+    val vehicle: Vehicle,
+    val odometer: Int,
+    val monthTotal: Double,
+    /** Самое срочное: «Масло через ~1 200 км». null — всё в порядке. */
+    val nextDue: String?,
+    val overdue: Boolean,
+    val attention: Int,
+)
 
-class VehicleListViewModel(repo: CarRepository) : ViewModel() {
-    val items = combine(repo.observeVehicles(), repo.observeSummaries()) { vehicles, sums ->
-        val map = sums.associateBy { it.vehicleId }
-        vehicles.map { VehicleItem(it, map[it.id]) }
+data class GarageState(val items: List<GarageItem>, val monthTotal: Double, val attention: Int)
+
+private fun monthStart(): Long = Calendar.getInstance().apply {
+    set(Calendar.DAY_OF_MONTH, 1); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+    set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+}.timeInMillis
+
+private data class Extra(
+    val maintenance: List<MaintenanceItem>,
+    val documents: List<CarDocument>,
+    val reminders: List<Reminder>,
+    val readings: List<OdometerReading>,
+)
+
+class GarageViewModel(repo: CarRepository, private val unit: () -> String) : ViewModel() {
+    private val extra = combine(
+        repo.observeAllMaintenance(), repo.observeAllDocuments(), repo.observeAllReminders(), repo.observeAllReadings(),
+    ) { m, d, r, o -> Extra(m, d, r, o) }
+
+    val state = combine(repo.observeVehicles(), repo.observeAllRecords(), extra) { vehicles, records, ex ->
+        build(vehicles, records, ex)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    private fun build(vehicles: List<Vehicle>, records: List<CarRecord>, ex: Extra): GarageState {
+        val t = now()
+        val from = monthStart()
+        val u = unit()
+        val items = vehicles.map { v ->
+            val recs = records.filter { it.vehicleId == v.id }
+            val info = OdometerInfo.compute(v, recs, ex.readings.filter { it.vehicleId == v.id })
+            val est = info.estimate(t)
+            // Кандидаты «что скоро»: (порядок срочности, текст, просрочено)
+            val due = ArrayList<Triple<Int, String, Boolean>>()
+            ex.maintenance.filter { it.vehicleId == v.id }.forEach { m ->
+                val d = Maintenance.due(m, est, t)
+                if (d.status == DueStatus.SOON || d.status == DueStatus.OVERDUE) {
+                    val over = d.status == DueStatus.OVERDUE
+                    val km = d.kmLeft
+                    val days = d.daysLeft
+                    val text = when {
+                        over -> "${m.title}: просрочено"
+                        km != null && (days == null || km <= m.notifyKm) -> "${m.title} через ~${Fmt.number(km)} $u"
+                        days != null -> "${m.title} через $days дн."
+                        else -> m.title
+                    }
+                    due += Triple(if (over) 0 else 2, text, over)
+                }
+            }
+            ex.documents.filter { it.vehicleId == v.id }.forEach { doc ->
+                val exp = doc.expiryDate ?: return@forEach
+                val days = Math.floorDiv(exp - t, DAY_MS).toInt()
+                if (days <= doc.notifyDays) {
+                    val name = doc.title.ifBlank { doc.type }
+                    due += Triple(if (days < 0) 0 else 1, if (days < 0) "$name: срок истёк" else "$name: $days дн.", days < 0)
+                }
+            }
+            ex.reminders.filter { it.vehicleId == v.id && !it.done }.forEach { r ->
+                val byDate = r.dueDate?.let { it - t <= 3 * DAY_MS } ?: false
+                val byKm = r.dueOdometer?.let { it - est <= 500 } ?: false
+                if (byDate || byKm) due += Triple(3, r.title, false)
+            }
+            val first = due.minByOrNull { it.first }
+            GarageItem(
+                vehicle = v,
+                odometer = info.lastOdometer,
+                monthTotal = recs.filter { it.date >= from }.sumOf { it.cost },
+                nextDue = first?.second,
+                overdue = first?.third ?: false,
+                attention = due.size,
+            )
+        }
+        return GarageState(items, items.sumOf { it.monthTotal }, items.sumOf { it.attention })
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VehicleListScreen(onOpen: (String) -> Unit, onAdd: () -> Unit, onSettings: () -> Unit) {
-    val vm = appViewModel { VehicleListViewModel(it.repository) }
     val container = LocalAppContainer.current
-    val items by vm.items.collectAsStateWithLifecycle()
+    val vm = appViewModel { c -> GarageViewModel(c.repository) { c.settings.distanceUnit.value } }
+    val state by vm.state.collectAsStateWithLifecycle()
     val currency by container.settings.currency.collectAsStateWithLifecycle()
     val unit by container.settings.distanceUnit.collectAsStateWithLifecycle()
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Мои автомобили") },
-                actions = {
+    Scaffold { padding ->
+        val st = state ?: return@Scaffold
+        LazyColumn(
+            contentPadding = PaddingValues(
+                start = 16.dp, end = 16.dp,
+                top = padding.calculateTopPadding() + 8.dp,
+                bottom = padding.calculateBottomPadding() + 24.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            item {
+                Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(start = 4.dp, top = 8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(Fmt.month(now()), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Гараж", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    }
                     IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, "Настройки") }
-                },
-            )
-        },
-        floatingActionButton = {
-            com.avtojournal.ui.AppFab("Добавить авто", Icons.Filled.Add, onAdd)
-        },
-    ) { padding ->
-        val list = items
-        when {
-            list == null -> Unit
-            list.isEmpty() -> EmptyVehicles(Modifier.padding(padding))
-            else -> LazyColumn(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp, bottom = 96.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(list, key = { it.vehicle.id }) { item ->
-                    VehicleCard(item, container.photos, currency, unit) { onOpen(item.vehicle.id) }
                 }
+            }
+            if (st.items.isNotEmpty()) {
+                item {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(MaterialTheme.colorScheme.primary)
+                            .padding(16.dp),
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Потрачено за месяц", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimary.copy(alpha = .85f))
+                            Text(Fmt.money(st.monthTotal, currency), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text("Скоро сделать", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimary.copy(alpha = .85f))
+                            Text("${st.attention}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
+                        }
+                    }
+                }
+            } else {
+                item { EmptyGarage() }
+            }
+            items(st.items, key = { it.vehicle.id }) { item ->
+                GarageCard(item, container.photos, currency, unit) { onOpen(item.vehicle.id) }
+            }
+            item {
+                AddRowButton("Добавить автомобиль", onAdd, Modifier.padding(top = 4.dp))
             }
         }
     }
 }
 
 @Composable
-private fun EmptyVehicles(modifier: Modifier) {
+private fun EmptyGarage() {
     Column(
-        modifier.fillMaxSize().padding(32.dp),
+        Modifier.fillMaxWidth().padding(vertical = 48.dp, horizontal = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
     ) {
-        Icon(
-            Icons.Filled.DirectionsCar, null,
-            Modifier.size(96.dp),
-            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
-        )
+        Icon(Icons.Filled.DirectionsCar, null, Modifier.size(96.dp), tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
         Spacer(Modifier.height(16.dp))
         Text("Пока нет автомобилей", style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(8.dp))
@@ -125,11 +230,11 @@ private fun EmptyVehicles(modifier: Modifier) {
 }
 
 @Composable
-fun VehiclePhoto(vehicle: Vehicle, photos: PhotoStorage, size: androidx.compose.ui.unit.Dp) {
+fun VehiclePhoto(vehicle: Vehicle, photos: PhotoStorage, size: Dp) {
     Box(
         Modifier
             .size(size)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.primaryContainer),
         contentAlignment = Alignment.Center,
     ) {
@@ -144,41 +249,51 @@ fun VehiclePhoto(vehicle: Vehicle, photos: PhotoStorage, size: androidx.compose.
             Icon(
                 Icons.Filled.DirectionsCar, null,
                 Modifier.size(size / 2),
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                tint = MaterialTheme.colorScheme.primary,
             )
         }
     }
 }
 
 @Composable
-private fun VehicleCard(item: VehicleItem, photos: PhotoStorage, currency: String, unit: String, onClick: () -> Unit) {
+private fun GarageCard(item: GarageItem, photos: PhotoStorage, currency: String, unit: String, onClick: () -> Unit) {
     val v = item.vehicle
-    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    ) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            VehiclePhoto(v, photos, 72.dp)
-            Spacer(Modifier.width(14.dp))
+            VehiclePhoto(v, photos, 60.dp)
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(v.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(v.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val sub = listOfNotNull(
-                    listOf(v.brand, v.model).filter { it.isNotBlank() }.joinToString(" ").ifBlank { null },
-                    v.year?.toString(),
-                ).joinToString(" · ")
-                if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodyMedium)
-                if (v.plate.isNotBlank()) {
-                    Text(v.plate, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    v.plate.ifBlank { null },
+                    if (item.odometer > 0) "${Fmt.number(item.odometer)} $unit" else null,
+                ).joinToString(" · ").ifBlank {
+                    listOf(v.brand, v.model).filter { it.isNotBlank() }.joinToString(" ")
                 }
-                val odo = maxOf(item.summary?.maxOdometer ?: 0, v.initialOdometer ?: 0)
-                val s = item.summary
-                Text(
-                    buildString {
-                        append(Fmt.money(s?.total ?: 0.0, currency))
-                        append(" · записей: ${s?.count ?: 0}")
-                        if (odo > 0) append(" · ${Fmt.number(odo)} $unit")
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                item.nextDue?.let { text ->
+                    Box(
+                        Modifier
+                            .padding(top = 6.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (item.overdue) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.tertiaryContainer)
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (item.overdue) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onTertiaryContainer,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
+            Text(Fmt.money(item.monthTotal, currency), fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp))
         }
     }
 }

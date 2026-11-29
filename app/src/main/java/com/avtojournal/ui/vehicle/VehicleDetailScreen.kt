@@ -17,13 +17,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Photo
@@ -32,15 +35,21 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScrollableTabRow
@@ -48,6 +57,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -57,6 +67,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,7 +98,6 @@ import com.avtojournal.ui.icon
 import com.avtojournal.ui.parseInt
 import com.avtojournal.ui.report.ReportDialog
 
-private val TABS = listOf("Журнал", "Регламент", "Напоминания", "Документы", "Шины", "Запчасти", "Статистика")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -97,6 +108,7 @@ fun VehicleDetailScreen(
     onAddRecord: () -> Unit,
     onOpenRecord: (String) -> Unit,
     onOpenDocument: (String?) -> Unit,
+    onNavSettings: () -> Unit,
 ) {
     val container = LocalAppContainer.current
     val vm = appViewModel { VehicleDetailViewModel(it.repository, vehicleId) }
@@ -112,8 +124,11 @@ fun VehicleDetailScreen(
     val odo by vm.odometer.collectAsStateWithLifecycle()
     val currency by container.settings.currency.collectAsStateWithLifecycle()
     val unit by container.settings.distanceUnit.collectAsStateWithLifecycle()
+    val slotNames by container.settings.navSlots.collectAsStateWithLifecycle()
+    val slots = CarSection.slots(slotNames)
 
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var sectionName by rememberSaveable { mutableStateOf(CarSection.JOURNAL.name) }
+    val section = CarSection.of(sectionName) ?: CarSection.JOURNAL
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
@@ -127,111 +142,122 @@ fun VehicleDetailScreen(
 
     val v = vehicle
     val estimated = odo.estimate()
+    val activeReminders = reminders.count { !it.done }
+
+    fun select(s: CarSection) {
+        sectionName = s.name
+        if (s != CarSection.JOURNAL) { searching = false; query = "" }
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
-                    if (searching && tab == 0) {
+                    if (searching && section == CarSection.JOURNAL) {
                         OutlinedTextField(
                             value = query, onValueChange = { query = it },
                             placeholder = { Text("Поиск по журналу") }, singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                    } else {
+                    } else if (section == CarSection.JOURNAL) {
                         Text(v?.name ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    } else {
+                        Column {
+                            Text(section.title, maxLines = 1)
+                            Text(
+                                v?.name ?: "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
                 actions = {
-                    if (tab == 0) {
+                    if (section == CarSection.JOURNAL) {
                         IconButton(onClick = { searching = !searching; if (!searching) query = "" }) {
                             Icon(if (searching) Icons.Filled.Close else Icons.Filled.Search, "Поиск")
                         }
                     }
                     if (!searching) {
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Меню") }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Изменить авто") },
-                                leadingIcon = { Icon(Icons.Filled.Edit, null) },
-                                onClick = { menu = false; onEdit() },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("PDF-отчёт (история)") },
-                                leadingIcon = { Icon(Icons.Filled.PictureAsPdf, null) },
-                                onClick = { menu = false; showReport = true },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Удалить авто") },
-                                leadingIcon = { Icon(Icons.Filled.Delete, null) },
-                                onClick = { menu = false; confirmDelete = true },
-                            )
+                        IconButton(onClick = { menu = true }) {
+                            BadgedBox(badge = {
+                                if (activeReminders > 0 && CarSection.REMINDERS !in slots) Badge { Text("$activeReminders") }
+                            }) { Icon(Icons.Filled.Menu, "Ещё") }
                         }
                     }
                 },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
-        floatingActionButton = {
-            val label: String? = when (tab) {
-                0 -> "Запись"
-                1 -> "Пункт"
-                2 -> "Напоминание"
-                3 -> "Документ"
-                4 -> "Комплект"
-                else -> null
-            }
-            if (label != null) {
-                com.avtojournal.ui.AppFab(
-                    label = label,
-                    icon = Icons.Filled.Add,
-                    onClick = {
-                        when (tab) {
-                            0 -> onAddRecord()
-                            1 -> editMaintenance = MaintenanceItem(vehicleId = vehicleId, title = "")
-                            2 -> editReminder = Reminder(vehicleId = vehicleId, title = "")
-                            3 -> onOpenDocument(null)
-                            4 -> editTire = TireSet(vehicleId = vehicleId)
-                        }
-                        Unit
-                    },
-                )
-            }
+        bottomBar = {
+            CarBottomBar(slots = slots, selected = section, onSelect = { select(it) }, onAdd = onAddRecord)
         },
     ) { padding ->
         if (v == null) return@Scaffold
-        Column(Modifier.padding(padding).fillMaxSize()) {
-            Header(
-                v = v, odo = odo, estimated = estimated, unit = unit,
-                attention = attentionCount(maintenance, documents, reminders, estimated),
-                onPhoto = { if (v.photoFile != null) viewPhoto = true },
-                onOdometer = { showOdometer = true },
-            )
-            ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
-                TABS.forEachIndexed { i, title ->
-                    Tab(selected = tab == i, onClick = { tab = i }, text = { Text(title) })
-                }
+        Box(Modifier.padding(padding).fillMaxSize()) {
+            when (section) {
+                CarSection.JOURNAL -> JournalTab(
+                    vehicle = v, odo = odo, estimated = estimated,
+                    soon = soonItems(maintenance, documents, reminders, estimated, unit),
+                    records = records, photoCounts = photoCounts, parts = parts, query = query,
+                    currency = currency, unit = unit,
+                    onPhoto = { if (v.photoFile != null) viewPhoto = true },
+                    onOdometer = { showOdometer = true },
+                    onOpenRecord = onOpenRecord,
+                    onSoon = { select(it) },
+                )
+                CarSection.MAINTENANCE -> MaintenanceTab(
+                    items = maintenance, odometer = estimated, approx = odo.kmPerDay != null, unit = unit,
+                    onEdit = { editMaintenance = it },
+                    onToggle = { vm.saveMaintenance(it.copy(enabled = !it.enabled)) },
+                    onTemplate = { vm.addTemplate() },
+                    onAdd = { editMaintenance = MaintenanceItem(vehicleId = vehicleId, title = "") },
+                )
+                CarSection.REMINDERS -> RemindersTab(
+                    reminders, estimated, unit,
+                    onToggle = { vm.toggleReminder(it) },
+                    onEdit = { editReminder = it },
+                    onAdd = { editReminder = Reminder(vehicleId = vehicleId, title = "") },
+                )
+                CarSection.DOCUMENTS -> DocumentsTab(documents, onAdd = { onOpenDocument(null) }) { onOpenDocument(it) }
+                CarSection.TIRES -> TiresTab(
+                    tires, estimated, unit,
+                    onEdit = { editTire = it },
+                    onInstall = { vm.installTire(it) },
+                    onRemove = { vm.removeTire(it) },
+                    onAdd = { editTire = TireSet(vehicleId = vehicleId) },
+                )
+                CarSection.PARTS -> PartsTab(parts, currency, unit) { onOpenRecord(it) }
+                CarSection.STATS -> StatsTab(v, records, readings, currency, unit)
             }
-            Box(Modifier.weight(1f)) {
-                when (tab) {
-                    0 -> JournalTab(records, photoCounts, parts, query, currency, unit, onOpenRecord)
-                    1 -> MaintenanceTab(
-                        items = maintenance, odometer = estimated, approx = odo.kmPerDay != null, unit = unit,
-                        onEdit = { editMaintenance = it },
-                        onToggle = { vm.saveMaintenance(it.copy(enabled = !it.enabled)) },
-                        onTemplate = { vm.addTemplate() },
-                    )
-                    2 -> RemindersTab(reminders, estimated, unit, onToggle = { vm.toggleReminder(it) }, onEdit = { editReminder = it })
-                    3 -> DocumentsTab(documents) { onOpenDocument(it) }
-                    4 -> TiresTab(
-                        tires, estimated, unit,
-                        onEdit = { editTire = it },
-                        onInstall = { vm.installTire(it) },
-                        onRemove = { vm.removeTire(it) },
-                    )
-                    5 -> PartsTab(parts, currency, unit) { onOpenRecord(it) }
-                    else -> StatsTab(v, records, readings, currency, unit)
+        }
+    }
+
+    // ---------- меню ☰ ----------
+    if (menu) {
+        ModalBottomSheet(
+            onDismissRequest = { menu = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        ) {
+            Column(Modifier.padding(bottom = 24.dp)) {
+                val others = CarSection.entries.filter { it !in slots }
+                if (others.isNotEmpty()) {
+                    MenuHeader("Разделы")
+                    others.forEach { s ->
+                        MenuRow(s.icon, s.title, badge = if (s == CarSection.REMINDERS && activeReminders > 0) "$activeReminders" else null) {
+                            menu = false; select(s)
+                        }
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 }
+                MenuHeader("Действия")
+                MenuRow(Icons.Filled.PictureAsPdf, "PDF-отчёт для продажи") { menu = false; showReport = true }
+                MenuRow(Icons.Filled.Speed, "Обновить пробег") { menu = false; showOdometer = true }
+                MenuRow(Icons.Filled.Edit, "Изменить автомобиль") { menu = false; onEdit() }
+                MenuRow(Icons.Filled.Dashboard, "Настроить нижнюю панель", accent = true) { menu = false; onNavSettings() }
+                MenuRow(Icons.Filled.Delete, "Удалить автомобиль", danger = true) { menu = false; confirmDelete = true }
             }
         }
     }
@@ -285,90 +311,111 @@ fun VehicleDetailScreen(
     }
 }
 
-private fun attentionCount(
+@Composable
+private fun MenuHeader(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 24.dp, top = 6.dp, bottom = 2.dp),
+    )
+}
+
+@Composable
+private fun MenuRow(
+    icon: ImageVector,
+    text: String,
+    badge: String? = null,
+    accent: Boolean = false,
+    danger: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val color = when {
+        danger -> MaterialTheme.colorScheme.error
+        accent -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 24.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = color)
+        Text(
+            text,
+            color = color,
+            fontWeight = if (accent) FontWeight.SemiBold else FontWeight.Normal,
+            modifier = Modifier.weight(1f).padding(start = 16.dp),
+        )
+        if (badge != null) {
+            Box(
+                Modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.errorContainer)
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+            ) { Text(badge, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.labelMedium) }
+        }
+    }
+}
+
+/** Что скоро нужно сделать: самые срочные пункты регламента, документы и напоминания. */
+private data class SoonItem(val title: String, val value: String, val overdue: Boolean, val section: CarSection, val order: Int)
+
+private fun soonItems(
     maintenance: List<MaintenanceItem>,
     documents: List<CarDocument>,
     reminders: List<Reminder>,
     odometer: Int,
-): Int {
-    val t = now()
-    val m = maintenance.count {
-        val s = Maintenance.due(it, odometer, t).status
-        s == DueStatus.SOON || s == DueStatus.OVERDUE
-    }
-    val d = documents.count { doc -> doc.expiryDate?.let { it - t <= doc.notifyDays * DAY_MS } ?: false }
-    val r = reminders.count { rem ->
-        !rem.done && ((rem.dueDate?.let { it - t <= 3 * DAY_MS } ?: false) ||
-            (rem.dueOdometer?.let { it - odometer <= 500 } ?: false))
-    }
-    return m + d + r
-}
-
-@Composable
-private fun Header(
-    v: Vehicle,
-    odo: OdometerInfo,
-    estimated: Int,
     unit: String,
-    attention: Int,
-    onPhoto: () -> Unit,
-    onOdometer: () -> Unit,
-) {
-    val container = LocalAppContainer.current
-    Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.clickable(onClick = onPhoto)) { VehiclePhoto(v, container.photos, 64.dp) }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            val title = listOfNotNull(
-                listOf(v.brand, v.model).filter { it.isNotBlank() }.joinToString(" ").ifBlank { null },
-                v.year?.toString(),
-            ).joinToString(" · ")
-            if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val sub = listOfNotNull(
-                v.plate.ifBlank { null },
-                listOf(v.fuelType, v.secondFuel).filter { it.isNotBlank() }.joinToString(" + ").ifBlank { null },
-            ).joinToString(" · ")
-            if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable(onClick = onOdometer)) {
-                Icon(Icons.Filled.Speed, null, Modifier.size(16.dp))
-                Text(
-                    if (odo.hasData) " ${Fmt.number(odo.lastOdometer)} $unit" else " пробег не указан",
-                    style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
-                )
-                if (odo.hasData && estimated - odo.lastOdometer >= 50) {
-                    Text(
-                        "  (сейчас ~${Fmt.number(estimated)})",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+): List<SoonItem> {
+    val t = now()
+    val list = ArrayList<SoonItem>()
+    maintenance.forEach { m ->
+        val d = Maintenance.due(m, odometer, t)
+        if (d.status == DueStatus.SOON || d.status == DueStatus.OVERDUE) {
+            val km = d.kmLeft
+            val days = d.daysLeft
+            val value = when {
+                km != null && km <= 0 -> "просрочено"
+                days != null && days < 0 -> "просрочено"
+                km != null && (days == null || km <= m.notifyKm) -> "~${Fmt.number(km)} $unit"
+                days != null -> "$days дн."
+                else -> ""
             }
-            if (attention > 0) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Warning, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.error)
-                    Text(
-                        " Требует внимания: $attention",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            }
+            list += SoonItem(m.title, value, d.status == DueStatus.OVERDUE, CarSection.MAINTENANCE, if (d.status == DueStatus.OVERDUE) 0 else 2)
         }
-        TextButton(onClick = onOdometer) { Text("Пробег") }
     }
+    documents.forEach { doc ->
+        val exp = doc.expiryDate ?: return@forEach
+        val days = Math.floorDiv(exp - t, DAY_MS).toInt()
+        if (days <= doc.notifyDays) {
+            list += SoonItem(doc.title.ifBlank { doc.type }, if (days >= 0) "$days дн." else "истёк", days < 0, CarSection.DOCUMENTS, if (days < 0) 0 else 1)
+        }
+    }
+    reminders.filter { !it.done }.forEach { r ->
+        val byDate = r.dueDate?.let { it - t <= 3 * DAY_MS } ?: false
+        val byKm = r.dueOdometer?.let { it - odometer <= 500 } ?: false
+        if (byDate || byKm) list += SoonItem(r.title, "пора", false, CarSection.REMINDERS, 3)
+    }
+    return list.sortedBy { it.order }
 }
-
-// ======================= Журнал =======================
 
 @Composable
 private fun JournalTab(
+    vehicle: Vehicle,
+    odo: OdometerInfo,
+    estimated: Int,
+    soon: List<SoonItem>,
     records: List<CarRecord>,
     photoCounts: Map<String, Int>,
     parts: List<PartWithRecord>,
     query: String,
     currency: String,
     unit: String,
+    onPhoto: () -> Unit,
+    onOdometer: () -> Unit,
     onOpenRecord: (String) -> Unit,
+    onSoon: (CarSection) -> Unit,
 ) {
     var filter by rememberSaveable { mutableStateOf<RecordType?>(null) }
     val q = query.trim().lowercase()
@@ -381,9 +428,60 @@ private fun JournalTab(
                     p.part.partNumber.lowercase().contains(q) || p.part.shop.lowercase().contains(q)
             })
     }
+    val container = LocalAppContainer.current
 
-    LazyColumn(contentPadding = PaddingValues(bottom = 96.dp), modifier = Modifier.fillMaxSize()) {
-        item {
+    LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
+        if (q.isEmpty()) {
+            // ---- карточка пробега ----
+            item(key = "hero") {
+                Row(
+                    Modifier
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.clickable(onClick = onPhoto)) { VehiclePhoto(vehicle, container.photos, 56.dp) }
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text("Пробег", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            if (odo.hasData) "${Fmt.number(odo.lastOdometer)} $unit" else "не указан",
+                            style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+                        )
+                        val sub = listOfNotNull(
+                            if (odo.hasData && estimated - odo.lastOdometer >= 50) "сейчас ~${Fmt.number(estimated)}" else null,
+                            vehicle.plate.ifBlank { null },
+                        ).joinToString(" · ")
+                        if (sub.isNotBlank()) {
+                            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Button(
+                        onClick = onOdometer,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.primary,
+                        ),
+                    ) { Text("Обновить", fontWeight = FontWeight.SemiBold) }
+                }
+            }
+            // ---- «Скоро» ----
+            if (soon.isNotEmpty()) {
+                item(key = "soon") {
+                    Row(
+                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        soon.take(2).forEach { s -> SoonCard(s, Modifier.weight(1f)) { onSoon(s.section) } }
+                        if (soon.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+        item(key = "filters") {
             val usedTypes = RecordType.entries.filter { t -> records.any { it.type == t } }
             if (usedTypes.size > 1) {
                 LazyRow(
@@ -406,7 +504,7 @@ private fun JournalTab(
             item {
                 EmptyHint(
                     if (q.isNotEmpty()) "Ничего не найдено по запросу «$query»."
-                    else "Записей пока нет. Нажмите «Запись», чтобы добавить ремонт, ТО, заправку или другой расход."
+                    else "Записей пока нет. Нажмите «+» внизу, чтобы добавить ремонт, ТО, заправку или другой расход."
                 )
             }
         }
@@ -417,7 +515,7 @@ private fun JournalTab(
                 lastMonth = month
                 val sum = filtered.filter { Fmt.month(it.date) == month }.sumOf { it.cost }
                 item(key = "m_$month") {
-                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 6.dp)) {
                         Text(month, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                         Text(Fmt.money(sum, currency), style = MaterialTheme.typography.titleSmall)
                     }
@@ -431,13 +529,35 @@ private fun JournalTab(
 }
 
 @Composable
+private fun SoonCard(s: SoonItem, modifier: Modifier, onClick: () -> Unit) {
+    val bg = if (s.overdue) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.tertiaryContainer
+    val fg = if (s.overdue) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onTertiaryContainer
+    Column(
+        modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(bg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Text(s.title, color = fg, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(s.value, color = fg, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
 private fun RecordRow(r: CarRecord, photos: Int, parts: Int, currency: String, unit: String, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .clickable(onClick = onClick)
+            .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(40.dp).background(r.type.color.copy(alpha = 0.15f), CircleShape),
+            Modifier.size(40.dp).background(r.type.color.copy(alpha = 0.15f), RoundedCornerShape(12.dp)),
             contentAlignment = Alignment.Center,
         ) { Icon(r.type.icon, null, tint = r.type.color, modifier = Modifier.size(22.dp)) }
         Spacer(Modifier.width(12.dp))
@@ -478,8 +598,10 @@ private fun RemindersTab(
     unit: String,
     onToggle: (Reminder) -> Unit,
     onEdit: (Reminder) -> Unit,
+    onAdd: () -> Unit,
 ) {
-    LazyColumn(contentPadding = PaddingValues(bottom = 96.dp), modifier = Modifier.fillMaxSize()) {
+    LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
+        item { AddRowButton("Добавить напоминание", onAdd, Modifier.padding(16.dp)) }
         if (reminders.isEmpty()) {
             item {
                 EmptyHint(

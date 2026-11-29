@@ -77,13 +77,15 @@ fun MaintenanceTab(
     onEdit: (MaintenanceItem) -> Unit,
     onToggle: (MaintenanceItem) -> Unit,
     onTemplate: () -> Unit,
+    onAdd: () -> Unit,
 ) {
     val t = now()
     val sorted = items.map { it to Maintenance.due(it, odometer, t) }.sortedWith(
         compareBy<Pair<MaintenanceItem, com.avtojournal.data.DueInfo>> { it.second.status.ordinal.let { o -> listOf(2, 1, 0, 3, 4)[o] } }
             .thenBy { it.second.kmLeft ?: Int.MAX_VALUE }
     )
-    LazyColumn(contentPadding = PaddingValues(bottom = 96.dp), modifier = Modifier.fillMaxSize()) {
+    LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
+        item { AddRowButton("Добавить пункт", onAdd, Modifier.padding(16.dp)) }
         if (items.isEmpty()) {
             item {
                 EmptyHint(
@@ -221,9 +223,10 @@ fun MaintenanceDialog(
 // ======================= Документы =======================
 
 @Composable
-fun DocumentsTab(documents: List<CarDocument>, onOpen: (String) -> Unit) {
+fun DocumentsTab(documents: List<CarDocument>, onAdd: () -> Unit, onOpen: (String) -> Unit) {
     val t = now()
-    LazyColumn(contentPadding = PaddingValues(bottom = 96.dp), modifier = Modifier.fillMaxSize()) {
+    LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
+        item { AddRowButton("Добавить документ", onAdd, Modifier.padding(16.dp)) }
         if (documents.isEmpty()) {
             item {
                 EmptyHint(
@@ -278,12 +281,14 @@ fun TiresTab(
     onEdit: (TireSet) -> Unit,
     onInstall: (TireSet) -> Unit,
     onRemove: (TireSet) -> Unit,
+    onAdd: () -> Unit,
 ) {
     LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
+        item { AddRowButton("Добавить комплект", onAdd) }
         if (tires.isEmpty()) {
             item { EmptyHint("Добавьте комплекты шин: сезон, размер, где хранятся, остаток протектора. При переобувке нажмите «Поставить» — пробег на каждом комплекте посчитается сам.") }
         }

@@ -48,6 +48,20 @@ class AppSettings(context: Context) {
         e.apply()
     }
 
+    // ---------- Нижняя панель карточки машины ----------
+    private val _navSlots = MutableStateFlow(parseSlots(prefs.getString(KEY_NAV, null)))
+    /** 4 раздела на нижней панели (имена CarSection). Остальные — в меню ☰. */
+    val navSlots: StateFlow<List<String>> = _navSlots.asStateFlow()
+    fun setNavSlots(v: List<String>) {
+        prefs.edit().putString(KEY_NAV, v.joinToString(",")).apply(); _navSlots.value = v
+    }
+    fun resetNavSlots() = setNavSlots(DEFAULT_NAV)
+
+    private fun parseSlots(s: String?): List<String> {
+        val list = s?.split(',')?.filter { it.isNotBlank() }.orEmpty()
+        return if (list.size == 4) list else DEFAULT_NAV
+    }
+
     // ---------- Уведомления ----------
     private val _notifications = bool(KEY_NOTIF, true)
     val notificationsEnabled: StateFlow<Boolean> = _notifications.asStateFlow()
@@ -108,19 +122,21 @@ class AppSettings(context: Context) {
     private fun hash(s: String): String =
         MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
 
-    private companion object {
-        const val KEY_CURRENCY = "currency"
-        const val KEY_UNIT = "distance_unit"
-        const val KEY_CLOUD = "cloud_provider"
-        const val KEY_LAST_SYNC = "last_sync"
-        const val KEY_NOTIF = "notifications"
-        const val KEY_NOTIF_HOUR = "notifications_hour"
-        const val KEY_AB_URI = "auto_backup_uri"
-        const val KEY_AB_DAYS = "auto_backup_days"
-        const val KEY_AB_KEEP = "auto_backup_keep"
-        const val KEY_AB_LAST = "auto_backup_last"
-        const val KEY_PIN_HASH = "pin_hash"
-        const val KEY_PIN_SALT = "pin_salt"
-        const val KEY_BIO = "biometric"
+    companion object {
+        val DEFAULT_NAV = listOf("JOURNAL", "MAINTENANCE", "DOCUMENTS", "STATS")
+        private const val KEY_NAV = "nav_slots"
+        private const val KEY_CURRENCY = "currency"
+        private const val KEY_UNIT = "distance_unit"
+        private const val KEY_CLOUD = "cloud_provider"
+        private const val KEY_LAST_SYNC = "last_sync"
+        private const val KEY_NOTIF = "notifications"
+        private const val KEY_NOTIF_HOUR = "notifications_hour"
+        private const val KEY_AB_URI = "auto_backup_uri"
+        private const val KEY_AB_DAYS = "auto_backup_days"
+        private const val KEY_AB_KEEP = "auto_backup_keep"
+        private const val KEY_AB_LAST = "auto_backup_last"
+        private const val KEY_PIN_HASH = "pin_hash"
+        private const val KEY_PIN_SALT = "pin_salt"
+        private const val KEY_BIO = "biometric"
     }
 }

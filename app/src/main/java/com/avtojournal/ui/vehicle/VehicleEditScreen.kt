@@ -177,19 +177,15 @@ fun VehicleEditScreen(vehicleId: String?, onDone: () -> Unit) {
                     IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") }
                 },
                 actions = {
-                    TextButton(onClick = { vm.save(onDone) }, enabled = vm.canSave && vm.loaded) {
-                        Icon(Icons.Filled.Check, null)
-                        Text(" Сохранить")
-                    }
                 },
             )
         },
+        bottomBar = { com.avtojournal.ui.SaveBar("Сохранить", vm.canSave && vm.loaded) { vm.save(onDone) } },
     ) { padding ->
         if (!vm.loaded) return@Scaffold
         Column(
             Modifier
                 .padding(padding)
-                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
         ) {

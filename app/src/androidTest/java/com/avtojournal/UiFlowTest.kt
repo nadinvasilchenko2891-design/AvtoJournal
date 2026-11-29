@@ -116,7 +116,7 @@ class UiFlowTest {
     }
 
     private fun addFuel(odo: String, liters: String, cost: String) {
-        click("Запись")
+        click("Новая запись")
         click("Заправка")
         type("Стоимость", cost)
         type("Пробег", odo)
@@ -125,7 +125,11 @@ class UiFlowTest {
         waitFor("Журнал")
     }
 
-    // ---------------- сценарий ----------------
+    /** Открыть раздел из меню ☰ (если его нет на нижней панели). */
+    private fun fromMenu(item: String) {
+        clickDesc("Ещё")
+        click(item)
+    }
 
     /** При ошибке — скриншот и «карта» всех элементов экрана для разбора. */
     private fun dumpOnFailure(block: () -> Unit) {
@@ -152,12 +156,12 @@ class UiFlowTest {
 
     @Test
     fun fullUserJourney() = dumpOnFailure {
-        // 1. Пустой список
+        // 1. Пустой гараж
         waitFor("Пока нет автомобилей")
-        shot("empty_list")
+        shot("empty_garage")
 
         // 2. Новая машина с ГБО
-        click("Добавить авто")
+        click("Добавить автомобиль")
         type("Название *", "Тестовая Октавия")
         type("Марка", "Skoda")
         type("Модель", "Octavia")
@@ -170,22 +174,23 @@ class UiFlowTest {
         shot("vehicle_edit")
         save()
 
-        // 3. Список машин → карточка
+        // 3. Гараж → карточка
         waitFor("Тестовая Октавия")
-        shot("vehicle_list")
+        waitFor("Потрачено за месяц")
+        shot("garage")
         click("Тестовая Октавия")
         waitFor("Журнал")
         shot("vehicle_journal_empty")
 
-        // 4. Регламент — типовой список
+        // 4. Регламент — типовой список (раздел на нижней панели)
         tab("Регламент")
         click("Добавить типовой регламент")
         waitFor("Моторное масло и масляный фильтр")
         shot("maintenance")
 
-        // 5. Запись ТО с запчастью и отметкой регламента
+        // 5. Запись ТО с запчастью и отметкой регламента — через большую «+»
         tab("Журнал")
-        click("Запись")
+        click("Новая запись")
         click("ТО")
         type("Название работ / покупки", "Замена масла")
         type("Стоимость", "1500")
@@ -214,9 +219,9 @@ class UiFlowTest {
         waitFor("Следующее", substring = true)
         shot("maintenance_after_service")
 
-        // 8. Напоминание
-        tab("Напоминания")
-        click("Напоминание")
+        // 8. Напоминание — раздел из меню ☰
+        fromMenu("Напоминания")
+        click("Добавить напоминание")
         type("Что сделать", "Купить щётки")
         save()
         waitFor("Купить щётки")
@@ -224,16 +229,16 @@ class UiFlowTest {
 
         // 9. Документ
         tab("Документы")
-        click("Документ")
+        click("Добавить документ")
         type("Номер / серия", "AB-123456")
         shot("document_edit")
         save()
         waitFor("Страховка (ОСАГО)")
         shot("documents")
 
-        // 10. Шины
-        tab("Шины")
-        click("Комплект")
+        // 10. Шины — из меню
+        fromMenu("Шины")
+        click("Добавить комплект")
         type("Производитель", "Michelin")
         type("Размер", "205/55 R16")
         type("Где хранятся", "Гараж")
@@ -243,8 +248,8 @@ class UiFlowTest {
         waitFor("на машине", substring = true)
         shot("tires")
 
-        // 11. История запчастей
-        tab("Запчасти")
+        // 11. История запчастей — из меню
+        fromMenu("Запчасти")
         waitFor("Масляный фильтр")
         shot("parts")
 
@@ -256,23 +261,46 @@ class UiFlowTest {
         waitFor("8 л/100")
         shot("stats_fuel")
 
-        // 13. Обновление пробега
-        click("Пробег")
+        // 13. Обновление пробега с карточки журнала
+        tab("Журнал")
+        click("Обновить")
         type("Пробег с приборной панели", "101500")
         save()
         waitFor("101", substring = true)
 
-        // 14. Меню → PDF-диалог
-        clickDesc("Меню")
-        click("PDF-отчёт (история)")
+        // 14. Меню ☰ и PDF-диалог
+        clickDesc("Ещё")
+        waitFor("Настроить нижнюю панель")
+        shot("menu")
+        click("PDF-отчёт для продажи")
         waitFor("Показывать цены")
         shot("pdf_dialog")
         androidx.test.espresso.Espresso.pressBack()
         rule.waitForIdle()
 
-        // 15. Настройки
+        // 15. Настройка нижней панели: в ячейку 2 ставим «Шины»
+        fromMenu("Настроить нижнюю панель")
+        waitFor("Ячейка 1 — выберите раздел")
+        clickDesc("Ячейка 2: Регламент")
+        click("Шины")
+        waitFor("Ячейка 2: Шины")
+        shot("nav_settings")
+        click("Готово")
+        tab("Шины")
+        waitFor("на машине", substring = true)
+        shot("custom_nav_tires")
+        // Регламент теперь в меню
+        fromMenu("Регламент")
+        waitFor("Следующее", substring = true)
+        // вернуть как было
+        fromMenu("Настроить нижнюю панель")
+        click("По умолчанию")
+        click("Готово")
+        tab("Регламент")
+
+        // 16. Настройки
         clickDesc("Назад")
-        waitFor("Мои автомобили")
+        waitFor("Гараж")
         clickDesc("Настройки")
         waitFor("Резервная копия в файл")
         shot("settings_top")

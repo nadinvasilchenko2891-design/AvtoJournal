@@ -19,6 +19,13 @@ class CarRepository(
     private val tireDao = db.tireDao()
     private val odometerDao = db.odometerDao()
 
+    // ---------- Всё сразу (для «Гаража») ----------
+    fun observeAllRecords(): Flow<List<CarRecord>> = recordDao.observeAll()
+    fun observeAllMaintenance(): Flow<List<MaintenanceItem>> = maintenanceDao.observeAll()
+    fun observeAllDocuments(): Flow<List<CarDocument>> = documentDao.observeAll()
+    fun observeAllReminders(): Flow<List<Reminder>> = reminderDao.observeAll()
+    fun observeAllReadings(): Flow<List<OdometerReading>> = odometerDao.observeAll()
+
     // ---------- Автомобили ----------
     fun observeVehicles(): Flow<List<Vehicle>> = vehicleDao.observeAll()
     fun observeSummaries(): Flow<List<VehicleSummary>> = recordDao.observeSummaries()

@@ -134,19 +134,15 @@ fun RecordEditScreen(
                         IconButton(onClick = { onRepeat(recordId) }) { Icon(Icons.Filled.ContentCopy, "Повторить") }
                         IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, "Удалить") }
                     }
-                    TextButton(onClick = { vm.save(onDone) }, enabled = vm.canSave) {
-                        Icon(Icons.Filled.Check, null)
-                        Text(" Сохранить")
-                    }
                 },
             )
         },
+        bottomBar = { com.avtojournal.ui.SaveBar("Сохранить запись", vm.canSave) { vm.save(onDone) } },
     ) { padding ->
         if (!vm.loaded) return@Scaffold
         Column(
             Modifier
                 .padding(padding)
-                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
         ) {
