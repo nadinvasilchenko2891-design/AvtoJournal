@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.printToString
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
@@ -41,7 +42,7 @@ class UiFlowTest {
 
     private val ctx = InstrumentationRegistry.getInstrumentation().targetContext
     private val shotsDir by lazy {
-        File(ctx.getExternalFilesDir(null), "screenshots").apply { mkdirs() }
+        File(ctx.filesDir, "test-output").apply { mkdirs() }
     }
     private var shotNo = 0
 
@@ -123,8 +124,31 @@ class UiFlowTest {
 
     // ---------------- сценарий ----------------
 
+    /** При ошибке — скриншот и «карта» всех элементов экрана для разбора. */
+    private fun dumpOnFailure(block: () -> Unit) {
+        try {
+            block()
+        } catch (e: Throwable) {
+            shot("FAILED")
+            runCatching {
+                val roots = rule.onAllNodes(isRoot())
+                val n = roots.fetchSemanticsNodes().size
+                val sb = StringBuilder("Ошибка: ${e.message}\n\n")
+                for (i in 0 until n) {
+                    sb.append("===== root $i (merged) =====\n").append(roots[i].printToString(Int.MAX_VALUE)).append("\n")
+                }
+                val unmerged = rule.onAllNodes(isRoot(), useUnmergedTree = true)
+                for (i in 0 until unmerged.fetchSemanticsNodes().size) {
+                    sb.append("===== root $i (unmerged) =====\n").append(unmerged[i].printToString(Int.MAX_VALUE)).append("\n")
+                }
+                File(shotsDir, "ui-tree.txt").writeText(sb.toString())
+            }
+            throw e
+        }
+    }
+
     @Test
-    fun fullUserJourney() {
+    fun fullUserJourney() = dumpOnFailure {
         // 1. Пустой список
         waitFor("Пока нет автомобилей")
         shot("empty_list")

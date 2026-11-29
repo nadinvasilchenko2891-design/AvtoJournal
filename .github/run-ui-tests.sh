@@ -11,7 +11,9 @@ adb logcat -c || true
 adb shell am instrument -w com.avtojournal.app.test/androidx.test.runner.AndroidJUnitRunner | tee instrument.txt
 
 mkdir -p test-output
-adb pull /sdcard/Android/data/com.avtojournal.app/files/screenshots test-output/ || true
+# скриншоты лежат во внутренней папке приложения — забираем через run-as (debug-сборка)
+adb exec-out run-as com.avtojournal.app tar cf - files/test-output > test-output/shots.tar 2>/dev/null || true
+tar xf test-output/shots.tar -C test-output 2>/dev/null && rm -f test-output/shots.tar || true
 adb logcat -d -v time AndroidRuntime:E TestRunner:I UiFlowTest:W '*:S' > test-output/logcat.txt || true
 cp instrument.txt test-output/ || true
 
