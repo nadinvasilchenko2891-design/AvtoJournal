@@ -51,6 +51,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import java.io.File
@@ -255,5 +259,19 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
         modifier = modifier.padding(top = 16.dp, bottom = 8.dp),
+    )
+}
+
+/**
+ * Кнопка «+ Действие» внизу экрана. Подпись продублирована в contentDescription:
+ * внутри ExtendedFloatingActionButton текст скрыт от служб доступности (TalkBack) и автотестов.
+ */
+@Composable
+fun AppFab(label: String, icon: ImageVector, onClick: () -> Unit) {
+    ExtendedFloatingActionButton(
+        onClick = onClick,
+        icon = { Icon(icon, null) },
+        text = { Text(label) },
+        modifier = Modifier.semantics { contentDescription = label },
     )
 }

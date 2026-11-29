@@ -65,13 +65,16 @@ class UiFlowTest {
 
     private fun waitFor(text: String, substring: Boolean = false, timeout: Long = 10_000) {
         rule.waitUntil(timeout) {
-            rule.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodes(hasText(text, substring = substring) or hasContentDescription(text, substring = substring))
+                .fetchSemanticsNodes().isNotEmpty()
         }
     }
 
     private fun click(text: String, substring: Boolean = false) {
         waitFor(text, substring)
-        rule.onNode(hasText(text, substring = substring) and hasClickAction()).scrollSafe().performClick()
+        rule.onNode(
+            (hasText(text, substring = substring) or hasContentDescription(text, substring = substring)) and hasClickAction()
+        ).scrollSafe().performClick()
         rule.waitForIdle()
     }
 

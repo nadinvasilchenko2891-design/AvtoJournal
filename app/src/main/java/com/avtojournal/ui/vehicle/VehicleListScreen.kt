@@ -81,11 +81,7 @@ fun VehicleListScreen(onOpen: (String) -> Unit, onAdd: () -> Unit, onSettings: (
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = onAdd,
-                icon = { Icon(Icons.Filled.Add, null) },
-                text = { Text("Добавить авто") },
-            )
+            com.avtojournal.ui.AppFab("Добавить авто", Icons.Filled.Add, onAdd)
         },
     ) { padding ->
         val list = items

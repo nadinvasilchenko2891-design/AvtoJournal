@@ -182,7 +182,9 @@ fun VehicleDetailScreen(
                 else -> null
             }
             if (label != null) {
-                ExtendedFloatingActionButton(
+                com.avtojournal.ui.AppFab(
+                    label = label,
+                    icon = Icons.Filled.Add,
                     onClick = {
                         when (tab) {
                             0 -> onAddRecord()
@@ -193,8 +195,6 @@ fun VehicleDetailScreen(
                         }
                         Unit
                     },
-                    icon = { Icon(Icons.Filled.Add, null) },
-                    text = { Text(label) },
                 )
             }
         },
