@@ -16,6 +16,12 @@ adb exec-out run-as com.avtojournal.app tar cf - files/test-output > test-output
 tar xf test-output/shots.tar -C test-output 2>/dev/null && rm -f test-output/shots.tar || true
 adb logcat -d -v time AndroidRuntime:E TestRunner:I UiFlowTest:W '*:S' > test-output/logcat.txt || true
 cp instrument.txt test-output/ || true
+ls -la test-output test-output/files/test-output 2>/dev/null || true
+if [ -f test-output/files/test-output/ui-tree.txt ]; then
+  echo "===== UI TREE ====="
+  cat test-output/files/test-output/ui-tree.txt
+  echo "===== END UI TREE ====="
+fi
 
 if grep -q "FAILURES!!!" instrument.txt || ! grep -q "^OK (" instrument.txt; then
   echo "::error::Тесты на эмуляторе не прошли — подробности в instrument.txt"
