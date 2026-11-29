@@ -17,9 +17,10 @@ import java.io.FileOutputStream
  * Снимки уменьшаются до MAX_SIDE пикселей и сохраняются в JPEG,
  * чтобы база не раздувалась до гигабайт.
  */
-class PhotoStorage(private val context: Context) {
+class PhotoStorage(private val context: Context, dirName: String = "photos") {
 
-    val dir: File = File(context.filesDir, "photos").apply { mkdirs() }
+    /** dirName можно поменять в тестах, чтобы не пересекаться с фото приложения. */
+    val dir: File = File(context.filesDir, dirName).apply { mkdirs() }
 
     fun file(name: String): File = File(dir, File(name).name)
 

@@ -171,7 +171,7 @@ class DatabaseTest {
 
     @Test
     fun backup_roundTrip_restoresEverything() = runBlocking {
-        val photos = PhotoStorage(ctx)
+        val photos = PhotoStorage(ctx, "photos_backup_test")
         val src = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).build()
         fillSample(src, photos)
         // регламент отметился записью
