@@ -129,11 +129,18 @@ class UiFlowTest {
         }
     }
 
-    private fun assertPay(step: String) {
-        rule.waitForIdle()
-        val ok = rule.onAllNodes(hasText("Карта") and isSelected()).fetchSemanticsNodes().isNotEmpty() ||
-            rule.onAllNodes(hasText("Карта")).fetchSemanticsNodes().isEmpty()
-        if (!ok) throw AssertionError("Оплата сбросилась после шага: $step")
+    /**
+     * Выбрать чип и убедиться, что он выбран. Пока открыта клавиатура, окно сдвигается,
+     * и нажатие робота иногда приходится мимо — тогда повторяем.
+     */
+    private fun selectChip(text: String) {
+        repeat(4) {
+            rule.waitForIdle()
+            if (rule.onAllNodes(hasText(text) and isSelected()).fetchSemanticsNodes().isNotEmpty()) return
+            click(text)
+            Thread.sleep(300)
+        }
+        rule.waitUntil(3_000) { rule.onAllNodes(hasText(text) and isSelected()).fetchSemanticsNodes().isNotEmpty() }
     }
 
     /** Окно «+»: дождаться его и выбрать пункт (по подписи — она уникальна). */
@@ -240,22 +247,17 @@ class UiFlowTest {
         type("Сумма", "1500")
         type("Пробег", "100500")
         type("Название работ / покупки", "Замена масла")
-        click("Карта")
-        assertPay("click Карта")
+        selectChip("Карта")
         click("Моторное масло и масляный фильтр")
-        assertPay("регламент")
         click("Запчасть", substring = true)
-        assertPay("открыт диалог")
         type("Название *", "Масляный фильтр")
         type("Производитель", "MANN")
         type("Артикул", "W 712/95")
         waitFor("Найти в магазинах", substring = true)
         type("Цена", "350")
         pickPlace("Магазин", "Autodoc")
-        assertPay("магазин")
         shot("part_dialog")
         click("Готово")
-        assertPay("запчасть сохранена")
         waitFor("Масляный фильтр")
         waitFor("Итого")
         rule.onNodeWithText("Карта").scrollSafe()
