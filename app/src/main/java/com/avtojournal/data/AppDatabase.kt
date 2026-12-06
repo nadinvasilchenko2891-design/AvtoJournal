@@ -12,8 +12,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         Vehicle::class, CarRecord::class, Photo::class, Reminder::class,
         Part::class, MaintenanceItem::class, CarDocument::class, DocumentPhoto::class,
         TireSet::class, OdometerReading::class,
+        Place::class, Attachment::class, RecordCode::class, CodeNote::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -27,11 +28,14 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun documentPhotoDao(): DocumentPhotoDao
     abstract fun tireDao(): TireDao
     abstract fun odometerDao(): OdometerDao
+    abstract fun placeDao(): PlaceDao
+    abstract fun attachmentDao(): AttachmentDao
+    abstract fun codeDao(): CodeDao
 
     companion object {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "avtojournal.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
 
         /**
@@ -106,6 +110,66 @@ abstract class AppDatabase : RoomDatabase() {
                         "FOREIGN KEY(`vehicleId`) REFERENCES `vehicles`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
                 )
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_odometer_readings_vehicleId` ON `odometer_readings` (`vehicleId`)")
+            }
+        }
+    
+        /**
+         * Версия 2 → 3: справочник мест, файлы, коды ошибок, валюта, работа/запчасти,
+         * паспорт машины, наборы запчастей, разовые пункты регламента (бывшие напоминания).
+         */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `vehicles` ADD COLUMN `passportJson` TEXT NOT NULL DEFAULT ''")
+
+                db.execSQL("ALTER TABLE `records` ADD COLUMN `laborCost` REAL")
+                db.execSQL("ALTER TABLE `records` ADD COLUMN `currency` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `records` ADD COLUMN `amountOriginal` REAL")
+                db.execSQL("ALTER TABLE `records` ADD COLUMN `rate` REAL")
+                db.execSQL("ALTER TABLE `records` ADD COLUMN `diagSystem` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `records` ADD COLUMN `diagTool` TEXT NOT NULL DEFAULT ''")
+
+                db.execSQL("ALTER TABLE `maintenance_items` ADD COLUMN `oneTime` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `maintenance_items` ADD COLUMN `dueDate` INTEGER")
+                db.execSQL("ALTER TABLE `maintenance_items` ADD COLUMN `dueOdometer` INTEGER")
+                db.execSQL("ALTER TABLE `maintenance_items` ADD COLUMN `done` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `maintenance_items` ADD COLUMN `kitJson` TEXT NOT NULL DEFAULT ''")
+
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `places` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `kind` TEXT NOT NULL, " +
+                        "`phone` TEXT NOT NULL, `address` TEXT NOT NULL, `notes` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `attachments` (`id` TEXT NOT NULL, `ownerId` TEXT NOT NULL, " +
+                        "`fileName` TEXT NOT NULL, `originalName` TEXT NOT NULL, `mimeType` TEXT NOT NULL, `size` INTEGER NOT NULL, " +
+                        "`description` TEXT NOT NULL, `notes` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, " +
+                        "`updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_attachments_ownerId` ON `attachments` (`ownerId`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `record_codes` (`id` TEXT NOT NULL, `recordId` TEXT NOT NULL, " +
+                        "`code` TEXT NOT NULL, `status` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`id`), " +
+                        "FOREIGN KEY(`recordId`) REFERENCES `records`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_record_codes_recordId` ON `record_codes` (`recordId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_record_codes_code` ON `record_codes` (`code`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `code_notes` (`id` TEXT NOT NULL, `code` TEXT NOT NULL, " +
+                        "`vehicleId` TEXT NOT NULL, `description` TEXT NOT NULL, `notes` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_code_notes_code` ON `code_notes` (`code`)")
+
+                // Напоминания становятся разовыми пунктами регламента
+                db.execSQL(
+                    "INSERT OR IGNORE INTO `maintenance_items` (`id`, `vehicleId`, `title`, `intervalKm`, `intervalMonths`, " +
+                        "`enabled`, `lastDoneDate`, `lastDoneOdometer`, `notifyKm`, `notifyDays`, `notes`, `createdAt`, " +
+                        "`updatedAt`, `oneTime`, `dueDate`, `dueOdometer`, `done`, `kitJson`) " +
+                        "SELECT `id`, `vehicleId`, `title`, NULL, NULL, 1, NULL, NULL, 500, 3, `notes`, `createdAt`, " +
+                        "`updatedAt`, 1, `dueDate`, `dueOdometer`, `done`, '' FROM `reminders`"
+                )
+                db.execSQL("DELETE FROM `reminders`")
             }
         }
     }

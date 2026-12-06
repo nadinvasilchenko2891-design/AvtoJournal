@@ -58,9 +58,32 @@ class AppSettings(context: Context) {
     fun resetNavSlots() = setNavSlots(DEFAULT_NAV)
 
     private fun parseSlots(s: String?): List<String> {
-        val list = s?.split(',')?.filter { it.isNotBlank() }.orEmpty()
-        return if (list.size == 4) list else DEFAULT_NAV
+        var list = s?.split(',')?.filter { it.isNotBlank() }.orEmpty()
+        if (list.size != 4 || list == OLD_DEFAULT_NAV) return DEFAULT_NAV
+        // «Напоминания» в версии 3 вошли в «Регламент»
+        if ("REMINDERS" in list) {
+            val replacement = listOf("MENU", "STATS", "PARTS", "TIRES", "PASSPORT").first { it !in list }
+            list = list.map { if (it == "REMINDERS") replacement else it }
+        }
+        return list
     }
+
+    // ---------- Валюты ----------
+    private val _foreign = MutableStateFlow(
+        prefs.getString(KEY_FOREIGN, null)?.let { Currencies.parse(it) } ?: Currencies.defaults
+    )
+    /** Иностранные валюты для записей (основная — [currency]). */
+    val foreignCurrencies: StateFlow<List<Currency>> = _foreign.asStateFlow()
+    fun setForeignCurrencies(v: List<Currency>) {
+        prefs.edit().putString(KEY_FOREIGN, Currencies.format(v)).apply(); _foreign.value = v
+    }
+
+    /** Последний использованный курс валюты (сколько основной валюты за 1 единицу). */
+    fun lastRate(code: String): Double? = prefs.getFloat("rate.$code", 0f).takeIf { it > 0f }?.toDouble()
+        ?: prefs.getString("rate_s.$code", null)?.toDoubleOrNull()
+    fun setLastRate(code: String, rate: Double) { prefs.edit().putString("rate_s.$code", rate.toString()).apply() }
+
+    fun symbolOf(code: String): String = _foreign.value.firstOrNull { it.code == code }?.symbol ?: code
 
     // ---------- Уведомления ----------
     private val _notifications = bool(KEY_NOTIF, true)
@@ -123,7 +146,9 @@ class AppSettings(context: Context) {
         MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
 
     companion object {
-        val DEFAULT_NAV = listOf("JOURNAL", "MAINTENANCE", "DOCUMENTS", "STATS")
+        val DEFAULT_NAV = listOf("JOURNAL", "MAINTENANCE", "DOCUMENTS", "MENU")
+        private val OLD_DEFAULT_NAV = listOf("JOURNAL", "MAINTENANCE", "DOCUMENTS", "STATS")
+        private const val KEY_FOREIGN = "foreign_currencies"
         private const val KEY_NAV = "nav_slots"
         private const val KEY_CURRENCY = "currency"
         private const val KEY_UNIT = "distance_unit"

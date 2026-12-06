@@ -18,10 +18,11 @@ fun now(): Long = System.currentTimeMillis()
 
 @Serializable
 enum class RecordType(val title: String) {
-    REPAIR("Ремонт"),
     SERVICE("ТО"),
-    PARTS("Запчасти"),
     FUEL("Заправка"),
+    REPAIR("Ремонт"),
+    DIAG("Диагностика"),
+    PARTS("Запчасти"),
     TIRES("Шины"),
     WASH("Мойка"),
     INSURANCE("Страховка"),
@@ -53,6 +54,9 @@ data class Vehicle(
     val odometerPromptDays: Int = 14,
     /** Расход на основном топливе без ГБО, л/100 км — для расчёта экономии. */
     val baseConsumption: Double? = null,
+    // ---- v3 ----
+    /** Паспорт машины: список «поле — значение» в JSON (см. PassportField). */
+    val passportJson: String = "",
 ) {
     val isBiFuel: Boolean get() = secondFuel.isNotBlank()
     fun fuelName(kind: Int): String =
@@ -95,7 +99,21 @@ data class CarRecord(
     val fuelKind: Int = 0,
     /** id пунктов регламента, выполненных в этой записи, через запятую. */
     val doneItemIds: String = "",
+    // ---- v3 ----
+    /** Стоимость работы (в основной валюте). null — старая запись без разделения. */
+    val laborCost: Double? = null,
+    /** Код иностранной валюты (MDL, EUR…). Пусто — основная валюта. */
+    val currency: String = "",
+    /** Сумма в иностранной валюте. */
+    val amountOriginal: Double? = null,
+    /** Курс: сколько единиц основной валюты за 1 единицу иностранной. */
+    val rate: Double? = null,
+    /** Диагностика: что сканировали (двигатель, АКПП, ABS…). */
+    val diagSystem: String = "",
+    /** Диагностика: чем сканировали (VCDS, ELM327…). */
+    val diagTool: String = "",
 ) {
+    val isForeign: Boolean get() = currency.isNotBlank() && amountOriginal != null
     fun doneItems(): Set<String> = doneItemIds.split(',').filter { it.isNotBlank() }.toSet()
 }
 
@@ -210,6 +228,14 @@ data class MaintenanceItem(
     val notes: String = "",
     val createdAt: Long = now(),
     val updatedAt: Long = now(),
+    // ---- v3 ----
+    /** Разовый пункт (бывшие «Напоминания»): срок по дате и/или пробегу, отмечается выполненным. */
+    val oneTime: Boolean = false,
+    val dueDate: Long? = null,
+    val dueOdometer: Int? = null,
+    val done: Boolean = false,
+    /** Набор запчастей «как в прошлый раз» (JSON списка KitPart). */
+    val kitJson: String = "",
 )
 
 /** Документ: страховка, техпаспорт, права... */
@@ -318,6 +344,127 @@ data class OdometerReading(
     val createdAt: Long = now(),
 )
 
+// ======================= v3 =======================
+
+/** Справочник мест: СТО / мастер, магазин, АЗС. В записях хранится название места. */
+@Serializable
+@Entity(tableName = "places")
+data class Place(
+    @PrimaryKey val id: String = newId(),
+    val name: String,
+    /** SERVICE / SHOP / FUEL */
+    val kind: String = PlaceKind.SERVICE,
+    val phone: String = "",
+    val address: String = "",
+    val notes: String = "",
+    val createdAt: Long = now(),
+    val updatedAt: Long = now(),
+)
+
+object PlaceKind {
+    const val SERVICE = "SERVICE"
+    const val SHOP = "SHOP"
+    const val FUEL = "FUEL"
+    val all = listOf(SERVICE, SHOP, FUEL)
+    fun title(k: String) = when (k) {
+        SHOP -> "Магазин"
+        FUEL -> "АЗС"
+        else -> "СТО / мастер"
+    }
+    fun plural(k: String) = when (k) {
+        SHOP -> "Магазины"
+        FUEL -> "АЗС"
+        else -> "СТО"
+    }
+}
+
+/** Прикреплённый файл (лог сканера, PDF, TXT…) к записи или документу. */
+@Serializable
+@Entity(tableName = "attachments", indices = [Index("ownerId")])
+data class Attachment(
+    @PrimaryKey val id: String = newId(),
+    /** id записи или документа. */
+    val ownerId: String,
+    /** Имя файла во внутренней папке приложения. */
+    val fileName: String,
+    /** Исходное имя файла. */
+    val originalName: String = "",
+    val mimeType: String = "",
+    val size: Long = 0,
+    /** Что это: «Двигатель, до замены термостата». */
+    val description: String = "",
+    val notes: String = "",
+    val createdAt: Long = now(),
+    val updatedAt: Long = now(),
+) {
+    val extension: String get() = originalName.substringAfterLast('.', "").uppercase().take(4)
+}
+
+/** Код ошибки, найденный в записи «Диагностика». */
+@Serializable
+@Entity(
+    tableName = "record_codes",
+    foreignKeys = [
+        ForeignKey(
+            entity = CarRecord::class,
+            parentColumns = ["id"],
+            childColumns = ["recordId"],
+            onDelete = ForeignKey.CASCADE,
+        )
+    ],
+    indices = [Index("recordId"), Index("code")],
+)
+data class RecordCode(
+    @PrimaryKey val id: String = newId(),
+    val recordId: String,
+    val code: String,
+    /** ACTIVE / CLEARED / PENDING */
+    val status: String = CodeStatus.ACTIVE,
+    val createdAt: Long = now(),
+    val updatedAt: Long = now(),
+)
+
+object CodeStatus {
+    const val ACTIVE = "ACTIVE"
+    const val PENDING = "PENDING"
+    const val CLEARED = "CLEARED"
+    val all = listOf(ACTIVE, PENDING, CLEARED)
+    fun title(s: String) = when (s) {
+        PENDING -> "периодический"
+        CLEARED -> "удалён"
+        else -> "активен"
+    }
+}
+
+/**
+ * Справочник кодов. vehicleId = "" — общее описание (для стандартных OBD-II кодов, одно на все машины);
+ * vehicleId = id машины — описание/заметка только для этой машины.
+ */
+@Serializable
+@Entity(tableName = "code_notes", indices = [Index("code")])
+data class CodeNote(
+    @PrimaryKey val id: String = newId(),
+    val code: String,
+    val vehicleId: String = "",
+    val description: String = "",
+    val notes: String = "",
+    val createdAt: Long = now(),
+    val updatedAt: Long = now(),
+)
+
+@Serializable
+data class PassportField(val label: String, val value: String)
+
+@Serializable
+data class KitPart(
+    val name: String,
+    val brand: String = "",
+    val partNumber: String = "",
+    val quantity: Double? = null,
+    val price: Double? = null,
+    val shop: String = "",
+)
+
 // ======================= Вспомогательные =======================
 
 /** Сводка по автомобилю для главного экрана. */
@@ -339,6 +486,14 @@ data class PartWithRecord(
     val recordDate: Long,
     val recordOdometer: Int?,
     val recordTitle: String,
+)
+
+/** Код из записи вместе с данными записи — для истории кода. */
+data class CodeWithRecord(
+    @Embedded val code: RecordCode,
+    val vehicleId: String,
+    val recordDate: Long,
+    val recordOdometer: Int?,
 )
 
 object TireSeason {

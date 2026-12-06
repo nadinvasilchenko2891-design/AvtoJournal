@@ -8,38 +8,58 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.avtojournal.data.AppSettings
+import com.avtojournal.data.Attachment
+import com.avtojournal.data.AttachmentStorage
 import com.avtojournal.data.CarRecord
 import com.avtojournal.data.CarRepository
+import com.avtojournal.data.CodeDraft
+import com.avtojournal.data.CodeWithRecord
+import com.avtojournal.data.ErrorCodes
+import com.avtojournal.data.Fuel
+import com.avtojournal.data.Installed
+import com.avtojournal.data.KitPart
+import com.avtojournal.data.Kits
 import com.avtojournal.data.MaintenanceItem
 import com.avtojournal.data.Part
 import com.avtojournal.data.PartWithRecord
 import com.avtojournal.data.Photo
 import com.avtojournal.data.PhotoStorage
+import com.avtojournal.data.Place
 import com.avtojournal.data.RecordType
 import com.avtojournal.data.Vehicle
 import com.avtojournal.data.newId
 import com.avtojournal.data.now
+import com.avtojournal.ui.Fmt
 import com.avtojournal.ui.asInput
 import com.avtojournal.ui.parseDouble
 import com.avtojournal.ui.parseInt
 import kotlinx.coroutines.launch
 
 data class RecordForm(
-    val type: RecordType = RecordType.REPAIR,
+    val type: RecordType = RecordType.SERVICE,
     val title: String = "",
     val date: Long = now(),
     val odometer: String = "",
-    val cost: String = "",
+    /** «Сумма», а если есть запчасти — «Работа». В валюте записи. */
+    val amount: String = "",
     val liters: String = "",
     val place: String = "",
     val notes: String = "",
     val fullTank: Boolean = true,
     val fuelKind: Int = 0,
+    /** "" — основная валюта. */
+    val currency: String = "",
+    val rate: String = "",
+    val diagSystem: String = "",
+    val diagTool: String = "",
 )
 
 class RecordEditViewModel(
     private val repo: CarRepository,
     private val photoStorage: PhotoStorage,
+    val files: AttachmentStorage,
+    private val settings: AppSettings,
     private val vehicleId: String,
     private val recordId: String?,
     private val copyFromId: String?,
@@ -54,17 +74,42 @@ class RecordEditViewModel(
     var maintenanceItems by mutableStateOf<List<MaintenanceItem>>(emptyList())
         private set
     var doneItems by mutableStateOf<Set<String>>(emptySet())
+        private set
+    var places by mutableStateOf<List<Place>>(emptyList())
+        private set
+    var placeUsage by mutableStateOf<Map<String, Int>>(emptyMap())
+        private set
 
-    /** Текущий список фото на экране (и сохранённые, и новые). */
+    /** Пробег: последний известный и оценка «сейчас» — для подстановки и предупреждения. */
+    var lastOdometer by mutableIntStateOf(0)
+        private set
+    var prefilledOdometer by mutableStateOf<String?>(null)
+        private set
+
     val photos = mutableStateListOf<Photo>()
     private var originalPhotos: List<Photo> = emptyList()
 
+    /** Цены запчастей — в валюте записи. */
     val parts = mutableStateListOf<Part>()
     private var originalParts: List<Part> = emptyList()
+    /** Запчасти, подставленные из набора «как в прошлый раз» и ещё не проверенные. */
+    var draftParts by mutableStateOf<Set<String>>(emptySet())
+        private set
+    /** id запчасти → id пункта регламента, из набора которого она пришла. */
+    private val partOrigin = HashMap<String, String>()
 
-    /** Для истории цен. */
+    val attachments = mutableStateListOf<Attachment>()
+    private var originalAttachments: List<Attachment> = emptyList()
+    /** Только что добавленный файл — сразу открываем окно описания. */
+    var justAdded by mutableStateOf<Attachment?>(null)
+
+    val codes = mutableStateListOf<CodeDraft>()
+    private var codeHistory: List<CodeWithRecord> = emptyList()
+
     private var history: List<CarRecord> = emptyList()
     private var partHistory: List<PartWithRecord> = emptyList()
+    private var allPartNames: List<String> = emptyList()
+    private var allBrands: List<String> = emptyList()
 
     private var original: CarRecord? = null
     val id = recordId ?: newId()
@@ -76,6 +121,19 @@ class RecordEditViewModel(
             maintenanceItems = repo.getMaintenance(vehicleId)
             history = repo.getRecords(vehicleId).filter { it.id != recordId }
             partHistory = repo.getPartsByVehicle(vehicleId).filter { it.part.recordId != recordId }
+            codeHistory = repo.getCodeHistory(vehicleId).filter { it.code.recordId != recordId }
+            places = repo.getPlaces()
+            placeUsage = repo.placeUsage()
+            val allParts = repo.getAllParts()
+            allPartNames = allParts.map { it.name.trim() }.filter { it.isNotEmpty() }
+                .groupingBy { it.lowercase() }.eachCount().let { counts ->
+                    allParts.map { it.name.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+                        .sortedByDescending { counts[it.lowercase()] ?: 0 }
+                }
+            allBrands = allParts.map { it.brand.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+
+            val info = repo.odometerInfo(vehicleId)
+            lastOdometer = info.lastOdometer
 
             val src = when {
                 recordId != null -> repo.getRecord(recordId)
@@ -85,27 +143,48 @@ class RecordEditViewModel(
             if (src != null) {
                 val isCopy = recordId == null
                 if (!isCopy) original = src
+                val rate = if (src.isForeign) src.rate ?: 1.0 else 1.0
+                val srcParts = repo.getParts(src.id)
+                val partsSumMain = srcParts.sumOf { it.price ?: 0.0 }
+                val amountMain = if (srcParts.isNotEmpty() && !isCopy)
+                    src.laborCost ?: (src.cost - partsSumMain).coerceAtLeast(0.0)
+                else src.cost
                 form = RecordForm(
                     type = src.type, title = src.title,
                     date = if (isCopy) now() else src.date,
                     odometer = if (isCopy) "" else src.odometer?.toString().orEmpty(),
-                    cost = if (src.cost == 0.0) "" else src.cost.asInput(),
+                    amount = (amountMain / rate).takeIf { it > 0 }?.asInput().orEmpty(),
                     liters = src.liters?.asInput().orEmpty(),
                     place = src.place,
                     notes = if (isCopy) "" else src.notes,
                     fullTank = src.fullTank,
                     fuelKind = src.fuelKind,
+                    currency = if (src.isForeign) src.currency else "",
+                    rate = if (src.isForeign) (src.rate ?: 1.0).asInput() else "",
+                    diagSystem = src.diagSystem,
+                    diagTool = src.diagTool,
                 )
                 if (!isCopy) {
                     originalPhotos = repo.getPhotos(src.id)
                     photos.addAll(originalPhotos)
-                    originalParts = repo.getParts(src.id)
-                    parts.addAll(originalParts)
+                    originalParts = srcParts
+                    parts.addAll(srcParts.map { it.copy(price = it.price?.let { p -> p / rate }) })
+                    originalAttachments = repo.getAttachments(src.id)
+                    attachments.addAll(originalAttachments)
                     doneItems = src.doneItems()
+                    repo.getCodes(src.id).forEach { c ->
+                        val (d, n) = repo.codeTexts(c.code, vehicleId)
+                        codes.add(CodeDraft(code = c.code, status = c.status, description = d, note = n, id = c.id))
+                    }
                 }
             } else {
                 // новая запись: для заправки подставим вид топлива последней заправки
                 history.firstOrNull { it.type == RecordType.FUEL }?.let { form = form.copy(fuelKind = it.fuelKind) }
+            }
+            if (original == null && info.hasData) {
+                val est = info.estimate().toString()
+                prefilledOdometer = est
+                form = form.copy(odometer = est)
             }
             loaded = true
         }
@@ -127,29 +206,60 @@ class RecordEditViewModel(
 
     fun file(p: Photo) = photoStorage.file(p.fileName)
 
+    // ---------- файлы ----------
+    fun addFiles(uris: List<Uri>) = viewModelScope.launch {
+        importing += uris.size
+        var last: Attachment? = null
+        for (u in uris) {
+            files.importFromUri(u, id)?.let { attachments.add(it); last = it }
+            importing--
+        }
+        if (uris.size == 1) justAdded = last
+    }
+
+    fun saveAttachment(a: Attachment) {
+        val i = attachments.indexOfFirst { it.id == a.id }
+        if (i >= 0) attachments[i] = a
+    }
+
+    fun removeAttachment(a: Attachment) {
+        attachments.removeAll { it.id == a.id }
+        if (originalAttachments.none { it.id == a.id }) files.delete(a.fileName)
+    }
+
     // ---------- запчасти ----------
     fun savePart(p: Part) {
         val i = parts.indexOfFirst { it.id == p.id }
         if (i >= 0) parts[i] = p else parts.add(p.copy(recordId = id))
+        draftParts = draftParts - p.id
     }
 
     fun removePart(p: Part) {
         parts.removeAll { it.id == p.id }
+        draftParts = draftParts - p.id
+        partOrigin.remove(p.id)
     }
 
     val partsTotal: Double get() = parts.sumOf { it.price ?: 0.0 }
+    val total: Double get() = (parseDouble(form.amount) ?: 0.0) + (if (parts.isEmpty()) 0.0 else partsTotal)
 
-    /** Подсказки для полей запчасти (уже вводившиеся значения). */
+    fun partNameSuggestions(): List<String> = allPartNames
+    fun brandSuggestions(): List<String> = allBrands
+
+    /** Подсказки магазинов: справочник + история. */
     fun knownShops(): List<String> =
-        (partHistory.map { it.part.shop } + history.map { it.place }).filter { it.isNotBlank() }
-            .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }.take(8)
+        (places.filter { it.kind == com.avtojournal.data.PlaceKind.SHOP }.map { it.name } +
+            partHistory.map { it.part.shop }).filter { it.isNotBlank() }.distinctBy { it.lowercase() }
 
     /** Последние покупки такой же запчасти. */
     fun partPriceHistory(name: String): List<PartWithRecord> {
-        val n = name.trim().lowercase()
+        val n = Installed.key(name)
         if (n.length < 3) return emptyList()
-        return partHistory.filter { it.part.name.trim().lowercase() == n }.take(3)
+        return partHistory.filter { Installed.key(it.part.name) == n }.take(3)
     }
+
+    /** Если такая же запчасть была куплена недавно и гарантия ещё действует. */
+    fun warrantyFor(name: String): PartWithRecord? = Installed.underWarranty(partHistory, name, form.date)
 
     /** Прошлые такие же работы — для сравнения цены. */
     fun priceHistory(): List<CarRecord> {
@@ -164,38 +274,121 @@ class RecordEditViewModel(
         return f.cost / (f.liters ?: return null)
     }
 
-    // ---------- регламент ----------
-    fun toggleItem(itemId: String) {
-        doneItems = if (itemId in doneItems) doneItems - itemId else doneItems + itemId
+    // ---------- валюта ----------
+    fun setCurrency(code: String) {
+        val rate = if (code.isBlank()) "" else settings.lastRate(code)?.asInput().orEmpty()
+        form = form.copy(currency = code, rate = rate)
     }
 
+    // ---------- регламент и наборы ----------
+    fun toggleItem(itemId: String) {
+        if (itemId in doneItems) {
+            doneItems = doneItems - itemId
+            // убираем нетронутые запчасти из набора этого пункта
+            val remove = parts.filter { it.id in draftParts && partOrigin[it.id] == itemId }
+            remove.forEach { removePart(it) }
+        } else {
+            doneItems = doneItems + itemId
+            val item = maintenanceItems.firstOrNull { it.id == itemId } ?: return
+            val kit = Kits.decode(item.kitJson)
+            val have = parts.map { Installed.key(it.name) }.toSet()
+            val add = kit.filter { Installed.key(it.name) !in have }.map { Kits.toPart(it, id) }
+            val rate = if (form.currency.isNotBlank()) parseDouble(form.rate) ?: 1.0 else 1.0
+            add.forEach { p ->
+                parts.add(p.copy(price = p.price?.let { it / rate }))
+                partOrigin[p.id] = itemId
+            }
+            draftParts = draftParts + add.map { it.id }
+        }
+    }
+
+    // ---------- коды ошибок ----------
+    suspend fun lookupCode(code: String): Pair<String, String> = repo.codeTexts(code, vehicleId)
+
+    /** «Встречался 2 раза · первый 14.11.2026». */
+    fun codeHistoryText(code: String): String? {
+        val c = ErrorCodes.normalize(code)
+        val list = codeHistory.filter { it.code.code == c }
+        if (list.isEmpty()) return null
+        return "Раньше встречался: ${list.size} раз · первый ${Fmt.date(list.minOf { it.recordDate })}"
+    }
+
+    fun saveCode(d: CodeDraft) {
+        val norm = d.copy(code = ErrorCodes.normalize(d.code))
+        val i = codes.indexOfFirst { it.id == d.id }
+        if (i >= 0) codes[i] = norm else codes.add(norm)
+    }
+
+    fun removeCode(d: CodeDraft) { codes.removeAll { it.id == d.id } }
+
+    // ---------- сохранение ----------
     val canSave get() = loaded && importing == 0
     private var saving = false
 
-    fun save(onDone: () -> Unit) = viewModelScope.launch {
+    fun save(onDone: (String?) -> Unit) = viewModelScope.launch {
         if (saving) return@launch
         saving = true
         val f = form
         val base = original ?: CarRecord(id = id, vehicleId = vehicleId, type = f.type, title = "", date = f.date)
         val isFuel = f.type == RecordType.FUEL
+        val foreign = f.currency.isNotBlank()
+        val rate = if (foreign) parseDouble(f.rate)?.takeIf { it > 0 } ?: 1.0 else 1.0
+        val hasParts = parts.isNotEmpty() && !isFuel
+        val amount = parseDouble(f.amount) ?: 0.0
+        val totalOriginal = amount + if (hasParts) partsTotal else 0.0
+        if (foreign) settings.setLastRate(f.currency, rate)
+
+        val doneRegular = doneItems.filter { idd -> maintenanceItems.any { it.id == idd && !it.oneTime } }
         val record = base.copy(
             type = f.type,
             title = f.title.trim().ifBlank { f.type.title },
             date = f.date,
             odometer = parseInt(f.odometer),
-            cost = parseDouble(f.cost) ?: 0.0,
+            cost = round2(totalOriginal * rate),
+            laborCost = if (hasParts) round2(amount * rate) else null,
+            currency = if (foreign) f.currency else "",
+            amountOriginal = if (foreign) totalOriginal else null,
+            rate = if (foreign) rate else null,
             liters = if (isFuel) parseDouble(f.liters) else null,
             place = f.place.trim(),
             notes = f.notes.trim(),
             fullTank = if (isFuel) f.fullTank else true,
             fuelKind = if (isFuel) f.fuelKind else 0,
             doneItemIds = if (isFuel) "" else doneItems.joinToString(","),
+            diagSystem = if (f.type == RecordType.DIAG) f.diagSystem.trim() else "",
+            diagTool = if (f.type == RecordType.DIAG) f.diagTool.trim() else "",
         )
+        val savedParts = if (isFuel) emptyList() else parts.map { it.copy(price = it.price?.let { p -> round2(p * rate) }) }
+        val kits = HashMap<String, List<KitPart>>()
+        doneRegular.forEach { itemId ->
+            val own = savedParts.filter { partOrigin[it.id] == itemId }
+            val free = if (doneRegular.size == 1) savedParts.filter { it.id !in partOrigin } else emptyList()
+            val kit = (own + free).map { Kits.fromPart(it) }
+            if (kit.isNotEmpty()) kits[itemId] = kit
+        }
         val addedPhotos = photos.filter { p -> originalPhotos.none { it.id == p.id } }
         val removedPhotos = originalPhotos.filter { p -> photos.none { it.id == p.id } }
-        val removedParts = originalParts.filter { p -> parts.none { it.id == p.id } }
-        repo.saveRecord(record, addedPhotos, removedPhotos, parts.toList(), removedParts)
-        onDone()
+        val removedParts = originalParts.filter { p -> savedParts.none { it.id == p.id } }
+        val removedAtt = originalAttachments.filter { a -> attachments.none { it.id == a.id } }
+        repo.saveRecord(
+            record, addedPhotos, removedPhotos, savedParts, removedParts,
+            codes = if (f.type == RecordType.DIAG || codes.isNotEmpty() || original != null) codes.toList() else null,
+            attachments = attachments.toList(),
+            removedAttachments = removedAtt,
+            kits = kits,
+        )
+        onDone(if (isFuel) consumptionMessage(record) else null)
+    }
+
+    private fun round2(v: Double) = Math.round(v * 100) / 100.0
+
+    /** «Расход 8,2 л/100 км с прошлого полного бака» — сразу после заправки. */
+    private suspend fun consumptionMessage(r: CarRecord): String? {
+        if (!r.fullTank || r.odometer == null) return null
+        val stats = Fuel.stats(repo.getRecords(vehicleId), r.fuelKind)
+        val point = stats.points.lastOrNull { it.first == r.date } ?: return null
+        val name = vehicle?.takeIf { it.isBiFuel }?.fuelName(r.fuelKind)?.let { " ($it)" } ?: ""
+        return "Расход$name: ${Fmt.decimal(point.second)} л/100 км с прошлого полного бака"
     }
 
     fun delete(onDone: () -> Unit) = viewModelScope.launch {

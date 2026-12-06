@@ -4,6 +4,11 @@ import android.content.Context
 import androidx.room.withTransaction
 import com.avtojournal.BuildConfig
 import com.avtojournal.data.AppDatabase
+import com.avtojournal.data.Attachment
+import com.avtojournal.data.AttachmentStorage
+import com.avtojournal.data.CodeNote
+import com.avtojournal.data.Place
+import com.avtojournal.data.RecordCode
 import com.avtojournal.data.CarDocument
 import com.avtojournal.data.CarRecord
 import com.avtojournal.data.DocumentPhoto
@@ -31,6 +36,7 @@ import java.util.zip.ZipOutputStream
  * Формат файла резервной копии (.zip):
  *   data.json        — все данные (BackupData)
  *   photos/<имя>.jpg — фотографии
+ *   files/<имя>      — прикреплённые файлы (логи, PDF…)
  *
  * Этот же архив используется и для облака — любой провайдер просто хранит один файл.
  */
@@ -51,10 +57,15 @@ data class BackupData(
     val documentPhotos: List<DocumentPhoto> = emptyList(),
     val tires: List<TireSet> = emptyList(),
     val odometerReadings: List<OdometerReading> = emptyList(),
+    // ---- v3 ----
+    val places: List<Place> = emptyList(),
+    val attachments: List<Attachment> = emptyList(),
+    val recordCodes: List<RecordCode> = emptyList(),
+    val codeNotes: List<CodeNote> = emptyList(),
 )
 
 const val FORMAT_ID = "avtojournal-backup"
-const val FORMAT_VERSION = 2
+const val FORMAT_VERSION = 3
 
 enum class ImportMode {
     /** Добавить новые и обновить изменённые (по дате изменения). Ничего не удаляет. */
@@ -71,7 +82,7 @@ data class ImportResult(
     val other: Int = 0,
 ) {
     override fun toString() =
-        "Авто: $vehicles, записей: $records, фото: $photos, напоминаний: $reminders" +
+        "Авто: $vehicles, записей: $records, фото: $photos" + (if (reminders > 0) ", напоминаний: $reminders" else "") +
             if (other > 0) ", прочее: $other" else ""
 }
 
@@ -81,6 +92,7 @@ class BackupManager(
     private val context: Context,
     private val db: AppDatabase,
     private val photos: PhotoStorage,
+    private val files: AttachmentStorage,
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -102,6 +114,10 @@ class BackupManager(
             documentPhotos = db.documentPhotoDao().getAll(),
             tires = db.tireDao().getAll(),
             odometerReadings = db.odometerDao().getAll(),
+            places = db.placeDao().getAll(),
+            attachments = db.attachmentDao().getAll(),
+            recordCodes = db.codeDao().getAll(),
+            codeNotes = db.codeDao().getAllNotes(),
         )
         val fileNames = (data.photos.map { it.fileName } + data.documentPhotos.map { it.fileName } +
             data.vehicles.mapNotNull { it.photoFile }).toSet()
@@ -118,10 +134,17 @@ class BackupManager(
                 zip.closeEntry()
                 photoCount++
             }
+            for (a in data.attachments) {
+                val f = files.file(a.fileName)
+                if (!f.exists()) continue
+                zip.putNextEntry(ZipEntry(FILES_DIR + f.name))
+                f.inputStream().use { it.copyTo(zip) }
+                zip.closeEntry()
+            }
         }
         ImportResult(
             data.vehicles.size, data.records.size, photoCount, data.reminders.size,
-            data.parts.size + data.maintenance.size + data.documents.size + data.tires.size,
+            data.parts.size + data.maintenance.size + data.documents.size + data.tires.size + data.attachments.size,
         )
     }
 
@@ -129,6 +152,7 @@ class BackupManager(
 
     suspend fun import(input: InputStream, mode: ImportMode): ImportResult = withContext(Dispatchers.IO) {
         val tmpDir = File(context.cacheDir, "import_${now()}").apply { mkdirs() }
+        val tmpFiles = File(tmpDir, "files").apply { mkdirs() }
         try {
             var data: BackupData? = null
             ZipInputStream(input.buffered()).use { zip ->
@@ -148,6 +172,12 @@ class BackupManager(
                                 File(tmpDir, safeName).outputStream().use { zip.copyTo(it) }
                             }
                         }
+                        entry.name.startsWith(FILES_DIR) -> {
+                            val safeName = File(entry.name).name
+                            if (safeName.isNotBlank()) {
+                                File(tmpFiles, safeName).outputStream().use { zip.copyTo(it) }
+                            }
+                        }
                     }
                     zip.closeEntry()
                     entry = zip.nextEntry
@@ -158,13 +188,13 @@ class BackupManager(
             if (backup.formatVersion > FORMAT_VERSION) {
                 throw BackupException("Файл создан более новой версией приложения. Обновите приложение.")
             }
-            applyBackup(backup, tmpDir, mode)
+            applyBackup(backup, tmpDir, tmpFiles, mode)
         } finally {
             tmpDir.deleteRecursively()
         }
     }
 
-    private suspend fun applyBackup(b: BackupData, tmpDir: File, mode: ImportMode): ImportResult {
+    private suspend fun applyBackup(b: BackupData, tmpDir: File, tmpFiles: File, mode: ImportMode): ImportResult {
         val vehicleDao = db.vehicleDao()
         val recordDao = db.recordDao()
         val photoDao = db.photoDao()
@@ -178,12 +208,25 @@ class BackupManager(
                 db.maintenanceDao().deleteAll()
                 db.tireDao().deleteAll()
                 db.odometerDao().deleteAll()
+                db.attachmentDao().deleteEverything()
+                db.codeDao().deleteEverything()
+                db.codeDao().deleteAllNotes()
+                db.placeDao().deleteAll()
                 photoDao.deleteEverything()
                 reminderDao.deleteAll()
                 recordDao.deleteAll()
                 vehicleDao.deleteAll()
             }
             photos.deleteAllFiles()
+            files.deleteAllFiles()
+        }
+
+        fun copyFile(name: String): Boolean {
+            val src = File(tmpFiles, File(name).name)
+            if (!src.exists()) return false
+            val dst = files.file(name)
+            if (!dst.exists()) src.copyTo(dst, overwrite = true)
+            return true
         }
 
         fun copyPhoto(name: String): Boolean {
@@ -227,13 +270,15 @@ class BackupManager(
             photoDao.upsertAll(photosToSave)
             p = photosToSave.size
 
-            val existingReminders = reminderDao.getAll().associateBy { it.id }
-            val remindersToSave = b.reminders.filter { inc ->
-                inc.vehicleId in allVehicleIds &&
-                    (existingReminders[inc.id]?.let { inc.updatedAt > it.updatedAt } ?: true)
+            // Напоминания из старых копий (версии 1–2) становятся разовыми пунктами регламента
+            val converted = b.reminders.filter { it.vehicleId in allVehicleIds }.map { r ->
+                MaintenanceItem(
+                    id = r.id, vehicleId = r.vehicleId, title = r.title, notes = r.notes,
+                    oneTime = true, dueDate = r.dueDate, dueOdometer = r.dueOdometer, done = r.done,
+                    notifyDays = 3, createdAt = r.createdAt, updatedAt = r.updatedAt,
+                )
             }
-            reminderDao.upsertAll(remindersToSave)
-            rem = remindersToSave.size
+            rem = converted.size
 
             // ---- v2 ----
             fun <T> newer(incoming: List<T>, existing: Map<String, T>, id: (T) -> String, upd: (T) -> Long) =
@@ -248,7 +293,7 @@ class BackupManager(
 
             val mDao = db.maintenanceDao()
             val mToSave = newer(
-                b.maintenance.filter { it.vehicleId in allVehicleIds },
+                (b.maintenance + converted).filter { it.vehicleId in allVehicleIds },
                 mDao.getAll().associateBy { it.id }, { it.id }, { it.updatedAt },
             )
             mDao.upsertAll(mToSave)
@@ -281,7 +326,50 @@ class BackupManager(
             val readingsToSave = b.odometerReadings.filter { it.vehicleId in allVehicleIds && it.id !in existingReadings }
             oDao.upsertAll(readingsToSave)
 
-            other = partsToSave.size + mToSave.size + docsToSave.size + dpToSave.size + tiresToSave.size + readingsToSave.size
+            // ---- v3 ----
+            val placeDao = db.placeDao()
+            val existingPlaces = placeDao.getAll()
+            val placesToSave = b.places.filter { inc ->
+                val sameId = existingPlaces.firstOrNull { it.id == inc.id }
+                when {
+                    sameId != null -> inc.updatedAt > sameId.updatedAt
+                    // то же место, созданное на другом устройстве, — не дублируем
+                    else -> existingPlaces.none { it.name.equals(inc.name, ignoreCase = true) }
+                }
+            }
+            placeDao.upsertAll(placesToSave)
+
+            val aDao = db.attachmentDao()
+            val existingAtt = aDao.getAll().associateBy { it.id }
+            val allOwnerIds = allRecordIds + allDocIds
+            val attToSave = newer(
+                b.attachments.filter { it.ownerId in allOwnerIds && copyFile(it.fileName) },
+                existingAtt, { it.id }, { it.updatedAt },
+            )
+            aDao.upsertAll(attToSave)
+
+            val cDao = db.codeDao()
+            val existingCodes = cDao.getAll().associateBy { it.id }
+            val codesToSave = newer(
+                b.recordCodes.filter { it.recordId in allRecordIds },
+                existingCodes, { it.id }, { it.updatedAt },
+            )
+            cDao.upsertAll(codesToSave)
+
+            // справочник кодов сопоставляем по паре «код + машина»
+            val existingNotes = cDao.getAllNotes().associateBy { it.code to it.vehicleId }
+            val notesToSave = b.codeNotes.filter { it.vehicleId.isEmpty() || it.vehicleId in allVehicleIds }.mapNotNull { inc ->
+                val ex = existingNotes[inc.code to inc.vehicleId]
+                when {
+                    ex == null -> inc
+                    inc.updatedAt > ex.updatedAt -> inc.copy(id = ex.id)
+                    else -> null
+                }
+            }
+            cDao.upsertNotes(notesToSave)
+
+            other = partsToSave.size + mToSave.size + docsToSave.size + dpToSave.size + tiresToSave.size + readingsToSave.size +
+                placesToSave.size + attToSave.size + codesToSave.size + notesToSave.size
         }
         return ImportResult(v, r, p, rem, other)
     }
@@ -289,5 +377,6 @@ class BackupManager(
     companion object {
         const val DATA_ENTRY = "data.json"
         const val PHOTOS_DIR = "photos/"
+        const val FILES_DIR = "files/"
     }
 }

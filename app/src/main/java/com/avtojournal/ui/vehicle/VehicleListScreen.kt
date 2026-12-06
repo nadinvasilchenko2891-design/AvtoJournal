@@ -52,7 +52,6 @@ import com.avtojournal.data.MaintenanceItem
 import com.avtojournal.data.OdometerInfo
 import com.avtojournal.data.OdometerReading
 import com.avtojournal.data.PhotoStorage
-import com.avtojournal.data.Reminder
 import com.avtojournal.data.Vehicle
 import com.avtojournal.data.now
 import com.avtojournal.ui.Fmt
@@ -84,14 +83,13 @@ private fun monthStart(): Long = Calendar.getInstance().apply {
 private data class Extra(
     val maintenance: List<MaintenanceItem>,
     val documents: List<CarDocument>,
-    val reminders: List<Reminder>,
     val readings: List<OdometerReading>,
 )
 
 class GarageViewModel(repo: CarRepository, private val unit: () -> String) : ViewModel() {
     private val extra = combine(
-        repo.observeAllMaintenance(), repo.observeAllDocuments(), repo.observeAllReminders(), repo.observeAllReadings(),
-    ) { m, d, r, o -> Extra(m, d, r, o) }
+        repo.observeAllMaintenance(), repo.observeAllDocuments(), repo.observeAllReadings(),
+    ) { m, d, o -> Extra(m, d, o) }
 
     val state = combine(repo.observeVehicles(), repo.observeAllRecords(), extra) { vehicles, records, ex ->
         build(vehicles, records, ex)
@@ -115,6 +113,7 @@ class GarageViewModel(repo: CarRepository, private val unit: () -> String) : Vie
                     val days = d.daysLeft
                     val text = when {
                         over -> "${m.title}: просрочено"
+                        m.oneTime -> m.title
                         km != null && (days == null || km <= m.notifyKm) -> "${m.title} через ~${Fmt.number(km)} $u"
                         days != null -> "${m.title} через $days дн."
                         else -> m.title
@@ -129,11 +128,6 @@ class GarageViewModel(repo: CarRepository, private val unit: () -> String) : Vie
                     val name = doc.title.ifBlank { doc.type }
                     due += Triple(if (days < 0) 0 else 1, if (days < 0) "$name: срок истёк" else "$name: $days дн.", days < 0)
                 }
-            }
-            ex.reminders.filter { it.vehicleId == v.id && !it.done }.forEach { r ->
-                val byDate = r.dueDate?.let { it - t <= 3 * DAY_MS } ?: false
-                val byKm = r.dueOdometer?.let { it - est <= 500 } ?: false
-                if (byDate || byKm) due += Triple(3, r.title, false)
             }
             val first = due.minByOrNull { it.first }
             GarageItem(

@@ -92,7 +92,8 @@ fun NavSettingsScreen(onDone: () -> Unit) {
     ) { padding ->
         Column(Modifier.padding(padding).verticalScroll(rememberScrollState())) {
             Text(
-                "Нажмите на ячейку, затем выберите для неё раздел. Остальные разделы будут в меню ☰.",
+                "Нажмите на ячейку, затем выберите для неё раздел. Остальные разделы будут в меню ☰. " +
+                    "Кнопку «Меню» тоже можно поставить в любую ячейку — если её убрать с панели, ☰ появится вверху.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),

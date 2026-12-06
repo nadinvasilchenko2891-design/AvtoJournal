@@ -4,26 +4,37 @@ import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
+/** Код ошибки в форме записи: код, статус, описание и заметка. */
+data class CodeDraft(
+    val code: String,
+    val status: String = CodeStatus.ACTIVE,
+    val description: String = "",
+    val note: String = "",
+    val id: String = newId(),
+)
+
 class CarRepository(
     private val db: AppDatabase,
     private val photos: PhotoStorage,
+    private val files: AttachmentStorage? = null,
 ) {
     private val vehicleDao = db.vehicleDao()
     private val recordDao = db.recordDao()
     private val photoDao = db.photoDao()
-    private val reminderDao = db.reminderDao()
     private val partDao = db.partDao()
     private val maintenanceDao = db.maintenanceDao()
     private val documentDao = db.documentDao()
     private val documentPhotoDao = db.documentPhotoDao()
     private val tireDao = db.tireDao()
     private val odometerDao = db.odometerDao()
+    private val placeDao = db.placeDao()
+    private val attachmentDao = db.attachmentDao()
+    private val codeDao = db.codeDao()
 
     // ---------- Всё сразу (для «Гаража») ----------
     fun observeAllRecords(): Flow<List<CarRecord>> = recordDao.observeAll()
     fun observeAllMaintenance(): Flow<List<MaintenanceItem>> = maintenanceDao.observeAll()
     fun observeAllDocuments(): Flow<List<CarDocument>> = documentDao.observeAll()
-    fun observeAllReminders(): Flow<List<Reminder>> = reminderDao.observeAll()
     fun observeAllReadings(): Flow<List<OdometerReading>> = odometerDao.observeAll()
 
     // ---------- Автомобили ----------
@@ -41,11 +52,17 @@ class CarRepository(
 
     suspend fun deleteVehicle(id: String) {
         val v = vehicleDao.get(id) ?: return
-        val files = recordDao.getIdsByVehicle(id).flatMap { photoDao.getByRecord(it) }.map { it.fileName } +
-            documentDao.getAll().filter { it.vehicleId == id }
-                .flatMap { documentPhotoDao.getByDocument(it.id) }.map { it.fileName }
-        vehicleDao.delete(v) // всё остальное удалится каскадно
+        val recordIds = recordDao.getIdsByVehicle(id)
+        val docs = documentDao.getAll().filter { it.vehicleId == id }
+        val files = recordIds.flatMap { photoDao.getByRecord(it) }.map { it.fileName } +
+            docs.flatMap { documentPhotoDao.getByDocument(it.id) }.map { it.fileName }
+        val attachments = attachmentDao.getByOwners(recordIds + docs.map { it.id })
+        db.withTransaction {
+            if (attachments.isNotEmpty()) attachmentDao.deleteAll(attachments)
+            vehicleDao.delete(v) // всё остальное удалится каскадно
+        }
         files.forEach(photos::delete)
+        attachments.forEach { this.files?.delete(it.fileName) }
         photos.delete(v.photoFile)
     }
 
@@ -56,11 +73,18 @@ class CarRepository(
     fun observePhotoCounts(vehicleId: String): Flow<Map<String, Int>> =
         photoDao.observeCounts(vehicleId).map { list -> list.associate { it.recordId to it.cnt } }
 
+    fun observeAttachmentCounts(): Flow<Map<String, Int>> =
+        attachmentDao.observeCounts().map { list -> list.associate { it.recordId to it.cnt } }
+
     suspend fun getRecord(id: String): CarRecord? = recordDao.get(id)
     suspend fun getPhotos(recordId: String): List<Photo> = photoDao.getByRecord(recordId)
     suspend fun getParts(recordId: String): List<Part> = partDao.getByRecord(recordId)
     fun observeParts(vehicleId: String): Flow<List<PartWithRecord>> = partDao.observeByVehicle(vehicleId)
     suspend fun getPartsByVehicle(vehicleId: String): List<PartWithRecord> = partDao.getByVehicle(vehicleId)
+    suspend fun getAttachments(ownerId: String): List<Attachment> = attachmentDao.getByOwner(ownerId)
+
+    /** Все запчасти всех машин — для подсказок названий и производителей. */
+    suspend fun getAllParts(): List<Part> = partDao.getAll()
 
     suspend fun saveRecord(
         record: CarRecord,
@@ -68,6 +92,10 @@ class CarRepository(
         removedPhotos: List<Photo>,
         parts: List<Part>,
         removedParts: List<Part>,
+        codes: List<CodeDraft>? = null,
+        attachments: List<Attachment>? = null,
+        removedAttachments: List<Attachment> = emptyList(),
+        kits: Map<String, List<KitPart>> = emptyMap(),
     ) {
         db.withTransaction {
             recordDao.upsert(record.copy(updatedAt = now()))
@@ -75,39 +103,57 @@ class CarRepository(
             if (removedPhotos.isNotEmpty()) photoDao.deleteAll(removedPhotos)
             if (removedParts.isNotEmpty()) partDao.deleteAll(removedParts)
             if (parts.isNotEmpty()) partDao.upsertAll(parts.map { it.copy(recordId = record.id, updatedAt = now()) })
+            if (removedAttachments.isNotEmpty()) attachmentDao.deleteAll(removedAttachments)
+            if (!attachments.isNullOrEmpty()) attachmentDao.upsertAll(attachments.map { it.copy(ownerId = record.id) })
+
+            // коды ошибок + справочник
+            if (codes != null) {
+                codeDao.deleteByRecord(record.id)
+                codeDao.upsertAll(codes.map { RecordCode(id = it.id, recordId = record.id, code = ErrorCodes.normalize(it.code), status = it.status) })
+                codes.forEach { saveCodeTexts(it.code, record.vehicleId, it.description, it.note) }
+            }
 
             // отмечаем выполненные пункты регламента
             for (itemId in record.doneItems()) {
                 val item = maintenanceDao.get(itemId) ?: continue
+                val kit = kits[itemId]
+                if (item.oneTime) {
+                    maintenanceDao.upsert(item.copy(done = true, updatedAt = now()))
+                    continue
+                }
                 val newer = item.lastDoneDate == null || record.date >= item.lastDoneDate
-                if (newer) {
+                if (newer || kit != null) {
                     maintenanceDao.upsert(
                         item.copy(
-                            lastDoneDate = record.date,
-                            lastDoneOdometer = record.odometer ?: item.lastDoneOdometer,
+                            lastDoneDate = if (newer) record.date else item.lastDoneDate,
+                            lastDoneOdometer = if (newer) record.odometer ?: item.lastDoneOdometer else item.lastDoneOdometer,
+                            kitJson = if (kit != null && kit.isNotEmpty() && newer) Kits.encode(kit) else item.kitJson,
                             updatedAt = now(),
                         )
                     )
                 }
             }
+
+            // места попадают в справочник сами
+            ensurePlace(record.place, Places.kindFor(record.type))
+            parts.forEach { ensurePlace(it.shop, PlaceKind.SHOP) }
         }
         removedPhotos.forEach { photos.delete(it.fileName) }
+        removedAttachments.forEach { files?.delete(it.fileName) }
     }
 
     suspend fun deleteRecord(id: String) {
-        val files = photoDao.getByRecord(id).map { it.fileName }
-        recordDao.delete(id)
-        files.forEach(photos::delete)
+        val photoFiles = photoDao.getByRecord(id).map { it.fileName }
+        val att = attachmentDao.getByOwner(id)
+        db.withTransaction {
+            attachmentDao.deleteByOwner(id)
+            recordDao.delete(id)
+        }
+        photoFiles.forEach(photos::delete)
+        att.forEach { files?.delete(it.fileName) }
     }
 
-    // ---------- Напоминания ----------
-    fun observeReminders(vehicleId: String): Flow<List<Reminder>> = reminderDao.observeByVehicle(vehicleId)
-    suspend fun getAllReminders(): List<Reminder> = reminderDao.getAll()
-    suspend fun saveReminder(r: Reminder) = reminderDao.upsert(r.copy(updatedAt = now()))
-    suspend fun deleteReminder(id: String) = reminderDao.delete(id)
-    suspend fun setReminderDone(r: Reminder, done: Boolean) = reminderDao.upsert(r.copy(done = done, updatedAt = now()))
-
-    // ---------- Регламент ----------
+    // ---------- Регламент (регулярные и разовые пункты) ----------
     fun observeMaintenance(vehicleId: String): Flow<List<MaintenanceItem>> = maintenanceDao.observeByVehicle(vehicleId)
     suspend fun getMaintenance(vehicleId: String): List<MaintenanceItem> = maintenanceDao.getByVehicle(vehicleId)
     suspend fun getAllMaintenance(): List<MaintenanceItem> = maintenanceDao.getAll()
@@ -125,19 +171,33 @@ class CarRepository(
     suspend fun getDocument(id: String): CarDocument? = documentDao.get(id)
     suspend fun getDocumentPhotos(id: String): List<DocumentPhoto> = documentPhotoDao.getByDocument(id)
 
-    suspend fun saveDocument(doc: CarDocument, added: List<DocumentPhoto>, removed: List<DocumentPhoto>) {
+    suspend fun saveDocument(
+        doc: CarDocument,
+        added: List<DocumentPhoto>,
+        removed: List<DocumentPhoto>,
+        attachments: List<Attachment> = emptyList(),
+        removedAttachments: List<Attachment> = emptyList(),
+    ) {
         db.withTransaction {
             documentDao.upsert(doc.copy(updatedAt = now()))
             if (added.isNotEmpty()) documentPhotoDao.upsertAll(added)
             if (removed.isNotEmpty()) documentPhotoDao.deleteAll(removed)
+            if (removedAttachments.isNotEmpty()) attachmentDao.deleteAll(removedAttachments)
+            if (attachments.isNotEmpty()) attachmentDao.upsertAll(attachments.map { it.copy(ownerId = doc.id) })
         }
         removed.forEach { photos.delete(it.fileName) }
+        removedAttachments.forEach { files?.delete(it.fileName) }
     }
 
     suspend fun deleteDocument(id: String) {
-        val files = documentPhotoDao.getByDocument(id).map { it.fileName }
-        documentDao.delete(id)
-        files.forEach(photos::delete)
+        val photoFiles = documentPhotoDao.getByDocument(id).map { it.fileName }
+        val att = attachmentDao.getByOwner(id)
+        db.withTransaction {
+            attachmentDao.deleteByOwner(id)
+            documentDao.delete(id)
+        }
+        photoFiles.forEach(photos::delete)
+        att.forEach { files?.delete(it.fileName) }
     }
 
     // ---------- Шины ----------
@@ -173,8 +233,118 @@ class CarRepository(
     suspend fun odometerInfo(vehicleId: String): OdometerInfo =
         OdometerInfo.compute(vehicleDao.get(vehicleId), recordDao.getByVehicle(vehicleId), odometerDao.getByVehicle(vehicleId))
 
+    // ---------- Справочник мест ----------
+    fun observePlaces(): Flow<List<Place>> = placeDao.observeAll()
+    suspend fun getPlaces(): List<Place> = placeDao.getAll()
+
+    /** Сколько раз место встречается в записях и запчастях (по названию, без учёта регистра). */
+    suspend fun placeUsage(): Map<String, Int> {
+        val m = HashMap<String, Int>()
+        (placeDao.usedInRecords() + placeDao.usedInParts()).forEach { u ->
+            val k = u.name.trim().lowercase()
+            m[k] = (m[k] ?: 0) + u.cnt
+        }
+        return m
+    }
+
+    private suspend fun ensurePlace(name: String, kind: String) {
+        val n = name.trim()
+        if (n.isEmpty()) return
+        if (placeDao.getAll().any { it.name.equals(n, ignoreCase = true) }) return
+        placeDao.upsert(Place(name = n, kind = kind))
+    }
+
+    /** Добавляет в справочник все места, которые уже встречаются в истории. */
+    suspend fun collectPlacesFromHistory() {
+        db.withTransaction {
+            val known = placeDao.getAll().map { it.name.trim().lowercase() }.toHashSet()
+            val uses = placeDao.usedInRecords() + placeDao.usedInParts()
+            uses.groupBy { it.name.trim() }.forEach { (name, list) ->
+                if (name.isEmpty() || name.lowercase() in known) return@forEach
+                val kind = list.maxBy { it.cnt }.type.let { t ->
+                    when (t) {
+                        RecordType.FUEL.name -> PlaceKind.FUEL
+                        RecordType.PARTS.name, "PARTS" -> PlaceKind.SHOP
+                        else -> PlaceKind.SERVICE
+                    }
+                }
+                placeDao.upsert(Place(name = name, kind = kind))
+                known += name.lowercase()
+            }
+        }
+    }
+
+    /** Сохранить место; при переименовании название меняется и во всех старых записях. */
+    suspend fun savePlace(p: Place) {
+        db.withTransaction {
+            val old = placeDao.get(p.id)
+            val t = now()
+            if (old != null && old.name != p.name.trim()) {
+                placeDao.renameInRecords(old.name, p.name.trim(), t)
+                placeDao.renameInParts(old.name, p.name.trim(), t)
+            }
+            placeDao.upsert(p.copy(name = p.name.trim(), updatedAt = t))
+        }
+    }
+
+    suspend fun deletePlace(id: String) = placeDao.delete(id)
+
+    /** Объединить дубликаты: старые записи переписываются на название [keep]. */
+    suspend fun mergePlaces(keep: Place, others: List<Place>) {
+        db.withTransaction {
+            val t = now()
+            others.filter { it.id != keep.id }.forEach { o ->
+                placeDao.renameInRecords(o.name, keep.name, t)
+                placeDao.renameInParts(o.name, keep.name, t)
+                placeDao.delete(o.id)
+                if (keep.phone.isBlank() && o.phone.isNotBlank()) placeDao.upsert(keep.copy(phone = o.phone, updatedAt = t))
+            }
+        }
+    }
+
+    // ---------- Коды ошибок ----------
+    suspend fun getCodes(recordId: String): List<RecordCode> = codeDao.getByRecord(recordId)
+    fun observeAllCodes(): Flow<List<CodeWithRecord>> = codeDao.observeAllWithRecord()
+    fun observeCodeNotes(): Flow<List<CodeNote>> = codeDao.observeNotes()
+    suspend fun getCodeHistory(vehicleId: String): List<CodeWithRecord> = codeDao.getByVehicle(vehicleId)
+
+    /** Описание и заметка кода для машины: общее описание для стандартных кодов, своё — для кодов марки. */
+    suspend fun codeTexts(code: String, vehicleId: String): Pair<String, String> {
+        val c = ErrorCodes.normalize(code)
+        val own = codeDao.getNote(c, vehicleId)
+        val general = if (ErrorCodes.isGeneric(c)) codeDao.getNote(c, "") else null
+        val description = general?.description?.ifBlank { null } ?: own?.description.orEmpty()
+        return description to own?.notes.orEmpty()
+    }
+
+    suspend fun saveCodeTexts(code: String, vehicleId: String, description: String, note: String) {
+        val c = ErrorCodes.normalize(code)
+        if (c.isEmpty()) return
+        val t = now()
+        if (ErrorCodes.isGeneric(c)) {
+            if (description.isNotBlank()) {
+                val g = codeDao.getNote(c, "")
+                codeDao.upsertNote((g ?: CodeNote(code = c, vehicleId = "")).copy(description = description.trim(), updatedAt = t))
+            }
+            val own = codeDao.getNote(c, vehicleId)
+            if (note.isNotBlank() || own != null) {
+                codeDao.upsertNote((own ?: CodeNote(code = c, vehicleId = vehicleId)).copy(notes = note.trim(), updatedAt = t))
+            }
+        } else {
+            val own = codeDao.getNote(c, vehicleId)
+            if (description.isNotBlank() || note.isNotBlank() || own != null) {
+                codeDao.upsertNote(
+                    (own ?: CodeNote(code = c, vehicleId = vehicleId)).copy(description = description.trim(), notes = note.trim(), updatedAt = t)
+                )
+            }
+        }
+    }
+
+    suspend fun saveCodeNote(n: CodeNote) = codeDao.upsertNote(n.copy(code = ErrorCodes.normalize(n.code), updatedAt = now()))
+    suspend fun deleteCodeNote(id: String) = codeDao.deleteNote(id)
+
     // ---------- Обслуживание ----------
-    /** Удаляет файлы фото, на которые больше нет ссылок (например, если форму закрыли без сохранения). */
+    /** Удаляет файлы, на которые больше нет ссылок (например, если форму закрыли без сохранения). */
     suspend fun cleanupOrphanPhotos() {
         val used = HashSet<String>()
         photoDao.getAll().forEach { used += it.fileName }
@@ -182,5 +352,9 @@ class CarRepository(
         vehicleDao.getAll().forEach { v -> v.photoFile?.let { used += it } }
         photos.allFileNames().filter { it !in used }.forEach(photos::delete)
         photos.clearCameraCache()
+        files?.let { fs ->
+            val usedFiles = attachmentDao.getAll().map { it.fileName }.toHashSet()
+            fs.allFileNames().filter { it !in usedFiles }.forEach(fs::delete)
+        }
     }
 }

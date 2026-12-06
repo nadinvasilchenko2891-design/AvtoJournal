@@ -18,7 +18,7 @@ import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
 /**
- * Раз в день: проверяет регламент, напоминания, документы, просит обновить пробег
+ * Раз в день: проверяет регламент (включая разовые пункты), гарантии, документы, просит обновить пробег
  * и делает автобэкап. Работает без интернета.
  */
 class DailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -45,7 +45,6 @@ class DailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
 
         fun shouldNotify(key: String) = force || t - s.lastNotified(key) >= repeatMs
 
-        val reminders = repo.getAllReminders()
         val documents = repo.getAllDocuments()
         val maintenance = repo.getAllMaintenance()
 
@@ -57,7 +56,7 @@ class DailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             val keys = ArrayList<String>()
 
             // --- регламент ---
-            for (item in maintenance.filter { it.vehicleId == v.id && it.enabled }) {
+            for (item in maintenance.filter { it.vehicleId == v.id && it.enabled && !(it.oneTime && it.done) }) {
                 val due = Maintenance.due(item, est, t)
                 if (due.status != DueStatus.SOON && due.status != DueStatus.OVERDUE) continue
                 val key = "m_${item.id}_${item.lastDoneDate}"
@@ -69,17 +68,14 @@ class DailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                 keys += key
             }
 
-            // --- разовые напоминания ---
-            for (r in reminders.filter { it.vehicleId == v.id && !it.done }) {
-                val byDate = r.dueDate?.let { it - t <= 3 * DAY_MS } ?: false
-                val byKm = r.dueOdometer?.let { it - est <= 500 } ?: false
-                if (!byDate && !byKm) continue
-                val key = "r_${r.id}"
-                if (!shouldNotify(key)) continue
-                val parts = ArrayList<String>()
-                r.dueOdometer?.let { val left = it - est; parts += if (left > 0) "осталось $approx$left $unit" else "пробег достигнут" }
-                r.dueDate?.let { val d = ((it - t) / DAY_MS).toInt(); parts += if (d >= 0) "через $d дн." else "просрочено" }
-                lines += "${r.title}: ${parts.joinToString(", ")}"
+            // --- гарантия на запчасти: за 14 дней до окончания ---
+            for (pw in repo.getPartsByVehicle(v.id)) {
+                val until = pw.part.warrantyUntil ?: continue
+                val days = Math.floorDiv(until - t, DAY_MS).toInt()
+                if (days < 0 || days > 14) continue
+                val key = "w_${pw.part.id}_$until"
+                if (!force && s.lastNotified(key) > 0) continue
+                lines += "Гарантия на «${pw.part.name}» заканчивается через $days дн. (${pw.part.shop.ifBlank { "куплено " + com.avtojournal.ui.Fmt.date(pw.recordDate) }})"
                 keys += key
             }
 

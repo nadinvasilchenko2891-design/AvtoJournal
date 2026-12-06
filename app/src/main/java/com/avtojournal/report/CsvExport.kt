@@ -24,7 +24,7 @@ class CsvExport(private val c: AppContainer) {
         sb.append('﻿')
         row(
             sb, "Автомобиль", "Дата", "Время", "Тип", "Название", "Пробег", "Стоимость", "Литры",
-            "Топливо", "Полный бак", "Место", "Запчасти", "Заметки",
+            "Топливо", "Полный бак", "Место", "Запчасти", "Работа", "Валюта", "Сумма в валюте", "Курс", "Коды ошибок", "Заметки",
         )
         var count = 0
         for (v in vehicles) {
@@ -54,6 +54,11 @@ class CsvExport(private val c: AppContainer) {
                     if (isFuel) (if (r.fullTank) "да" else "нет") else "",
                     r.place,
                     parts,
+                    r.laborCost?.let { num(it) }.orEmpty(),
+                    r.currency,
+                    r.amountOriginal?.let { num(it) }.orEmpty(),
+                    r.rate?.let { num(it) }.orEmpty(),
+                    repo.getCodes(r.id).joinToString(" ") { it.code },
                     r.notes,
                 )
                 count++

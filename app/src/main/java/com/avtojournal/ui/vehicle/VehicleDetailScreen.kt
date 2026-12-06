@@ -83,7 +83,6 @@ import com.avtojournal.data.MaintenanceItem
 import com.avtojournal.data.OdometerInfo
 import com.avtojournal.data.PartWithRecord
 import com.avtojournal.data.RecordType
-import com.avtojournal.data.Reminder
 import com.avtojournal.data.TireSet
 import com.avtojournal.data.Vehicle
 import com.avtojournal.data.now
@@ -97,6 +96,10 @@ import com.avtojournal.ui.color
 import com.avtojournal.ui.icon
 import com.avtojournal.ui.parseInt
 import com.avtojournal.ui.report.ReportDialog
+import com.avtojournal.ui.AutoSizeText
+import com.avtojournal.ui.recordMoney
+import com.avtojournal.data.Period
+import androidx.compose.ui.unit.sp
 
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -115,7 +118,6 @@ fun VehicleDetailScreen(
     val vehicle by vm.vehicle.collectAsStateWithLifecycle()
     val records by vm.records.collectAsStateWithLifecycle()
     val photoCounts by vm.photoCounts.collectAsStateWithLifecycle()
-    val reminders by vm.reminders.collectAsStateWithLifecycle()
     val maintenance by vm.maintenance.collectAsStateWithLifecycle()
     val documents by vm.documents.collectAsStateWithLifecycle()
     val tires by vm.tires.collectAsStateWithLifecycle()
@@ -136,13 +138,13 @@ fun VehicleDetailScreen(
     var showReport by remember { mutableStateOf(false) }
     var showOdometer by remember { mutableStateOf(false) }
     var viewPhoto by remember { mutableStateOf(false) }
-    var editReminder by remember { mutableStateOf<Reminder?>(null) }
     var editMaintenance by remember { mutableStateOf<MaintenanceItem?>(null) }
     var editTire by remember { mutableStateOf<TireSet?>(null) }
 
     val v = vehicle
     val estimated = odo.estimate()
-    val activeReminders = reminders.count { !it.done }
+    val menuInBar = CarSection.MENU in slots
+    val foreignSymbol: (String) -> String = { container.settings.symbolOf(it) }
 
     fun select(s: CarSection) {
         sectionName = s.name
@@ -180,19 +182,19 @@ fun VehicleDetailScreen(
                             Icon(if (searching) Icons.Filled.Close else Icons.Filled.Search, "Поиск")
                         }
                     }
-                    if (!searching) {
-                        IconButton(onClick = { menu = true }) {
-                            BadgedBox(badge = {
-                                if (activeReminders > 0 && CarSection.REMINDERS !in slots) Badge { Text("$activeReminders") }
-                            }) { Icon(Icons.Filled.Menu, "Ещё") }
-                        }
+                    if (!searching && !menuInBar) {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Filled.Menu, "Ещё") }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
         bottomBar = {
-            CarBottomBar(slots = slots, selected = section, onSelect = { select(it) }, onAdd = onAddRecord)
+            CarBottomBar(
+                slots = slots, selected = section,
+                onSelect = { if (it == CarSection.MENU) menu = true else select(it) },
+                onAdd = onAddRecord,
+            )
         },
     ) { padding ->
         if (v == null) return@Scaffold
@@ -200,9 +202,9 @@ fun VehicleDetailScreen(
             when (section) {
                 CarSection.JOURNAL -> JournalTab(
                     vehicle = v, odo = odo, estimated = estimated,
-                    soon = soonItems(maintenance, documents, reminders, estimated, unit),
+                    soon = soonItems(maintenance, documents, estimated, unit),
                     records = records, photoCounts = photoCounts, parts = parts, query = query,
-                    currency = currency, unit = unit,
+                    currency = currency, unit = unit, symbolOf = foreignSymbol,
                     onPhoto = { if (v.photoFile != null) viewPhoto = true },
                     onOdometer = { showOdometer = true },
                     onOpenRecord = onOpenRecord,
@@ -212,15 +214,12 @@ fun VehicleDetailScreen(
                     items = maintenance, odometer = estimated, approx = odo.kmPerDay != null, unit = unit,
                     onEdit = { editMaintenance = it },
                     onToggle = { vm.saveMaintenance(it.copy(enabled = !it.enabled)) },
+                    onToggleDone = { vm.saveMaintenance(it.copy(done = !it.done)) },
                     onTemplate = { vm.addTemplate() },
                     onAdd = { editMaintenance = MaintenanceItem(vehicleId = vehicleId, title = "") },
+                    onAddOnce = { editMaintenance = MaintenanceItem(vehicleId = vehicleId, title = "", oneTime = true, notifyDays = 3) },
                 )
-                CarSection.REMINDERS -> RemindersTab(
-                    reminders, estimated, unit,
-                    onToggle = { vm.toggleReminder(it) },
-                    onEdit = { editReminder = it },
-                    onAdd = { editReminder = Reminder(vehicleId = vehicleId, title = "") },
-                )
+                CarSection.PASSPORT -> PassportTab(v, parts, unit, onSave = { vm.saveVehicle(it) })
                 CarSection.DOCUMENTS -> DocumentsTab(documents, onAdd = { onOpenDocument(null) }) { onOpenDocument(it) }
                 CarSection.TIRES -> TiresTab(
                     tires, estimated, unit,
@@ -230,7 +229,8 @@ fun VehicleDetailScreen(
                     onAdd = { editTire = TireSet(vehicleId = vehicleId) },
                 )
                 CarSection.PARTS -> PartsTab(parts, currency, unit) { onOpenRecord(it) }
-                CarSection.STATS -> StatsTab(v, records, readings, currency, unit)
+                CarSection.STATS -> StatsTab(v, records, readings, parts, currency, unit)
+                CarSection.MENU -> Unit
             }
         }
     }
@@ -242,11 +242,11 @@ fun VehicleDetailScreen(
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
         ) {
             Column(Modifier.padding(bottom = 24.dp)) {
-                val others = CarSection.entries.filter { it !in slots }
+                val others = CarSection.entries.filter { it !in slots && it != CarSection.MENU }
                 if (others.isNotEmpty()) {
                     MenuHeader("Разделы")
                     others.forEach { s ->
-                        MenuRow(s.icon, s.title, badge = if (s == CarSection.REMINDERS && activeReminders > 0) "$activeReminders" else null) {
+                        MenuRow(s.icon, s.title) {
                             menu = false; select(s)
                         }
                     }
@@ -266,7 +266,7 @@ fun VehicleDetailScreen(
     if (confirmDelete) {
         ConfirmDialog(
             title = "Удалить автомобиль?",
-            text = "Будут удалены все записи, фотографии, документы и напоминания этого автомобиля. Это действие нельзя отменить.",
+            text = "Будут удалены все записи, фото, файлы, документы и регламент этого автомобиля. Это действие нельзя отменить.",
             onConfirm = { vm.deleteVehicle(onBack) },
             onDismiss = { confirmDelete = false },
         )
@@ -278,19 +278,12 @@ fun VehicleDetailScreen(
             onDismiss = { showOdometer = false },
         )
     }
-    editReminder?.let { r ->
-        ReminderDialog(
-            initial = r, unit = unit,
-            onSave = { vm.saveReminder(it); editReminder = null },
-            onDelete = if (reminders.any { it.id == r.id }) ({ vm.deleteReminder(r.id); editReminder = null }) else null,
-            onDismiss = { editReminder = null },
-        )
-    }
     editMaintenance?.let { m ->
         MaintenanceDialog(
             initial = m, unit = unit, currentOdometer = odo.lastOdometer,
             onSave = { vm.saveMaintenance(it); editMaintenance = null },
             onDelete = if (maintenance.any { it.id == m.id }) ({ vm.deleteMaintenance(m.id); editMaintenance = null }) else null,
+            parts = parts,
             onDismiss = { editMaintenance = null },
         )
     }
@@ -364,7 +357,6 @@ private data class SoonItem(val title: String, val value: String, val overdue: B
 private fun soonItems(
     maintenance: List<MaintenanceItem>,
     documents: List<CarDocument>,
-    reminders: List<Reminder>,
     odometer: Int,
     unit: String,
 ): List<SoonItem> {
@@ -376,6 +368,7 @@ private fun soonItems(
             val km = d.kmLeft
             val days = d.daysLeft
             val value = when {
+                m.oneTime && d.status == DueStatus.SOON -> "пора"
                 km != null && km <= 0 -> "просрочено"
                 days != null && days < 0 -> "просрочено"
                 km != null && (days == null || km <= m.notifyKm) -> "~${Fmt.number(km)} $unit"
@@ -392,11 +385,6 @@ private fun soonItems(
             list += SoonItem(doc.title.ifBlank { doc.type }, if (days >= 0) "$days дн." else "истёк", days < 0, CarSection.DOCUMENTS, if (days < 0) 0 else 1)
         }
     }
-    reminders.filter { !it.done }.forEach { r ->
-        val byDate = r.dueDate?.let { it - t <= 3 * DAY_MS } ?: false
-        val byKm = r.dueOdometer?.let { it - odometer <= 500 } ?: false
-        if (byDate || byKm) list += SoonItem(r.title, "пора", false, CarSection.REMINDERS, 3)
-    }
     return list.sortedBy { it.order }
 }
 
@@ -412,16 +400,20 @@ private fun JournalTab(
     query: String,
     currency: String,
     unit: String,
+    symbolOf: (String) -> String,
     onPhoto: () -> Unit,
     onOdometer: () -> Unit,
     onOpenRecord: (String) -> Unit,
     onSoon: (CarSection) -> Unit,
 ) {
     var filter by rememberSaveable { mutableStateOf<RecordType?>(null) }
+    var periodName by rememberSaveable { mutableStateOf(Period.ALL.name) }
+    val period = Period.valueOf(periodName)
+    var periodMenu by remember { mutableStateOf(false) }
     val q = query.trim().lowercase()
     val partsByRecord = remember(parts) { parts.groupBy { it.part.recordId } }
     val filtered = records.filter { r ->
-        (filter == null || r.type == filter) && (q.isEmpty() ||
+        (filter == null || r.type == filter) && period.contains(r.date) && (q.isEmpty() ||
             r.title.lowercase().contains(q) || r.notes.lowercase().contains(q) || r.place.lowercase().contains(q) ||
             partsByRecord[r.id].orEmpty().any { p ->
                 p.part.name.lowercase().contains(q) || p.part.brand.lowercase().contains(q) ||
@@ -446,9 +438,10 @@ private fun JournalTab(
                     Box(Modifier.clickable(onClick = onPhoto)) { VehiclePhoto(vehicle, container.photos, 56.dp) }
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Text("Пробег", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(
+                        AutoSizeText(
                             if (odo.hasData) "${Fmt.number(odo.lastOdometer)} $unit" else "не указан",
                             style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+                            minSize = 14.sp,
                         )
                         val sub = listOfNotNull(
                             if (odo.hasData && estimated - odo.lastOdometer >= 50) "сейчас ~${Fmt.number(estimated)}" else null,
@@ -483,13 +476,30 @@ private fun JournalTab(
         }
         item(key = "filters") {
             val usedTypes = RecordType.entries.filter { t -> records.any { it.type == t } }
-            if (usedTypes.size > 1) {
+            if (records.isNotEmpty()) {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    item { FilterChip(selected = filter == null, onClick = { filter = null }, label = { Text("Все") }) }
-                    items(usedTypes) { t ->
+                    item {
+                        Box {
+                            FilterChip(
+                                selected = period != Period.ALL,
+                                onClick = { periodMenu = true },
+                                label = { Text(if (period == Period.ALL) "Период ▾" else "${period.title} ▾") },
+                            )
+                            DropdownMenu(expanded = periodMenu, onDismissRequest = { periodMenu = false }) {
+                                Period.entries.forEach { p ->
+                                    DropdownMenuItem(
+                                        text = { Text(if (p == Period.MONTH) "Этот месяц" else if (p == Period.YEAR) "Этот год" else "Всё время") },
+                                        onClick = { periodName = p.name; periodMenu = false },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (usedTypes.size > 1) item { FilterChip(selected = filter == null, onClick = { filter = null }, label = { Text("Все") }) }
+                    if (usedTypes.size > 1) items(usedTypes) { t ->
                         FilterChip(
                             selected = filter == t,
                             onClick = { filter = if (filter == t) null else t },
@@ -522,7 +532,7 @@ private fun JournalTab(
                 }
             }
             item(key = r.id) {
-                RecordRow(r, photoCounts[r.id] ?: 0, partsByRecord[r.id]?.size ?: 0, currency, unit) { onOpenRecord(r.id) }
+                RecordRow(r, photoCounts[r.id] ?: 0, partsByRecord[r.id]?.size ?: 0, currency, unit, symbolOf) { onOpenRecord(r.id) }
             }
         }
     }
@@ -545,7 +555,7 @@ private fun SoonCard(s: SoonItem, modifier: Modifier, onClick: () -> Unit) {
 }
 
 @Composable
-private fun RecordRow(r: CarRecord, photos: Int, parts: Int, currency: String, unit: String, onClick: () -> Unit) {
+private fun RecordRow(r: CarRecord, photos: Int, parts: Int, currency: String, unit: String, symbolOf: (String) -> String, onClick: () -> Unit) {
     Row(
         Modifier
             .padding(horizontal = 16.dp, vertical = 4.dp)
@@ -578,7 +588,8 @@ private fun RecordRow(r: CarRecord, photos: Int, parts: Int, currency: String, u
             )
         }
         Column(horizontalAlignment = Alignment.End) {
-            Text(Fmt.money(r.cost, currency), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+            Text(recordMoney(r, currency, symbolOf), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+            if (r.isForeign) Text(Fmt.money(r.cost, currency), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (photos > 0) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.Photo, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -589,126 +600,12 @@ private fun RecordRow(r: CarRecord, photos: Int, parts: Int, currency: String, u
     }
 }
 
-// ======================= Напоминания =======================
-
-@Composable
-private fun RemindersTab(
-    reminders: List<Reminder>,
-    odo: Int,
-    unit: String,
-    onToggle: (Reminder) -> Unit,
-    onEdit: (Reminder) -> Unit,
-    onAdd: () -> Unit,
-) {
-    LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
-        item { AddRowButton("Добавить напоминание", onAdd, Modifier.padding(16.dp)) }
-        if (reminders.isEmpty()) {
-            item {
-                EmptyHint(
-                    "Разовые напоминания: «купить щётки», «записаться на СТО»… по дате или пробегу. " +
-                        "Регулярное обслуживание удобнее вести во вкладке «Регламент»."
-                )
-            }
-        }
-        items(reminders, key = { it.id }) { r -> ReminderRow(r, odo, unit, onToggle = { onToggle(r) }, onClick = { onEdit(r) }) }
-    }
-}
-
-@Composable
-private fun ReminderRow(r: Reminder, odo: Int, unit: String, onToggle: () -> Unit, onClick: () -> Unit) {
-    val dueDate = r.dueDate
-    val dueOdo = r.dueOdometer
-    val overdue = !r.done && (
-        (dueDate != null && dueDate < System.currentTimeMillis()) || (dueOdo != null && odo >= dueOdo)
-        )
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Checkbox(checked = r.done, onCheckedChange = { onToggle() })
-        Column(Modifier.weight(1f)) {
-            Text(
-                r.title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (r.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-            )
-            val parts = listOfNotNull(
-                dueDate?.let { "до ${Fmt.date(it)}" },
-                dueOdo?.let { "на ${Fmt.number(it)} $unit" + if (odo > 0 && !r.done) " (осталось ~${Fmt.number(it - odo)})" else "" },
-            )
-            if (parts.isNotEmpty()) {
-                Text(
-                    parts.joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        if (overdue) Icon(Icons.Filled.Notifications, "Пора", tint = MaterialTheme.colorScheme.error, modifier = Modifier.padding(end = 8.dp))
-    }
-}
-
 @Composable
 fun EmptyHint(text: String) {
     Text(
         text,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.fillMaxWidth().padding(24.dp),
-    )
-}
-
-@Composable
-private fun ReminderDialog(
-    initial: Reminder,
-    unit: String,
-    onSave: (Reminder) -> Unit,
-    onDelete: (() -> Unit)?,
-    onDismiss: () -> Unit,
-) {
-    var title by remember { mutableStateOf(initial.title) }
-    var useDate by remember { mutableStateOf(initial.dueDate != null) }
-    var date by remember { mutableStateOf(initial.dueDate ?: (System.currentTimeMillis() + 30L * DAY_MS)) }
-    var odo by remember { mutableStateOf(initial.dueOdometer?.toString().orEmpty()) }
-    var notes by remember { mutableStateOf(initial.notes) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (onDelete == null) "Новое напоминание" else "Напоминание") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(title, { title = it }, label = { Text("Что сделать") }, singleLine = true)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(useDate, { useDate = it })
-                    Text("По дате")
-                }
-                if (useDate) DateTimeRow(date, { date = it }, showTime = false)
-                OutlinedTextField(
-                    odo, { odo = it.filter(Char::isDigit) },
-                    label = { Text("На пробеге") }, suffix = { Text(unit) }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                )
-                OutlinedTextField(notes, { notes = it }, label = { Text("Заметки") })
-                if (onDelete != null) {
-                    TextButton(onClick = onDelete) { Text("Удалить напоминание", color = MaterialTheme.colorScheme.error) }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = title.isNotBlank(),
-                onClick = {
-                    onSave(
-                        initial.copy(
-                            title = title.trim(),
-                            dueDate = if (useDate) date else null,
-                            dueOdometer = parseInt(odo),
-                            notes = notes.trim(),
-                        )
-                    )
-                },
-            ) { Text("Сохранить") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
     )
 }
 

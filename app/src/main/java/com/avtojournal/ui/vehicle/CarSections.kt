@@ -24,9 +24,10 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.Inventory2
-import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.TireRepair
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -47,23 +48,29 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Разделы карточки машины. 4 из них пользователь ставит на нижнюю панель, остальные — в меню ☰. */
+/**
+ * Разделы карточки машины. 4 из них пользователь ставит на нижнюю панель, остальные — в меню ☰.
+ * MENU — сама кнопка меню: её тоже можно поставить в ячейку (по умолчанию — справа внизу).
+ */
 enum class CarSection(val title: String, val icon: ImageVector) {
     JOURNAL("Журнал", Icons.Filled.FormatListBulleted),
     MAINTENANCE("Регламент", Icons.Filled.Build),
-    REMINDERS("Напоминания", Icons.Filled.Notifications),
     DOCUMENTS("Документы", Icons.Filled.Description),
+    PASSPORT("Паспорт", Icons.Filled.DirectionsCar),
     TIRES("Шины", Icons.Filled.TireRepair),
     PARTS("Запчасти", Icons.Filled.Inventory2),
-    STATS("Статистика", Icons.Filled.BarChart);
+    STATS("Статистика", Icons.Filled.BarChart),
+    MENU("Меню", Icons.Filled.Menu);
 
     companion object {
         fun of(name: String): CarSection? = entries.firstOrNull { it.name == name }
 
+        val DEFAULT = listOf(JOURNAL, MAINTENANCE, DOCUMENTS, MENU)
+
         /** Ровно 4 разных раздела; повреждённые настройки чиним значениями по умолчанию. */
         fun slots(names: List<String>): List<CarSection> {
             val list = names.mapNotNull { of(it) }.distinct()
-            return if (list.size == 4) list else listOf(JOURNAL, MAINTENANCE, DOCUMENTS, STATS)
+            return if (list.size == 4) list else DEFAULT
         }
     }
 }
@@ -113,7 +120,8 @@ private fun NavItem(section: CarSection, selected: Boolean, modifier: Modifier, 
         modifier
             .height(60.dp)
             .clip(RoundedCornerShape(14.dp))
-            .selectable(selected = selected, role = Role.Tab, onClick = onClick),
+            .selectable(selected = selected, role = if (section == CarSection.MENU) Role.Button else Role.Tab, onClick = onClick)
+            .semantics { if (section == CarSection.MENU) contentDescription = "Ещё" },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -124,13 +132,12 @@ private fun NavItem(section: CarSection, selected: Boolean, modifier: Modifier, 
                 .padding(horizontal = 14.dp, vertical = 3.dp),
         ) { Icon(section.icon, null, tint = color, modifier = Modifier.size(22.dp)) }
         Spacer(Modifier.height(3.dp))
-        Text(
+        com.avtojournal.ui.AutoSizeText(
             section.title,
-            fontSize = 11.sp,
+            maxSize = 11.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             color = color,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 2.dp),
         )
     }
 }
@@ -169,6 +176,6 @@ fun SlotPreview(index: Int, section: CarSection, selected: Boolean, modifier: Mo
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(section.icon, null, tint = if (selected) primary else MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))
-        Text(section.title, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+        com.avtojournal.ui.AutoSizeText(section.title, maxSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 2.dp))
     }
 }

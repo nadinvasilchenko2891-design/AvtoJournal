@@ -54,6 +54,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.avtojournal.data.CarDocument
+import com.avtojournal.data.Attachment
+import com.avtojournal.data.AttachmentStorage
+import com.avtojournal.ui.AttachmentDialog
+import com.avtojournal.ui.AttachmentRow
+import com.avtojournal.ui.openAttachment
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material.icons.filled.AttachFile
 import com.avtojournal.data.CarRepository
 import com.avtojournal.data.DocumentPhoto
 import com.avtojournal.data.DocumentTypes
@@ -72,6 +79,7 @@ import kotlinx.coroutines.launch
 class DocumentEditViewModel(
     private val repo: CarRepository,
     private val photoStorage: PhotoStorage,
+    val files: AttachmentStorage,
     private val vehicleId: String,
     private val documentId: String?,
 ) : ViewModel() {
@@ -91,6 +99,9 @@ class DocumentEditViewModel(
 
     val photos = mutableStateListOf<DocumentPhoto>()
     private var originalPhotos: List<DocumentPhoto> = emptyList()
+    val attachments = mutableStateListOf<Attachment>()
+    private var originalAttachments: List<Attachment> = emptyList()
+    var justAdded by mutableStateOf<Attachment?>(null)
     private var original: CarDocument? = null
     private val id = documentId ?: newId()
 
@@ -104,6 +115,8 @@ class DocumentEditViewModel(
                 notifyDays = d.notifyDays.toString(); notes = d.notes
                 originalPhotos = repo.getDocumentPhotos(documentId)
                 photos.addAll(originalPhotos)
+                originalAttachments = repo.getAttachments(documentId)
+                attachments.addAll(originalAttachments)
             }
             loaded = true
         }
@@ -124,6 +137,26 @@ class DocumentEditViewModel(
 
     fun file(p: DocumentPhoto) = photoStorage.file(p.fileName)
 
+    fun addFiles(uris: List<Uri>) = viewModelScope.launch {
+        importing += uris.size
+        var last: Attachment? = null
+        for (u in uris) {
+            files.importFromUri(u, id)?.let { attachments.add(it); last = it }
+            importing--
+        }
+        if (uris.size == 1) justAdded = last
+    }
+
+    fun saveAttachment(a: Attachment) {
+        val i = attachments.indexOfFirst { it.id == a.id }
+        if (i >= 0) attachments[i] = a
+    }
+
+    fun removeAttachment(a: Attachment) {
+        attachments.removeAll { it.id == a.id }
+        if (originalAttachments.none { it.id == a.id }) files.delete(a.fileName)
+    }
+
     private var saving = false
     fun save(onDone: () -> Unit) = viewModelScope.launch {
         if (saving) return@launch
@@ -140,7 +173,8 @@ class DocumentEditViewModel(
         )
         val added = photos.filter { p -> originalPhotos.none { it.id == p.id } }
         val removed = originalPhotos.filter { p -> photos.none { it.id == p.id } }
-        repo.saveDocument(doc, added, removed)
+        val removedAtt = originalAttachments.filter { a -> attachments.none { it.id == a.id } }
+        repo.saveDocument(doc, added, removed, attachments.toList(), removedAtt)
         onDone()
     }
 
@@ -153,7 +187,14 @@ class DocumentEditViewModel(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun DocumentEditScreen(vehicleId: String, documentId: String?, onDone: () -> Unit) {
-    val vm = appViewModel { DocumentEditViewModel(it.repository, it.photos, vehicleId, documentId) }
+    val vm = appViewModel { DocumentEditViewModel(it.repository, it.photos, it.files, vehicleId, documentId) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var editFile by remember { mutableStateOf<Attachment?>(null) }
+    var removePhoto by remember { mutableStateOf<DocumentPhoto?>(null) }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) vm.addFiles(uris)
+    }
+    androidx.compose.runtime.LaunchedEffect(vm.justAdded) { vm.justAdded?.let { editFile = it; vm.justAdded = null } }
     val photosStorage = com.avtojournal.ui.LocalAppContainer.current.photos
     var confirmDelete by remember { mutableStateOf(false) }
     var viewerIndex by remember { mutableStateOf<Int?>(null) }
@@ -219,8 +260,8 @@ fun DocumentEditScreen(vehicleId: String, documentId: String?, onDone: () -> Uni
                 )
             }
 
-            SectionTitle("Фото документа")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionTitle("Фото и файлы документа")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                 OutlinedButton(onClick = {
                     val u = photosStorage.newCameraUri()
                     cameraUri = u.toString()
@@ -235,15 +276,22 @@ fun DocumentEditScreen(vehicleId: String, documentId: String?, onDone: () -> Uni
                     Icon(Icons.Filled.PhotoLibrary, null, Modifier.size(18.dp))
                     Text("  Галерея")
                 }
+                OutlinedButton(onClick = { filePicker.launch(arrayOf("*/*")) }) {
+                    Icon(Icons.Filled.AttachFile, null, Modifier.size(18.dp))
+                    Text("  Файл")
+                }
             }
             Spacer(Modifier.height(8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 vm.photos.forEachIndexed { i, p ->
-                    PhotoThumb(vm.file(p), 100.dp, onClick = { viewerIndex = i }, onRemove = { vm.removePhoto(p) })
+                    PhotoThumb(vm.file(p), 100.dp, onClick = { viewerIndex = i }, onRemove = { removePhoto = p })
                 }
                 repeat(vm.importing) {
                     Box(Modifier.size(100.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 }
+            }
+            vm.attachments.forEach { a ->
+                AttachmentRow(a, onClick = { editFile = a }, onOpen = { openAttachment(ctx, vm.files, a) })
             }
 
             SectionTitle("Заметки")
@@ -263,12 +311,23 @@ fun DocumentEditScreen(vehicleId: String, documentId: String?, onDone: () -> Uni
     if (confirmDelete) {
         ConfirmDialog(
             title = "Удалить документ?",
-            text = "Документ и его фото будут удалены.",
+            text = "Документ, его фото и файлы будут удалены.",
             onConfirm = { vm.delete(onDone) },
             onDismiss = { confirmDelete = false },
         )
     }
     viewerIndex?.let { idx ->
         PhotoViewerDialog(vm.photos.map { vm.file(it) }, idx) { viewerIndex = null }
+    }
+    removePhoto?.let { p ->
+        ConfirmDialog(title = "Удалить фото?", text = "Фото будет убрано из документа.", onConfirm = { vm.removePhoto(p) }, onDismiss = { removePhoto = null })
+    }
+    editFile?.let { a ->
+        AttachmentDialog(
+            initial = a, storage = vm.files, descriptionLabel = "Что это за файл",
+            onSave = { vm.saveAttachment(it); editFile = null },
+            onDelete = { vm.removeAttachment(a); editFile = null },
+            onDismiss = { editFile = null },
+        )
     }
 }

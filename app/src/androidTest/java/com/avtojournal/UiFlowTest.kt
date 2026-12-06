@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.printToString
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -79,8 +80,16 @@ class UiFlowTest {
     }
 
     private fun clickDesc(desc: String) {
-        rule.onNode(hasContentDescription(desc) and hasClickAction()).performClick()
+        waitFor(desc)
+        rule.onNode(hasContentDescription(desc) and hasClickAction()).scrollSafe().performClick()
         rule.waitForIdle()
+    }
+
+    /** Выбрать место в поле-справочнике: открыть список, ввести название, «Добавить …». */
+    private fun pickPlace(field: String, name: String) {
+        clickDesc(field)
+        type("Поиск или новое место", name)
+        click("Добавить «$name»")
     }
 
     private fun tab(name: String) {
@@ -94,7 +103,9 @@ class UiFlowTest {
         rule.waitUntil(10_000) {
             rule.onAllNodes(hasSetTextAction() and hasText(label)).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNode(hasSetTextAction() and hasText(label)).scrollSafe().performTextInput(text)
+        val node = rule.onNode(hasSetTextAction() and hasText(label)).scrollSafe()
+        node.performTextClearance()
+        node.performTextInput(text)
         rule.waitForIdle()
     }
 
@@ -118,7 +129,7 @@ class UiFlowTest {
     private fun addFuel(odo: String, liters: String, cost: String) {
         click("Новая запись")
         click("Заправка")
-        type("Стоимость", cost)
+        type("Сумма", cost)
         type("Пробег", odo)
         type("Литры", liters)
         save()
@@ -192,22 +203,24 @@ class UiFlowTest {
         tab("Журнал")
         click("Новая запись")
         click("ТО")
-        type("Название работ / покупки", "Замена масла")
-        type("Стоимость", "1500")
+        type("Сумма", "1500")
         type("Пробег", "100500")
+        type("Название работ / покупки", "Замена масла")
         click("Моторное масло и масляный фильтр")
         click("Запчасть", substring = true)
         type("Название *", "Масляный фильтр")
         type("Производитель", "MANN")
         type("Артикул", "W 712/95")
-        type("Магазин", "Autodoc")
         type("Цена", "350")
+        pickPlace("Магазин", "Autodoc")
         shot("part_dialog")
         click("Готово")
         waitFor("Масляный фильтр")
+        waitFor("Итого")
         shot("record_edit")
         save()
         waitFor("Замена масла")
+        waitFor("850 ₴", substring = true)
 
         // 6. Две заправки до полного бака → расход 8 л/100
         addFuel("100600", "40", "2000")
@@ -219,13 +232,35 @@ class UiFlowTest {
         waitFor("Следующее", substring = true)
         shot("maintenance_after_service")
 
-        // 8. Напоминание — раздел из меню ☰
-        fromMenu("Напоминания")
-        click("Добавить напоминание")
+        // 8. Разовый пункт регламента (бывшие «Напоминания»)
+        click("Один раз")
         type("Что сделать", "Купить щётки")
         save()
         waitFor("Купить щётки")
-        shot("reminders")
+        shot("maintenance_one_time")
+
+        // 8a. Диагностика: код ошибки, валюта, место
+        tab("Журнал")
+        click("Новая запись")
+        click("Диагностика")
+        type("Сумма", "200")
+        clickDesc("Валюта")
+        click("лей (MDL)")
+        type("Курс: ₴ за 1 лей", "2,35")
+        type("Что сканировали", "Двигатель")
+        click("+ Код")
+        type("Код ошибки", "P0128")
+        type("Описание (общее)", "Недогрев двигателя")
+        type("Заметка для этой машины", "Термостат")
+        shot("code_dialog")
+        click("Готово")
+        waitFor("P0128")
+        pickPlace("СТО / мастер", "СТО Кишинёв")
+        shot("diag_record")
+        save()
+        waitFor("200 лей", substring = true)
+        waitFor("470 ₴", substring = true)
+        shot("journal_currency")
 
         // 9. Документ
         tab("Документы")
@@ -253,13 +288,22 @@ class UiFlowTest {
         waitFor("Масляный фильтр")
         shot("parts")
 
-        // 12. Статистика: расход должен быть 8 л/100
-        tab("Статистика")
+        // 11a. Паспорт: «стоит сейчас» из запчастей
+        fromMenu("Паспорт")
+        waitFor("Стоит сейчас — обновляется само")
+        waitFor("MANN W 712/95")
+        shot("passport")
+
+        // 12. Статистика (теперь в меню): расход должен быть 8 л/100
+        fromMenu("Статистика")
         waitFor("Всего потрачено")
         shot("stats_top")
         rule.onNodeWithText("Средний расход", substring = true).scrollSafe()
         waitFor("8 л/100")
         shot("stats_fuel")
+        rule.onNodeWithText("По местам (СТО, мастера)").scrollSafe()
+        waitFor("СТО Кишинёв")
+        shot("stats_places")
 
         // 13. Обновление пробега с карточки журнала
         tab("Журнал")
@@ -304,6 +348,20 @@ class UiFlowTest {
         clickDesc("Настройки")
         waitFor("Резервная копия в файл")
         shot("settings_top")
+        click("Места, коды ошибок, валюты")
+        waitFor("Справочники")
+        waitFor("Autodoc")
+        waitFor("СТО Кишинёв")
+        shot("directories_places")
+        tab("Коды ошибок")
+        waitFor("P0128")
+        waitFor("Недогрев двигателя")
+        shot("directories_codes")
+        tab("Валюты")
+        waitFor("последний курс", substring = true)
+        shot("directories_currencies")
+        clickDesc("Назад")
+        waitFor("Резервная копия в файл")
         rule.onNodeWithText("Защита входа").scrollSafe()
         shot("settings_bottom")
     }

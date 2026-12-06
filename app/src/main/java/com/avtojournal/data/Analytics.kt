@@ -57,7 +57,7 @@ data class OdometerInfo(
     }
 }
 
-enum class DueStatus { OK, SOON, OVERDUE, UNKNOWN, DISABLED }
+enum class DueStatus { OK, SOON, OVERDUE, UNKNOWN, DISABLED, DONE }
 
 data class DueInfo(
     val dueOdometer: Int?,
@@ -73,11 +73,12 @@ object Maintenance {
 
     /** Когда следующее обслуживание по пункту регламента («что наступит раньше»). */
     fun due(item: MaintenanceItem, currentOdometer: Int, nowMs: Long = now()): DueInfo {
+        if (item.oneTime && item.done) return DueInfo(null, null, null, null, DueStatus.DONE)
         if (!item.enabled) return DueInfo(null, null, null, null, DueStatus.DISABLED)
-        val dueOdo = if (item.intervalKm != null && item.lastDoneOdometer != null)
-            item.lastDoneOdometer + item.intervalKm else null
-        val dueDate = if (item.intervalMonths != null && item.lastDoneDate != null)
-            addMonths(item.lastDoneDate, item.intervalMonths) else null
+        val dueOdo = if (item.oneTime) item.dueOdometer
+        else if (item.intervalKm != null && item.lastDoneOdometer != null) item.lastDoneOdometer + item.intervalKm else null
+        val dueDate = if (item.oneTime) item.dueDate
+        else if (item.intervalMonths != null && item.lastDoneDate != null) addMonths(item.lastDoneDate, item.intervalMonths) else null
         if (dueOdo == null && dueDate == null) return DueInfo(null, null, null, null, DueStatus.UNKNOWN)
 
         val kmLeft = dueOdo?.let { it - currentOdometer }

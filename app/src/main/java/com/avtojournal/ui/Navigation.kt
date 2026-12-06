@@ -18,6 +18,7 @@ object Routes {
     const val VEHICLES = "vehicles"
     const val SETTINGS = "settings"
     const val NAV_SETTINGS = "nav_settings"
+    const val DIRECTORIES = "directories"
     const val VEHICLE = "vehicle/{id}"
     const val VEHICLE_EDIT = "vehicle_edit?id={id}"
     const val RECORD_EDIT = "record_edit/{vehicleId}?id={id}&copy={copy}"
@@ -98,7 +99,10 @@ fun AppNavHost(openVehicleId: String? = null, onOpenVehicleConsumed: () -> Unit 
             com.avtojournal.ui.vehicle.NavSettingsScreen(onDone = { nav.popBackStack() })
         }
         composable(Routes.SETTINGS) {
-            SettingsScreen(onBack = { nav.popBackStack() })
+            SettingsScreen(onBack = { nav.popBackStack() }, onDirectories = { nav.navigate(Routes.DIRECTORIES) })
+        }
+        composable(Routes.DIRECTORIES) {
+            com.avtojournal.ui.settings.DirectoriesScreen(onBack = { nav.popBackStack() })
         }
     }
 }

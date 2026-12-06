@@ -198,7 +198,7 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onDirectories: () -> Unit = {}) {
     val vm = appViewModel { SettingsViewModel(it) }
     val c = com.avtojournal.ui.LocalAppContainer.current
     val context = LocalContext.current
@@ -262,10 +262,22 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
             val enabled = vm.busy == null
 
+            // ---------- Справочники ----------
+            SectionTitle("Справочники")
+            androidx.compose.material3.OutlinedButton(
+                onClick = onDirectories,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Места, коды ошибок, валюты") }
+            Text(
+                "СТО, мастера, магазины и АЗС: телефоны, объединение дубликатов. Описания кодов ошибок. Валюты и курсы.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
             // ---------- Файл ----------
             SectionTitle("Резервная копия в файл")
             Text(
-                "Все автомобили, записи, напоминания и фотографии сохраняются в один .zip-файл. " +
+                "Все автомобили, записи, фото, файлы и справочники сохраняются в один .zip-файл. " +
                     "Перенесите его на другой телефон и нажмите «Загрузить из файла».",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

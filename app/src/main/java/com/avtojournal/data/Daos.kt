@@ -162,7 +162,7 @@ interface PartDao {
 
 @Dao
 interface MaintenanceDao {
-    @Query("SELECT * FROM maintenance_items WHERE vehicleId = :vehicleId ORDER BY title COLLATE NOCASE")
+    @Query("SELECT * FROM maintenance_items WHERE vehicleId = :vehicleId ORDER BY oneTime, done, title COLLATE NOCASE")
     fun observeByVehicle(vehicleId: String): Flow<List<MaintenanceItem>>
 
     @Query("SELECT * FROM maintenance_items WHERE vehicleId = :vehicleId ORDER BY title COLLATE NOCASE")
@@ -287,4 +287,124 @@ interface OdometerDao {
 
     @Query("DELETE FROM odometer_readings")
     suspend fun deleteAll()
+}
+
+// ======================= v3 =======================
+
+@Dao
+interface PlaceDao {
+    @Query("SELECT * FROM places ORDER BY name COLLATE NOCASE")
+    fun observeAll(): Flow<List<Place>>
+
+    @Query("SELECT * FROM places")
+    suspend fun getAll(): List<Place>
+
+    @Query("SELECT * FROM places WHERE id = :id")
+    suspend fun get(id: String): Place?
+
+    @Upsert
+    suspend fun upsert(p: Place)
+
+    @Upsert
+    suspend fun upsertAll(list: List<Place>)
+
+    @Query("DELETE FROM places WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("DELETE FROM places")
+    suspend fun deleteAll()
+
+    /** Переименование места во всех записях и запчастях. */
+    @Query("UPDATE records SET place = :to, updatedAt = :t WHERE place = :from COLLATE NOCASE")
+    suspend fun renameInRecords(from: String, to: String, t: Long)
+
+    @Query("UPDATE parts SET shop = :to, updatedAt = :t WHERE shop = :from COLLATE NOCASE")
+    suspend fun renameInParts(from: String, to: String, t: Long)
+
+    @Query("SELECT place AS name, type AS type, COUNT(*) AS cnt FROM records WHERE place != '' GROUP BY place, type")
+    suspend fun usedInRecords(): List<PlaceUse>
+
+    @Query("SELECT shop AS name, 'PARTS' AS type, COUNT(*) AS cnt FROM parts WHERE shop != '' GROUP BY shop")
+    suspend fun usedInParts(): List<PlaceUse>
+}
+
+data class PlaceUse(val name: String, val type: String, val cnt: Int)
+
+@Dao
+interface AttachmentDao {
+    @Query("SELECT * FROM attachments WHERE ownerId = :ownerId ORDER BY createdAt")
+    suspend fun getByOwner(ownerId: String): List<Attachment>
+
+    @Query("SELECT * FROM attachments WHERE ownerId IN (:ownerIds)")
+    suspend fun getByOwners(ownerIds: List<String>): List<Attachment>
+
+    @Query("SELECT ownerId AS recordId, COUNT(*) AS cnt FROM attachments GROUP BY ownerId")
+    fun observeCounts(): Flow<List<PhotoCount>>
+
+    @Query("SELECT * FROM attachments")
+    suspend fun getAll(): List<Attachment>
+
+    @Upsert
+    suspend fun upsertAll(list: List<Attachment>)
+
+    @Delete
+    suspend fun deleteAll(list: List<Attachment>)
+
+    @Query("DELETE FROM attachments WHERE ownerId = :ownerId")
+    suspend fun deleteByOwner(ownerId: String)
+
+    @Query("DELETE FROM attachments")
+    suspend fun deleteEverything()
+}
+
+@Dao
+interface CodeDao {
+    @Query("SELECT * FROM record_codes WHERE recordId = :recordId ORDER BY createdAt")
+    suspend fun getByRecord(recordId: String): List<RecordCode>
+
+    @Query(
+        "SELECT c.*, r.vehicleId AS vehicleId, r.date AS recordDate, r.odometer AS recordOdometer " +
+            "FROM record_codes c JOIN records r ON r.id = c.recordId ORDER BY r.date DESC"
+    )
+    fun observeAllWithRecord(): Flow<List<CodeWithRecord>>
+
+    @Query(
+        "SELECT c.*, r.vehicleId AS vehicleId, r.date AS recordDate, r.odometer AS recordOdometer " +
+            "FROM record_codes c JOIN records r ON r.id = c.recordId WHERE r.vehicleId = :vehicleId ORDER BY r.date DESC"
+    )
+    suspend fun getByVehicle(vehicleId: String): List<CodeWithRecord>
+
+    @Query("SELECT * FROM record_codes")
+    suspend fun getAll(): List<RecordCode>
+
+    @Upsert
+    suspend fun upsertAll(list: List<RecordCode>)
+
+    @Query("DELETE FROM record_codes WHERE recordId = :recordId")
+    suspend fun deleteByRecord(recordId: String)
+
+    @Query("DELETE FROM record_codes")
+    suspend fun deleteEverything()
+
+    // ---- справочник ----
+    @Query("SELECT * FROM code_notes ORDER BY code")
+    fun observeNotes(): Flow<List<CodeNote>>
+
+    @Query("SELECT * FROM code_notes")
+    suspend fun getAllNotes(): List<CodeNote>
+
+    @Query("SELECT * FROM code_notes WHERE code = :code AND vehicleId = :vehicleId LIMIT 1")
+    suspend fun getNote(code: String, vehicleId: String): CodeNote?
+
+    @Upsert
+    suspend fun upsertNote(n: CodeNote)
+
+    @Upsert
+    suspend fun upsertNotes(list: List<CodeNote>)
+
+    @Query("DELETE FROM code_notes WHERE id = :id")
+    suspend fun deleteNote(id: String)
+
+    @Query("DELETE FROM code_notes")
+    suspend fun deleteAllNotes()
 }

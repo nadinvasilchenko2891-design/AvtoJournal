@@ -2,6 +2,7 @@ package com.avtojournal.ui
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Handyman
 import androidx.compose.material.icons.filled.Inventory2
@@ -76,7 +77,14 @@ fun parseDouble(s: String): Double? =
 
 fun parseInt(s: String): Int? = s.filter { it.isDigit() }.takeIf { it.isNotBlank() }?.toIntOrNull()
 
-fun Double.asInput(): String = if (this % 1.0 == 0.0) this.toLong().toString() else this.toString()
+fun Double.asInput(): String {
+    val r = Math.round(this * 100) / 100.0
+    return if (r % 1.0 == 0.0) r.toLong().toString() else r.toString()
+}
+
+/** Сумма записи: «1 250 ₴» или «500 лей» (если запись в иностранной валюте). */
+fun recordMoney(r: com.avtojournal.data.CarRecord, main: String, symbolOf: (String) -> String): String =
+    if (r.isForeign) Fmt.money(r.amountOriginal ?: 0.0, symbolOf(r.currency)) else Fmt.money(r.cost, main)
 
 val RecordType.icon: ImageVector
     get() = when (this) {
@@ -84,6 +92,7 @@ val RecordType.icon: ImageVector
         RecordType.SERVICE -> Icons.Filled.Build
         RecordType.PARTS -> Icons.Filled.Inventory2
         RecordType.FUEL -> Icons.Filled.LocalGasStation
+        RecordType.DIAG -> Icons.Filled.Memory
         RecordType.TIRES -> Icons.Filled.TireRepair
         RecordType.WASH -> Icons.Filled.LocalCarWash
         RecordType.INSURANCE -> Icons.Filled.Security
@@ -97,6 +106,7 @@ val RecordType.color: Color
         RecordType.SERVICE -> Color(0xFF1E88E5)
         RecordType.PARTS -> Color(0xFF8E24AA)
         RecordType.FUEL -> Color(0xFF43A047)
+        RecordType.DIAG -> Color(0xFF00897B)
         RecordType.TIRES -> Color(0xFF546E7A)
         RecordType.WASH -> Color(0xFF00ACC1)
         RecordType.INSURANCE -> Color(0xFF3949AB)

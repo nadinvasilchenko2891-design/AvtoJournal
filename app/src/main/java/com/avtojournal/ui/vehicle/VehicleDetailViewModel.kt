@@ -5,7 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.avtojournal.data.CarRepository
 import com.avtojournal.data.MaintenanceItem
 import com.avtojournal.data.OdometerInfo
-import com.avtojournal.data.Reminder
+import com.avtojournal.data.Vehicle
 import com.avtojournal.data.TireSet
 import com.avtojournal.data.now
 import kotlinx.coroutines.flow.SharingStarted
@@ -21,7 +21,6 @@ class VehicleDetailViewModel(private val repo: CarRepository, val vehicleId: Str
     val vehicle = repo.observeVehicle(vehicleId).state(null)
     val records = repo.observeRecords(vehicleId).state(emptyList())
     val photoCounts = repo.observePhotoCounts(vehicleId).state(emptyMap())
-    val reminders = repo.observeReminders(vehicleId).state(emptyList())
     val maintenance = repo.observeMaintenance(vehicleId).state(emptyList())
     val documents = repo.observeDocuments(vehicleId).state(emptyList())
     val tires = repo.observeTires(vehicleId).state(emptyList())
@@ -34,10 +33,7 @@ class VehicleDetailViewModel(private val repo: CarRepository, val vehicleId: Str
 
     fun deleteVehicle(onDone: () -> Unit) = viewModelScope.launch { repo.deleteVehicle(vehicleId); onDone() }
 
-    // напоминания
-    fun saveReminder(r: Reminder) = viewModelScope.launch { repo.saveReminder(r) }
-    fun deleteReminder(id: String) = viewModelScope.launch { repo.deleteReminder(id) }
-    fun toggleReminder(r: Reminder) = viewModelScope.launch { repo.setReminderDone(r, !r.done) }
+    fun saveVehicle(v: Vehicle) = viewModelScope.launch { repo.saveVehicle(v) }
 
     // пробег
     fun addReading(odometer: Int) = viewModelScope.launch { repo.addReading(vehicleId, odometer) }

@@ -19,7 +19,9 @@ import com.avtojournal.data.Part
 import com.avtojournal.data.Photo
 import com.avtojournal.data.PhotoStorage
 import com.avtojournal.data.RecordType
-import com.avtojournal.data.Reminder
+import com.avtojournal.data.Attachment
+import com.avtojournal.data.AttachmentStorage
+import com.avtojournal.data.CodeDraft
 import com.avtojournal.data.TireSet
 import com.avtojournal.data.Vehicle
 import com.avtojournal.report.CsvExport
@@ -68,7 +70,7 @@ class DatabaseTest {
     )
 
     @Test
-    fun migration_1_to_2_keepsAllData() {
+    fun migration_1_to_3_keepsAllData() {
         val name = "migration-test.db"
         ctx.deleteDatabase(name)
         val helper = FrameworkSQLiteOpenHelperFactory().create(
@@ -97,7 +99,7 @@ class DatabaseTest {
 
         // Room откроет базу версии 1, применит миграцию и проверит, что схема в точности совпадает.
         val db = Room.databaseBuilder(ctx, AppDatabase::class.java, name)
-            .addMigrations(AppDatabase.MIGRATION_1_2)
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3)
             .build()
         runBlocking {
             val v = db.vehicleDao().get("v1")
@@ -116,13 +118,24 @@ class DatabaseTest {
 
             assertEquals(2, db.recordDao().getAll().size)
             assertEquals(1, db.photoDao().getAll().size)
-            assertEquals(1, db.reminderDao().getAll().size)
+            // v3: напоминание стало разовым пунктом регламента
+            assertEquals(0, db.reminderDao().getAll().size)
+            val once = db.maintenanceDao().get("m1")!!
+            assertTrue(once.oneTime)
+            assertEquals("Щётки", once.title)
+            assertEquals(155000, once.dueOdometer)
+            assertEquals(false, once.done)
+            // v3: новые поля записей
+            assertEquals(null, r1.laborCost)
+            assertEquals("", r1.currency)
 
             // Новые таблицы работают
             db.partDao().upsertAll(listOf(Part(recordId = "r1", name = "Фильтр", shop = "Магазин")))
             db.maintenanceDao().upsert(MaintenanceItem(vehicleId = "v1", title = "Масло", intervalKm = 10000))
             assertEquals(1, db.partDao().getByVehicle("v1").size)
-            assertEquals(1, db.maintenanceDao().getByVehicle("v1").size)
+            assertEquals(2, db.maintenanceDao().getByVehicle("v1").size)
+            db.placeDao().upsert(com.avtojournal.data.Place(name = "СТО"))
+            assertEquals(1, db.placeDao().getAll().size)
 
             // Каскадное удаление по-прежнему работает
             db.vehicleDao().delete(v)
@@ -135,8 +148,8 @@ class DatabaseTest {
 
     // ===================== Резервная копия =====================
 
-    private suspend fun fillSample(db: AppDatabase, photos: PhotoStorage): Vehicle {
-        val repo = CarRepository(db, photos)
+    private suspend fun fillSample(db: AppDatabase, photos: PhotoStorage, files: AttachmentStorage): Vehicle {
+        val repo = CarRepository(db, photos, files)
         val v = Vehicle(id = "veh", name = "Тестовая", brand = "Skoda", secondFuel = "Газ", baseConsumption = 9.0, initialOdometer = 100000)
         repo.saveVehicle(v)
         photos.file("backup_test_photo.jpg").writeBytes(ByteArray(2048) { it.toByte() })
@@ -165,31 +178,61 @@ class DatabaseTest {
         )
         repo.saveTire(TireSet(id = "tire", vehicleId = v.id, season = "WINTER", brand = "Michelin", storage = "Гараж"))
         repo.addReading(v.id, 101000)
-        repo.saveReminder(Reminder(id = "rem", vehicleId = v.id, title = "Щётки"))
+        repo.saveMaintenance(MaintenanceItem(id = "rem", vehicleId = v.id, title = "Щётки", oneTime = true, dueOdometer = 105000))
+        // диагностика с кодами и файлом
+        files.file("backup_test_log.txt").writeText("VCDS log: 16502")
+        repo.saveRecord(
+            CarRecord(id = "diag", vehicleId = v.id, type = RecordType.DIAG, title = "Диагностика", date = 1_700_200_000_000L,
+                odometer = 100900, cost = 20.0, currency = "MDL", amountOriginal = 200.0, rate = 0.1, place = "СТО Кишинёв", diagSystem = "Двигатель"),
+            emptyList(), emptyList(), emptyList(), emptyList(),
+            codes = listOf(
+                CodeDraft(code = "p0128", description = "Недогрев двигателя", note = "Термостат"),
+                CodeDraft(code = "16502", description = "Датчик температуры ОЖ"),
+            ),
+            attachments = listOf(Attachment(id = "att", ownerId = "diag", fileName = "backup_test_log.txt", originalName = "VCDS.txt", size = 15, description = "Двигатель")),
+        )
         return v
     }
 
     @Test
     fun backup_roundTrip_restoresEverything() = runBlocking {
         val photos = PhotoStorage(ctx, "photos_backup_test")
+        val files = AttachmentStorage(ctx, "files_backup_test")
         val src = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).build()
-        fillSample(src, photos)
+        fillSample(src, photos, files)
+        // коды попали в справочник: общий код — описание общее, код VAG — для машины
+        val srcRepo = CarRepository(src, photos, files)
+        assertEquals("Недогрев двигателя" to "Термостат", srcRepo.codeTexts("P0128", "veh"))
+        assertEquals("Недогрев двигателя", srcRepo.codeTexts("P0128", "other-car").first)
+        assertEquals("", srcRepo.codeTexts("16502", "other-car").first)
+        // места попали в справочник сами
+        assertTrue(src.placeDao().getAll().any { it.name == "Autodoc" })
         // регламент отметился записью
         assertEquals(100500, src.maintenanceDao().get("mi")!!.lastDoneOdometer)
 
         val out = ByteArrayOutputStream()
-        BackupManager(ctx, src, photos).export(out)
+        BackupManager(ctx, src, photos, files).export(out)
         assertTrue("архив не пустой", out.size() > 1000)
 
         val dst = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).build()
-        BackupManager(ctx, dst, photos).import(ByteArrayInputStream(out.toByteArray()), ImportMode.REPLACE)
+        BackupManager(ctx, dst, photos, files).import(ByteArrayInputStream(out.toByteArray()), ImportMode.REPLACE)
 
         assertEquals(1, dst.vehicleDao().getAll().size)
         val v = dst.vehicleDao().get("veh")!!
         assertEquals("Газ", v.secondFuel)
         assertEquals(9.0, v.baseConsumption!!, 0.001)
-        assertEquals(2, dst.recordDao().getAll().size)
+        assertEquals(3, dst.recordDao().getAll().size)
         assertEquals(1, dst.recordDao().get("fuel")!!.fuelKind)
+        val diag = dst.recordDao().get("diag")!!
+        assertEquals("MDL", diag.currency)
+        assertEquals(200.0, diag.amountOriginal!!, 0.001)
+        assertEquals("Двигатель", diag.diagSystem)
+        assertEquals(setOf("P0128", "16502"), dst.codeDao().getByRecord("diag").map { it.code }.toSet())
+        assertEquals(3, dst.codeDao().getAllNotes().size)
+        val att = dst.attachmentDao().getAll().single()
+        assertEquals("Двигатель", att.description)
+        assertTrue("файл восстановлен", files.file(att.fileName).exists())
+        assertTrue(dst.placeDao().getAll().size >= 2)
         val part = dst.partDao().getAll().single()
         assertEquals("Масляный фильтр", part.name)
         assertEquals("W712", part.partNumber)
@@ -200,15 +243,18 @@ class DatabaseTest {
         assertEquals(1, dst.documentPhotoDao().getAll().size)
         assertEquals("Michelin", dst.tireDao().getAll().single().brand)
         assertEquals(101000, dst.odometerDao().getAll().single().odometer)
-        assertEquals(1, dst.reminderDao().getAll().size)
+        assertTrue(dst.maintenanceDao().get("rem")!!.oneTime)
         assertEquals(1, dst.photoDao().getAll().size)
         assertTrue("фото записи восстановлено", photos.file("backup_test_photo.jpg").exists())
         assertTrue("фото документа восстановлено", photos.file("backup_test_doc.jpg").exists())
 
         // Повторный импорт в режиме «Объединить» не создаёт дубликатов
-        BackupManager(ctx, dst, photos).import(ByteArrayInputStream(out.toByteArray()), ImportMode.MERGE)
-        assertEquals(2, dst.recordDao().getAll().size)
+        BackupManager(ctx, dst, photos, files).import(ByteArrayInputStream(out.toByteArray()), ImportMode.MERGE)
+        assertEquals(3, dst.recordDao().getAll().size)
         assertEquals(1, dst.partDao().getAll().size)
+        assertEquals(1, dst.attachmentDao().getAll().size)
+        assertEquals(3, dst.codeDao().getAllNotes().size)
+        assertEquals(2, dst.codeDao().getAll().size)
         assertEquals(1, dst.odometerDao().getAll().size)
         assertEquals(1, dst.documentPhotoDao().getAll().size)
 
@@ -223,7 +269,7 @@ class DatabaseTest {
         val app = ctx.applicationContext as AvtoApp
         val c = app.container
         c.db.clearAllTables()
-        val v = fillSample(c.db, c.photos)
+        val v = fillSample(c.db, c.photos, AttachmentStorage(ctx, "files_pdf_test"))
 
         val pdf = ByteArrayOutputStream()
         PdfReport(c).write(v, ReportOptions(withFuel = true), pdf)
@@ -233,7 +279,7 @@ class DatabaseTest {
 
         val csv = ByteArrayOutputStream()
         val n = CsvExport(c).write(csv)
-        assertEquals(2, n)
+        assertEquals(3, n)
         val text = csv.toString(Charsets.UTF_8.name())
         assertTrue(text.contains("Замена масла"))
         assertTrue(text.contains("Масляный фильтр"))

@@ -39,6 +39,14 @@ import com.avtojournal.data.Costs
 import com.avtojournal.data.Fuel
 import com.avtojournal.data.OdometerReading
 import com.avtojournal.data.Vehicle
+import com.avtojournal.data.PartWithRecord
+import com.avtojournal.data.Period
+import com.avtojournal.data.PlaceStats
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import com.avtojournal.ui.Fmt
 import com.avtojournal.ui.color
 import java.text.SimpleDateFormat
@@ -49,32 +57,57 @@ import java.util.Locale
 @Composable
 fun StatsTab(
     vehicle: Vehicle,
-    records: List<CarRecord>,
-    readings: List<OdometerReading>,
+    allRecords: List<CarRecord>,
+    allReadings: List<OdometerReading>,
+    allParts: List<PartWithRecord>,
     currency: String,
     unit: String,
 ) {
+    var periodName by rememberSaveable { mutableStateOf(Period.ALL.name) }
+    val period = Period.valueOf(periodName)
+    val records = remember(allRecords, period) { allRecords.filter { period.contains(it.date) } }
+    val readings = remember(allReadings, period) { allReadings.filter { period.contains(it.date) } }
+    val parts = remember(allParts, period) { allParts.filter { period.contains(it.recordDate) } }
     val fuel = remember(vehicle, records, readings) { Fuel.summary(vehicle, records, readings) }
-    val monthly = remember(records) { Costs.monthly(records, 12) }
+    val monthly = remember(allRecords) { Costs.monthly(allRecords, 12) }
     val years = remember(records) { Costs.byYear(records) }
     val year = Calendar.getInstance().get(Calendar.YEAR)
     val total = records.sumOf { it.cost }
     val thisYear = years.firstOrNull { it.first == year }?.second ?: 0.0
+    val foreign = records.filter { it.isForeign }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Period.entries.forEach { p ->
+                FilterChip(selected = period == p, onClick = { periodName = p.name }, label = { Text(p.title) })
+            }
+        }
         if (records.isEmpty()) {
-            EmptyHint("Статистика появится, когда в журнале будут записи.")
+            EmptyHint(if (allRecords.isEmpty()) "Статистика появится, когда в журнале будут записи." else "За этот период записей нет.")
             return@Column
         }
 
         // ---- Итоги ----
         StatCard {
             Row {
-                StatCell("Всего потрачено", Fmt.money(total, currency), Modifier.weight(1f))
-                StatCell("За $year год", Fmt.money(thisYear, currency), Modifier.weight(1f))
+                StatCell(
+                    when (period) { Period.ALL -> "Всего потрачено"; Period.YEAR -> "За $year год"; Period.MONTH -> "За этот месяц" },
+                    Fmt.money(total, currency), Modifier.weight(1f),
+                )
+                if (period == Period.ALL) StatCell("За $year год", Fmt.money(thisYear, currency), Modifier.weight(1f))
+                else StatCell("Записей", "${records.size}", Modifier.weight(1f))
+            }
+            if (foreign.isNotEmpty()) {
+                Text(
+                    "Включая записи в другой валюте: " + foreign.groupBy { it.currency }.entries.joinToString(", ") { (c, l) ->
+                        "${Fmt.decimal(l.sumOf { it.amountOriginal ?: 0.0 })} $c = ${Fmt.money(l.sumOf { it.cost }, currency)}"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
             }
             Spacer(Modifier.height(8.dp))
             Row {
@@ -135,6 +168,39 @@ fun StatsTab(
                     Row(Modifier.padding(vertical = 2.dp)) {
                         Text("$y", modifier = Modifier.weight(1f))
                         Text(Fmt.money(sum, currency), fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+
+        // ---- По местам ----
+        val spend = PlaceStats.spend(records)
+        if (spend.isNotEmpty()) {
+            StatCard {
+                Text("По местам (СТО, мастера)", style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(6.dp))
+                PlaceBars(spend.take(8), currency)
+            }
+        }
+        val shops = PlaceStats.shops(parts)
+        if (shops.isNotEmpty()) {
+            StatCard {
+                Text("Запчасти по магазинам", style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(6.dp))
+                PlaceBars(shops.take(8), currency)
+            }
+        }
+        val stations = PlaceStats.fuel(records)
+        if (stations.isNotEmpty()) {
+            StatCard {
+                Text("Цена литра по АЗС", style = MaterialTheme.typography.titleSmall)
+                stations.forEach { st ->
+                    Row(Modifier.padding(vertical = 3.dp)) {
+                        Text(
+                            st.name + (if (vehicle.isBiFuel) " · ${vehicle.fuelName(st.kind)}" else ""),
+                            modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(Fmt.money2(st.avgPrice, currency), fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -205,6 +271,20 @@ fun StatsTab(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PlaceBars(list: List<com.avtojournal.data.PlaceSpend>, currency: String) {
+    val max = list.maxOf { it.total }.takeIf { it > 0 } ?: 1.0
+    list.forEach { p ->
+        Row(Modifier.padding(top = 4.dp)) {
+            Text(p.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1)
+            Text(Fmt.money(p.total, currency), fontWeight = FontWeight.SemiBold)
+        }
+        Box(Modifier.fillMaxWidth().height(6.dp).background(MaterialTheme.colorScheme.surface, CircleShape)) {
+            Box(Modifier.fillMaxWidth((p.total / max).toFloat()).height(6.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
         }
     }
 }

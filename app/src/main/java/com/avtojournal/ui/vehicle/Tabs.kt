@@ -44,6 +44,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.avtojournal.data.CarDocument
+import com.avtojournal.data.Installed
+import com.avtojournal.data.Kits
+import com.avtojournal.ui.ConfirmDialog
+import androidx.compose.ui.text.style.TextDecoration
 import com.avtojournal.data.DAY_MS
 import com.avtojournal.data.DueStatus
 import com.avtojournal.data.Maintenance
@@ -76,26 +80,39 @@ fun MaintenanceTab(
     unit: String,
     onEdit: (MaintenanceItem) -> Unit,
     onToggle: (MaintenanceItem) -> Unit,
+    onToggleDone: (MaintenanceItem) -> Unit,
     onTemplate: () -> Unit,
     onAdd: () -> Unit,
+    onAddOnce: () -> Unit,
 ) {
     val t = now()
-    val sorted = items.map { it to Maintenance.due(it, odometer, t) }.sortedWith(
-        compareBy<Pair<MaintenanceItem, com.avtojournal.data.DueInfo>> { it.second.status.ordinal.let { o -> listOf(2, 1, 0, 3, 4)[o] } }
+    val order = mapOf(DueStatus.OVERDUE to 0, DueStatus.SOON to 1, DueStatus.OK to 2, DueStatus.UNKNOWN to 3, DueStatus.DISABLED to 4, DueStatus.DONE to 5)
+    val regular = items.filter { !it.oneTime }.map { it to Maintenance.due(it, odometer, t) }.sortedWith(
+        compareBy<Pair<MaintenanceItem, com.avtojournal.data.DueInfo>> { order[it.second.status] ?: 9 }
             .thenBy { it.second.kmLeft ?: Int.MAX_VALUE }
     )
+    val once = items.filter { it.oneTime }.map { it to Maintenance.due(it, odometer, t) }.sortedWith(
+        compareBy<Pair<MaintenanceItem, com.avtojournal.data.DueInfo>> { order[it.second.status] ?: 9 }
+            .thenBy { it.first.dueDate ?: Long.MAX_VALUE }
+    )
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
-        item { AddRowButton("Добавить пункт", onAdd, Modifier.padding(16.dp)) }
+        item {
+            Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AddRowButton("Добавить пункт", onAdd, Modifier.weight(1f))
+                AddRowButton("Один раз", onAddOnce, Modifier.weight(0.8f))
+            }
+        }
         if (items.isEmpty()) {
             item {
                 EmptyHint(
                     "Регламент — это регулярные работы: масло, фильтры, ГРМ… Для каждой задаётся интервал " +
                         "в км и/или месяцах — напомнит то, что наступит раньше. Отмечайте выполненные работы в записи журнала, " +
-                        "и следующий срок посчитается сам."
+                        "и следующий срок посчитается сам. «Один раз» — разовые дела: купить щётки, записаться на СТО."
                 )
             }
         }
-        items(sorted, key = { it.first.id }) { (item, due) ->
+        if (regular.isNotEmpty()) item { GroupTitle("Регулярно") }
+        items(regular, key = { it.first.id }) { (item, due) ->
             Row(
                 Modifier.fillMaxWidth().clickable { onEdit(item) }.padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -110,22 +127,65 @@ fun MaintenanceTab(
                         Text("Каждые $interval", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Text(dueText(item, due, approx, unit), style = MaterialTheme.typography.bodySmall, color = statusColor(due.status))
+                    val kit = Kits.decode(item.kitJson)
+                    if (kit.isNotEmpty()) {
+                        Text(
+                            "Набор: " + kit.joinToString(" · ") { listOf(it.name, it.brand, it.partNumber).filter { s -> s.isNotBlank() }.joinToString(" ") },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 2,
+                        )
+                    }
                 }
                 Switch(checked = item.enabled, onCheckedChange = { onToggle(item) })
             }
         }
+        if (once.isNotEmpty()) item { GroupTitle("Один раз") }
+        items(once, key = { it.first.id }) { (item, due) ->
+            Row(
+                Modifier.fillMaxWidth().clickable { onEdit(item) }.padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(checked = item.done, onCheckedChange = { onToggleDone(item) })
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        item.title, style = MaterialTheme.typography.bodyLarge,
+                        color = if (item.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                        textDecoration = if (item.done) TextDecoration.LineThrough else null,
+                    )
+                    val parts = listOfNotNull(
+                        item.dueDate?.let { "до ${Fmt.date(it)}" },
+                        item.dueOdometer?.let { "на ${Fmt.number(it)} $unit" + if (odometer > 0 && !item.done) " (осталось ~${Fmt.number(it - odometer)})" else "" },
+                    )
+                    if (parts.isNotEmpty()) {
+                        Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = statusColor(due.status))
+                    }
+                }
+            }
+        }
         item {
             OutlinedButton(onClick = onTemplate, modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-                Text(if (items.isEmpty()) "Добавить типовой регламент" else "Добавить недостающие типовые пункты")
+                Text(if (regular.isEmpty()) "Добавить типовой регламент" else "Добавить недостающие типовые пункты")
             }
         }
     }
+}
+
+@Composable
+private fun GroupTitle(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 2.dp),
+    )
 }
 
 private fun dueText(item: MaintenanceItem, due: com.avtojournal.data.DueInfo, approx: Boolean, unit: String): String {
     val a = if (approx) "~" else ""
     return when (due.status) {
         DueStatus.DISABLED -> "Отключено"
+        DueStatus.DONE -> "Выполнено"
         DueStatus.UNKNOWN -> if (item.lastDoneDate == null && item.lastDoneOdometer == null)
             "Не отмечено, когда делали в последний раз" else "Недостаточно данных для расчёта"
         else -> {
@@ -141,6 +201,7 @@ private fun dueText(item: MaintenanceItem, due: com.avtojournal.data.DueInfo, ap
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MaintenanceDialog(
     initial: MaintenanceItem,
@@ -149,6 +210,7 @@ fun MaintenanceDialog(
     onSave: (MaintenanceItem) -> Unit,
     onDelete: (() -> Unit)?,
     onDismiss: () -> Unit,
+    parts: List<PartWithRecord> = emptyList(),
 ) {
     var title by remember { mutableStateOf(initial.title) }
     var km by remember { mutableStateOf(initial.intervalKm?.toString().orEmpty()) }
@@ -160,49 +222,113 @@ fun MaintenanceDialog(
     var lastOdo by remember { mutableStateOf((initial.lastDoneOdometer ?: currentOdometer.takeIf { it > 0 })?.toString().orEmpty()) }
     var enabled by remember { mutableStateOf(initial.enabled) }
     var notes by remember { mutableStateOf(initial.notes) }
+    var oneTime by remember { mutableStateOf(initial.oneTime) }
+    var useDate by remember { mutableStateOf(initial.dueDate != null || (initial.oneTime && initial.dueOdometer == null)) }
+    var dueDate by remember { mutableStateOf(initial.dueDate ?: (now() + 30L * DAY_MS)) }
+    var dueOdo by remember { mutableStateOf(initial.dueOdometer?.toString().orEmpty()) }
+    var done by remember { mutableStateOf(initial.done) }
+    var kit by remember { mutableStateOf(Kits.decode(initial.kitJson)) }
+    var askDelete by remember { mutableStateOf(false) }
     val num = KeyboardOptions(keyboardType = KeyboardType.Number)
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (onDelete == null) "Пункт регламента" else "Изменить пункт") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(title, { title = it }, label = { Text("Работа") }, placeholder = { Text("Замена масла") }, singleLine = true)
-                Text("Интервал (что наступит раньше):", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(km, { km = it.filter(Char::isDigit) }, label = { Text("Каждые, $unit") }, singleLine = true, keyboardOptions = num, modifier = Modifier.weight(1f))
-                    OutlinedTextField(months, { months = it.filter(Char::isDigit) }, label = { Text("Мес.") }, singleLine = true, keyboardOptions = num, modifier = Modifier.weight(0.7f))
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = !oneTime, onClick = { oneTime = false }, label = { Text("Регулярно") })
+                    FilterChip(selected = oneTime, onClick = { oneTime = true }, label = { Text("Один раз") })
                 }
-                Text("Предупредить заранее за:", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(notifyKm, { notifyKm = it.filter(Char::isDigit) }, label = { Text(unit) }, singleLine = true, keyboardOptions = num, modifier = Modifier.weight(1f))
-                    OutlinedTextField(notifyDays, { notifyDays = it.filter(Char::isDigit) }, label = { Text("дней") }, singleLine = true, keyboardOptions = num, modifier = Modifier.weight(0.7f))
+                OutlinedTextField(
+                    title, { title = it },
+                    label = { Text(if (oneTime) "Что сделать" else "Работа") },
+                    placeholder = { Text(if (oneTime) "Купить щётки" else "Замена масла") }, singleLine = true,
+                )
+                if (oneTime) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { useDate = !useDate }) {
+                        Checkbox(useDate, { useDate = it })
+                        Text("К дате")
+                    }
+                    if (useDate) DateTimeRow(dueDate, { dueDate = it }, showTime = false)
+                    OutlinedTextField(
+                        dueOdo, { dueOdo = it.filter(Char::isDigit) },
+                        label = { Text("К пробегу") }, suffix = { Text(unit) }, singleLine = true, keyboardOptions = num,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { done = !done }) {
+                        Checkbox(done, { done = it })
+                        Text("Выполнено")
+                    }
+                } else {
+                    Text("Интервал (что наступит раньше):", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(km, { km = it.filter(Char::isDigit) }, label = { Text("Каждые, $unit") }, singleLine = true, keyboardOptions = num, modifier = Modifier.weight(1f))
+                        OutlinedTextField(months, { months = it.filter(Char::isDigit) }, label = { Text("Мес.") }, singleLine = true, keyboardOptions = num, modifier = Modifier.weight(0.7f))
+                    }
+                    Text("Предупредить заранее за:", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(notifyKm, { notifyKm = it.filter(Char::isDigit) }, label = { Text(unit) }, singleLine = true, keyboardOptions = num, modifier = Modifier.weight(1f))
+                        OutlinedTextField(notifyDays, { notifyDays = it.filter(Char::isDigit) }, label = { Text("дней") }, singleLine = true, keyboardOptions = num, modifier = Modifier.weight(0.7f))
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(hasLast, { hasLast = it })
+                        Text("Последний раз делали")
+                    }
+                    if (hasLast) {
+                        DateTimeRow(lastDate, { lastDate = it }, showTime = false)
+                        OutlinedTextField(lastOdo, { lastOdo = it.filter(Char::isDigit) }, label = { Text("На пробеге") }, suffix = { Text(unit) }, singleLine = true, keyboardOptions = num)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Switch(enabled, { enabled = it })
+                        Text("  Напоминать")
+                    }
+                    // ---- набор запчастей «как в прошлый раз» ----
+                    Text("Набор запчастей", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        "Подставляется в запись, когда вы отмечаете этот пункт. Обновляется сам по последней записи.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    kit.forEachIndexed { i, k ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                listOf(k.name, k.brand, k.partNumber).filter { it.isNotBlank() }.joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = { kit = kit.toMutableList().also { it.removeAt(i) } }) { Text("Убрать") }
+                        }
+                    }
+                    val candidates = parts.distinctBy { Installed.key(it.part.name) }
+                        .filter { c -> kit.none { Installed.key(it.name) == Installed.key(c.part.name) } }.take(6)
+                    if (candidates.isNotEmpty()) {
+                        Text("Добавить из истории:", style = MaterialTheme.typography.labelMedium)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            candidates.forEach { c ->
+                                FilterChip(selected = false, onClick = { kit = kit + Kits.fromPart(c.part) }, label = { Text(c.part.name) })
+                            }
+                        }
+                    }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(hasLast, { hasLast = it })
-                    Text("Последний раз делали")
-                }
-                if (hasLast) {
-                    DateTimeRow(lastDate, { lastDate = it }, showTime = false)
-                    OutlinedTextField(lastOdo, { lastOdo = it.filter(Char::isDigit) }, label = { Text("На пробеге") }, suffix = { Text(unit) }, singleLine = true, keyboardOptions = num)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(enabled, { enabled = it })
-                    Text("  Напоминать")
-                }
-                OutlinedTextField(notes, { notes = it }, label = { Text("Заметки (масло 5W-30, артикул фильтра…)") })
+                OutlinedTextField(notes, { notes = it }, label = { Text("Заметки") })
                 if (onDelete != null) {
-                    TextButton(onClick = onDelete) { Text("Удалить пункт", color = MaterialTheme.colorScheme.error) }
+                    TextButton(onClick = { askDelete = true }) { Text("Удалить пункт", color = MaterialTheme.colorScheme.error) }
                 }
             }
         },
         confirmButton = {
             TextButton(
-                enabled = title.isNotBlank() && (parseInt(km) != null || parseInt(months) != null),
+                enabled = title.isNotBlank() && (oneTime || parseInt(km) != null || parseInt(months) != null),
                 onClick = {
                     onSave(
-                        initial.copy(
+                        if (oneTime) initial.copy(
+                            title = title.trim(), oneTime = true,
+                            dueDate = if (useDate) dueDate else null,
+                            dueOdometer = parseInt(dueOdo),
+                            done = done, enabled = true,
+                            notifyDays = 3, notifyKm = 500,
+                            notes = notes.trim(),
+                        ) else initial.copy(
                             title = title.trim(),
+                            oneTime = false,
                             intervalKm = parseInt(km),
                             intervalMonths = parseInt(months),
                             notifyKm = parseInt(notifyKm) ?: 500,
@@ -210,6 +336,7 @@ fun MaintenanceDialog(
                             lastDoneDate = if (hasLast) lastDate else null,
                             lastDoneOdometer = if (hasLast) parseInt(lastOdo) else null,
                             enabled = enabled,
+                            kitJson = Kits.encode(kit),
                             notes = notes.trim(),
                         )
                     )
@@ -218,6 +345,9 @@ fun MaintenanceDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
     )
+    if (askDelete && onDelete != null) {
+        ConfirmDialog(title = "Удалить пункт?", text = "«$title» будет удалён из регламента.", onConfirm = onDelete, onDismiss = { askDelete = false })
+    }
 }
 
 // ======================= Документы =======================
@@ -343,6 +473,10 @@ fun TireDialog(initial: TireSet, onSave: (TireSet) -> Unit, onDelete: (() -> Uni
     var storage by remember { mutableStateOf(initial.storage) }
     var tread by remember { mutableStateOf(initial.treadMm?.asInput().orEmpty()) }
     var notes by remember { mutableStateOf(initial.notes) }
+    var askDelete by remember { mutableStateOf(false) }
+    if (askDelete && onDelete != null) {
+        ConfirmDialog(title = "Удалить комплект?", text = "Комплект шин будет удалён.", onConfirm = onDelete, onDismiss = { askDelete = false })
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -370,7 +504,7 @@ fun TireDialog(initial: TireSet, onSave: (TireSet) -> Unit, onDelete: (() -> Uni
                 OutlinedTextField(storage, { storage = it }, label = { Text("Где хранятся") }, placeholder = { Text("Гараж / шиномонтаж на …") })
                 OutlinedTextField(notes, { notes = it }, label = { Text("Заметки") })
                 if (onDelete != null) {
-                    TextButton(onClick = onDelete) { Text("Удалить комплект", color = MaterialTheme.colorScheme.error) }
+                    TextButton(onClick = { askDelete = true }) { Text("Удалить комплект", color = MaterialTheme.colorScheme.error) }
                 }
             }
         },

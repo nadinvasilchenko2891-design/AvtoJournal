@@ -1,10 +1,13 @@
 package com.avtojournal.ui.record
 
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,25 +17,29 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -45,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,38 +60,58 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.avtojournal.data.CodeDraft
+import com.avtojournal.data.CodeStatus
+import com.avtojournal.data.ErrorCodes
 import com.avtojournal.data.Part
 import com.avtojournal.data.PartWithRecord
+import com.avtojournal.data.Place
+import com.avtojournal.data.PlaceKind
+import com.avtojournal.data.Places
 import com.avtojournal.data.RecordType
 import com.avtojournal.data.now
+import com.avtojournal.ui.AttachmentDialog
+import com.avtojournal.ui.AttachmentRow
+import com.avtojournal.ui.Badge2
 import com.avtojournal.ui.ConfirmDialog
 import com.avtojournal.ui.DateTimeRow
 import com.avtojournal.ui.Fmt
 import com.avtojournal.ui.LocalAppContainer
 import com.avtojournal.ui.PhotoThumb
 import com.avtojournal.ui.PhotoViewerDialog
+import com.avtojournal.ui.PlaceField
 import com.avtojournal.ui.SectionTitle
+import com.avtojournal.ui.SuggestionList
 import com.avtojournal.ui.appViewModel
 import com.avtojournal.ui.asInput
 import com.avtojournal.ui.icon
+import com.avtojournal.ui.openAttachment
 import com.avtojournal.ui.parseDouble
+import com.avtojournal.ui.parseInt
 
 /** Быстрые подсказки названий по типу записи. */
 private val suggestions = mapOf(
     RecordType.REPAIR to listOf("Замена колодок", "Ремонт подвески", "Замена ремня ГРМ", "Ремонт двигателя", "Электрика"),
-    RecordType.SERVICE to listOf("Замена масла и фильтров", "ТО", "Замена воздушного фильтра", "Замена антифриза", "Развал-схождение"),
+    RecordType.SERVICE to listOf("Замена масла и фильтров", "Плановое ТО", "Замена воздушного фильтра", "Замена антифриза", "Развал-схождение"),
     RecordType.PARTS to listOf("Масло", "Фильтры", "Аккумулятор", "Свечи", "Щётки стеклоочистителя"),
-    RecordType.FUEL to listOf("А-95", "А-92", "Дизель", "Газ"),
+    RecordType.DIAG to listOf("Компьютерная диагностика", "Проверка ошибок", "Диагностика ходовой"),
     RecordType.TIRES to listOf("Сезонная смена шин", "Новые шины", "Балансировка", "Ремонт прокола"),
     RecordType.INSURANCE to listOf("ОСАГО", "КАСКО", "Зелёная карта"),
 )
 
 /** Типы записей, где бывают запчасти и работы по регламенту. */
-private val serviceTypes = setOf(RecordType.REPAIR, RecordType.SERVICE, RecordType.PARTS, RecordType.TIRES, RecordType.OTHER)
+private val serviceTypes = setOf(
+    RecordType.REPAIR, RecordType.SERVICE, RecordType.PARTS, RecordType.TIRES, RecordType.DIAG, RecordType.OTHER,
+)
 
 private fun String.decimalInput() = filter { c -> c.isDigit() || c == '.' || c == ',' }
 
@@ -97,15 +125,22 @@ fun RecordEditScreen(
     onRepeat: (String) -> Unit,
 ) {
     val container = LocalAppContainer.current
-    val vm = appViewModel { RecordEditViewModel(it.repository, it.photos, vehicleId, recordId, copyFromId) }
+    val ctx = LocalContext.current
+    val vm = appViewModel { RecordEditViewModel(it.repository, it.photos, it.files, it.settings, vehicleId, recordId, copyFromId) }
     val f = vm.form
-    val currency = container.settings.currency.value
+    val main = container.settings.currency.value
     val unit = container.settings.distanceUnit.value
+    val foreignList = container.settings.foreignCurrencies.value
     val vehicle = vm.vehicle
+    val cur = if (f.currency.isBlank()) main else container.settings.symbolOf(f.currency)
 
     var confirmDelete by remember { mutableStateOf(false) }
     var viewerIndex by remember { mutableStateOf<Int?>(null) }
     var editPart by remember { mutableStateOf<Part?>(null) }
+    var editCode by remember { mutableStateOf<CodeDraft?>(null) }
+    var editFile by remember { mutableStateOf<com.avtojournal.data.Attachment?>(null) }
+    var removePhoto by remember { mutableStateOf<com.avtojournal.data.Photo?>(null) }
+    var currencyMenu by remember { mutableStateOf(false) }
 
     var cameraUri by rememberSaveable { mutableStateOf<String?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
@@ -114,6 +149,15 @@ fun RecordEditScreen(
     }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris ->
         if (uris.isNotEmpty()) vm.addPhotos(uris)
+    }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) vm.addFiles(uris)
+    }
+    LaunchedEffect(vm.justAdded) { vm.justAdded?.let { editFile = it; vm.justAdded = null } }
+
+    fun finish(msg: String?) {
+        if (msg != null) Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+        onDone()
     }
 
     Scaffold(
@@ -137,17 +181,21 @@ fun RecordEditScreen(
                 },
             )
         },
-        bottomBar = { com.avtojournal.ui.SaveBar("Сохранить запись", vm.canSave) { vm.save(onDone) } },
+        bottomBar = { com.avtojournal.ui.SaveBar("Сохранить запись", vm.canSave) { vm.save(::finish) } },
     ) { padding ->
         if (!vm.loaded) return@Scaffold
+        val isFuel = f.type == RecordType.FUEL
+        val hasParts = vm.parts.isNotEmpty() && !isFuel
         Column(
             Modifier
                 .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
+                .verticalScroll(rememberScrollState()),
         ) {
-            SectionTitle("Тип")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // ---------- Тип: одна строка с прокруткой ----------
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 RecordType.entries.forEach { t ->
                     FilterChip(
                         selected = f.type == t,
@@ -158,214 +206,407 @@ fun RecordEditScreen(
                 }
             }
 
-            SectionTitle("Что сделано")
-            OutlinedTextField(
-                value = f.title, onValueChange = { vm.form = f.copy(title = it) },
-                label = { Text("Название работ / покупки") }, placeholder = { Text(f.type.title) },
-                singleLine = true, modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-            )
-            suggestions[f.type]?.let { list ->
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
-                    list.forEach { s ->
-                        FilterChip(selected = f.title == s, onClick = { vm.form = f.copy(title = s) }, label = { Text(s) })
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                // ---------- Сумма и пробег — сразу наверху ----------
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = f.amount, onValueChange = { vm.form = f.copy(amount = it.decimalInput()) },
+                        label = { Text(if (hasParts) "Работа" else "Сумма") }, suffix = { Text(cur) },
+                        singleLine = true, modifier = Modifier.weight(1f),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    )
+                    Box {
+                        OutlinedButton(
+                            onClick = { currencyMenu = true },
+                            modifier = Modifier.semantics { contentDescription = "Валюта" },
+                            shape = RoundedCornerShape(12.dp),
+                        ) { Text("$cur ▾") }
+                        DropdownMenu(expanded = currencyMenu, onDismissRequest = { currencyMenu = false }) {
+                            DropdownMenuItem(text = { Text("$main — основная") }, onClick = { vm.setCurrency(""); currencyMenu = false })
+                            foreignList.forEach { c ->
+                                DropdownMenuItem(text = { Text("${c.symbol} (${c.code})") }, onClick = { vm.setCurrency(c.code); currencyMenu = false })
+                            }
+                        }
                     }
                 }
-            }
-            // История цен на такую же работу
-            val prev = vm.priceHistory()
-            if (prev.isNotEmpty()) {
-                Card(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                    Column(Modifier.padding(12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.History, null, Modifier.size(16.dp))
-                            Text("  Раньше это стоило:", style = MaterialTheme.typography.labelLarge)
-                        }
-                        prev.forEach { r ->
+                if (f.currency.isNotBlank()) {
+                    val rate = parseDouble(f.rate)
+                    OutlinedTextField(
+                        value = f.rate, onValueChange = { vm.form = f.copy(rate = it.decimalInput()) },
+                        label = { Text("Курс: $main за 1 $cur") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        supportingText = {
                             Text(
-                                "${Fmt.date(r.date)} — ${Fmt.money(r.cost, currency)}" +
-                                    (if (r.place.isNotBlank()) " (${r.place})" else ""),
-                                style = MaterialTheme.typography.bodySmall,
+                                if (rate != null && rate > 0) "≈ ${Fmt.money(vm.total * rate, main)} — в статистике считается в $main"
+                                else "Укажите курс — в статистике всё считается в $main"
                             )
-                        }
-                    }
+                        },
+                    )
                 }
-            }
-
-            SectionTitle("Когда")
-            DateTimeRow(f.date, { vm.form = f.copy(date = it) })
-
-            SectionTitle("Стоимость и пробег")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = f.cost, onValueChange = { vm.form = f.copy(cost = it.decimalInput()) },
-                    label = { Text("Стоимость") }, suffix = { Text(currency) },
-                    singleLine = true, modifier = Modifier.weight(1f),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                )
+                val odo = parseInt(f.odometer)
+                val tooLow = vm.isNew && odo != null && vm.lastOdometer > 0 && odo < vm.lastOdometer
+                val untouched = vm.prefilledOdometer != null && f.odometer == vm.prefilledOdometer
                 OutlinedTextField(
                     value = f.odometer, onValueChange = { vm.form = f.copy(odometer = it.filter(Char::isDigit)) },
                     label = { Text("Пробег") }, suffix = { Text(unit) },
-                    singleLine = true, modifier = Modifier.weight(1f),
+                    singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    isError = tooLow,
+                    supportingText = {
+                        when {
+                            tooLow -> Text("Меньше последнего известного (${Fmt.number(vm.lastOdometer)} $unit) — проверьте")
+                            untouched && isFuel -> Text("Подставлен примерный пробег. Для точного расхода впишите пробег с приборки")
+                            untouched -> Text("Подставлен примерный пробег (последний ${Fmt.number(vm.lastOdometer)}) — поправьте, если нужно")
+                        }
+                    },
                 )
-            }
+                DateTimeRow(f.date, { vm.form = f.copy(date = it) })
 
-            if (f.type == RecordType.FUEL) {
-                if (vehicle != null && vehicle.isBiFuel) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                        listOf(0, 1).forEach { k ->
-                            FilterChip(
-                                selected = f.fuelKind == k,
-                                onClick = { vm.form = f.copy(fuelKind = k) },
-                                label = { Text(vehicle.fuelName(k)) },
-                            )
+                // ---------- Что сделано ----------
+                SectionTitle("Что сделано")
+                OutlinedTextField(
+                    value = f.title, onValueChange = { vm.form = f.copy(title = it) },
+                    label = { Text("Название работ / покупки") }, placeholder = { Text(f.type.title) },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                )
+                suggestions[f.type]?.let { list ->
+                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        list.forEach { s -> FilterChip(selected = f.title == s, onClick = { vm.form = f.copy(title = s) }, label = { Text(s) }) }
+                    }
+                }
+                val prev = vm.priceHistory()
+                if (prev.isNotEmpty()) {
+                    Card(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                        Column(Modifier.padding(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Filled.History, null, Modifier.size(16.dp))
+                                Text("  Раньше это стоило:", style = MaterialTheme.typography.labelLarge)
+                            }
+                            prev.forEach { r ->
+                                Text(
+                                    "${Fmt.date(r.date)} — ${Fmt.money(r.cost, main)}" + (if (r.place.isNotBlank()) " (${r.place})" else ""),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
                         }
                     }
                 }
-                OutlinedTextField(
-                    value = f.liters, onValueChange = { vm.form = f.copy(liters = it.decimalInput()) },
-                    label = { Text("Литры") }, suffix = { Text("л") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.clickable { vm.form = f.copy(fullTank = !f.fullTank) },
-                ) {
-                    Checkbox(checked = f.fullTank, onCheckedChange = { vm.form = f.copy(fullTank = it) })
-                    Text("Заправил до полного бака")
-                }
-                val liters = parseDouble(f.liters)
-                val cost = parseDouble(f.cost)
-                val info = ArrayList<String>()
-                if (liters != null && liters > 0 && cost != null) info += "Цена за литр: ${Fmt.money2(cost / liters, currency)}"
-                vm.lastFuelPrice()?.let { info += "в прошлый раз ${Fmt.money2(it, currency)}" }
-                if (info.isNotEmpty()) {
-                    Text(info.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
-                }
-                Text(
-                    "Отмечайте «полный бак» и указывайте пробег — так считается точный расход л/100 км.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            OutlinedTextField(
-                value = f.place, onValueChange = { vm.form = f.copy(place = it) },
-                label = { Text(if (f.type == RecordType.FUEL) "АЗС" else "СТО / магазин") },
-                singleLine = true, modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-            )
 
-            // ---------- Регламент ----------
-            val itemsToShow = vm.maintenanceItems.filter { it.enabled || it.id in vm.doneItems }
-            if (f.type in serviceTypes && itemsToShow.isNotEmpty()) {
-                SectionTitle("Выполнено по регламенту")
-                Text(
-                    "Отметьте — и следующий срок для этих работ посчитается от этой записи.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                // ---------- Заправка ----------
+                if (isFuel) {
+                    if (vehicle != null && vehicle.isBiFuel) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                            listOf(0, 1).forEach { k ->
+                                FilterChip(selected = f.fuelKind == k, onClick = { vm.form = f.copy(fuelKind = k) }, label = { Text(vehicle.fuelName(k)) })
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = f.liters, onValueChange = { vm.form = f.copy(liters = it.decimalInput()) },
+                        label = { Text("Литры") }, suffix = { Text("л") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { vm.form = f.copy(fullTank = !f.fullTank) }) {
+                        Checkbox(checked = f.fullTank, onCheckedChange = { vm.form = f.copy(fullTank = it) })
+                        Text("Заправил до полного бака")
+                    }
+                    val liters = parseDouble(f.liters)
+                    val cost = parseDouble(f.amount)
+                    val info = ArrayList<String>()
+                    if (liters != null && liters > 0 && cost != null) info += "Цена за литр: ${Fmt.money2(cost / liters, cur)}"
+                    vm.lastFuelPrice()?.let { info += "в прошлый раз ${Fmt.money2(it, main)}" }
+                    if (info.isNotEmpty()) Text(info.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                }
+
+                // ---------- Место ----------
+                val kind = Places.kindFor(f.type)
+                PlaceField(
+                    label = if (isFuel) "АЗС" else if (f.type == RecordType.PARTS) "Магазин" else "СТО / мастер",
+                    value = f.place, kind = kind, places = vm.places, usage = vm.placeUsage,
+                    onChange = { vm.form = f.copy(place = it) },
+                    modifier = Modifier.padding(top = 8.dp),
                 )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    itemsToShow.forEach { item ->
-                        FilterChip(
-                            selected = item.id in vm.doneItems,
-                            onClick = { vm.toggleItem(item.id) },
-                            label = { Text(item.title) },
+
+                // ---------- Диагностика ----------
+                if (f.type == RecordType.DIAG) {
+                    SectionTitle("Диагностика")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            f.diagSystem, { vm.form = f.copy(diagSystem = it) }, label = { Text("Что сканировали") },
+                            placeholder = { Text("Двигатель") }, singleLine = true, modifier = Modifier.weight(1f),
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                        )
+                        OutlinedTextField(
+                            f.diagTool, { vm.form = f.copy(diagTool = it) }, label = { Text("Сканер") },
+                            placeholder = { Text("VCDS") }, singleLine = true, modifier = Modifier.weight(1f),
                         )
                     }
                 }
-            }
-
-            // ---------- Запчасти ----------
-            if (f.type in serviceTypes) {
-                SectionTitle("Запчасти")
-                vm.parts.forEach { p ->
-                    PartRow(p, currency) { editPart = p }
+                if (f.type == RecordType.DIAG || vm.codes.isNotEmpty()) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
+                        Text("Коды ошибок", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { editCode = CodeDraft(code = "") }) { Text("+ Код") }
+                    }
+                    vm.codes.forEach { c -> CodeCard(c, vm.codeHistoryText(c.code)) { editCode = c } }
+                    if (vm.codes.isEmpty()) {
+                        Text(
+                            "Добавьте коды с экрана сканера. Описание сохранится — в следующий раз подставится само.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+
+                // ---------- Регламент ----------
+                val itemsToShow = vm.maintenanceItems.filter { (it.enabled && !(it.oneTime && it.done)) || it.id in vm.doneItems }
+                if (f.type in serviceTypes && itemsToShow.isNotEmpty()) {
+                    SectionTitle("Выполнено по регламенту")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        itemsToShow.forEach { item ->
+                            FilterChip(selected = item.id in vm.doneItems, onClick = { vm.toggleItem(item.id) }, label = { Text(item.title) })
+                        }
+                    }
+                }
+
+                // ---------- Запчасти и итог ----------
+                if (f.type in serviceTypes) {
+                    SectionTitle("Запчасти")
+                    vm.parts.forEach { p -> PartRow(p, cur, p.id in vm.draftParts) { editPart = p } }
                     OutlinedButton(onClick = { editPart = Part(recordId = vm.id, name = "") }) {
                         Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
                         Text("  Запчасть")
                     }
-                    val total = vm.partsTotal
-                    if (total > 0 && parseDouble(f.cost) == null) {
-                        TextButton(onClick = { vm.form = f.copy(cost = total.asInput()) }) {
-                            Text("В стоимость: ${Fmt.money(total, currency)}")
-                        }
-                    } else if (total > 0) {
-                        Text("  Итого: ${Fmt.money(total, currency)}", style = MaterialTheme.typography.bodySmall)
+                    if (hasParts) {
+                        TotalCard(parseDouble(f.amount) ?: 0.0, vm.partsTotal, vm.total, cur)
                     }
                 }
-            }
 
-            SectionTitle("Фотографии (чеки, детали, заказ-наряд)")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = {
-                    val u = container.photos.newCameraUri()
-                    cameraUri = u.toString()
-                    camera.launch(u)
-                }) {
-                    Icon(Icons.Filled.CameraAlt, null, Modifier.size(18.dp))
-                    Text("  Камера")
+                // ---------- Фото и файлы ----------
+                SectionTitle("Фото и файлы (чеки, заказ-наряд, логи сканера)")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    OutlinedButton(onClick = {
+                        val u = container.photos.newCameraUri()
+                        cameraUri = u.toString()
+                        camera.launch(u)
+                    }) { Icon(Icons.Filled.CameraAlt, null, Modifier.size(18.dp)); Text(" Камера") }
+                    OutlinedButton(onClick = {
+                        gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }) { Icon(Icons.Filled.PhotoLibrary, null, Modifier.size(18.dp)); Text(" Галерея") }
+                    OutlinedButton(onClick = { filePicker.launch(arrayOf("*/*")) }) {
+                        Icon(Icons.Filled.AttachFile, null, Modifier.size(18.dp)); Text(" Файл")
+                    }
                 }
-                OutlinedButton(onClick = {
-                    gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                }) {
-                    Icon(Icons.Filled.PhotoLibrary, null, Modifier.size(18.dp))
-                    Text("  Галерея")
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    vm.photos.forEachIndexed { i, p ->
+                        PhotoThumb(vm.file(p), 100.dp, onClick = { viewerIndex = i }, onRemove = { removePhoto = p })
+                    }
+                    repeat(vm.importing) {
+                        Box(Modifier.size(100.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    }
                 }
-            }
-            Spacer(Modifier.height(8.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                vm.photos.forEachIndexed { i, p ->
-                    PhotoThumb(vm.file(p), 100.dp, onClick = { viewerIndex = i }, onRemove = { vm.removePhoto(p) })
+                vm.attachments.forEach { a ->
+                    AttachmentRow(a, onClick = { editFile = a }, onOpen = { openAttachment(ctx, vm.files, a) })
                 }
-                repeat(vm.importing) {
-                    Box(Modifier.size(100.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                }
-            }
 
-            SectionTitle("Заметки")
-            OutlinedTextField(
-                value = f.notes, onValueChange = { vm.form = f.copy(notes = it) },
-                label = { Text("Подробности, гарантия, что сказал мастер…") },
-                minLines = 3, modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(40.dp))
+                SectionTitle("Заметки")
+                OutlinedTextField(
+                    value = f.notes, onValueChange = { vm.form = f.copy(notes = it) },
+                    label = { Text("Подробности, гарантия, что сказал мастер…") },
+                    minLines = 3, modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(40.dp))
+            }
         }
     }
 
     if (confirmDelete) {
         ConfirmDialog(
             title = "Удалить запись?",
-            text = "Запись, её запчасти и фотографии будут удалены.",
+            text = "Запись, её запчасти, фото и файлы будут удалены.",
             onConfirm = { vm.delete(onDone) },
             onDismiss = { confirmDelete = false },
         )
     }
-    viewerIndex?.let { idx ->
-        PhotoViewerDialog(vm.photos.map { vm.file(it) }, idx) { viewerIndex = null }
+    removePhoto?.let { p ->
+        ConfirmDialog(title = "Удалить фото?", text = "Фото будет убрано из записи.", onConfirm = { vm.removePhoto(p) }, onDismiss = { removePhoto = null })
     }
+    viewerIndex?.let { idx -> PhotoViewerDialog(vm.photos.map { vm.file(it) }, idx) { viewerIndex = null } }
     editPart?.let { p ->
         val exists = vm.parts.any { it.id == p.id }
         PartDialog(
             initial = p,
-            currency = currency,
-            shops = vm.knownShops(),
+            currency = cur,
+            places = vm.places,
+            usage = vm.placeUsage,
+            nameSuggestions = vm.partNameSuggestions(),
+            brandSuggestions = vm.brandSuggestions(),
             history = { vm.partPriceHistory(it) },
+            warranty = { vm.warrantyFor(it) },
             onSave = { vm.savePart(it); editPart = null },
             onDelete = if (exists) ({ vm.removePart(p); editPart = null }) else null,
             onDismiss = { editPart = null },
         )
     }
+    editCode?.let { c ->
+        CodeDialog(
+            initial = c,
+            exists = vm.codes.any { it.id == c.id },
+            lookup = { vm.lookupCode(it) },
+            historyText = { vm.codeHistoryText(it) },
+            onSave = { vm.saveCode(it); editCode = null },
+            onDelete = { vm.removeCode(c); editCode = null },
+            onDismiss = { editCode = null },
+        )
+    }
+    editFile?.let { a ->
+        AttachmentDialog(
+            initial = a, storage = vm.files,
+            descriptionLabel = if (f.type == RecordType.DIAG) "Что сканировали / что в файле" else "Что это за файл",
+            onSave = { vm.saveAttachment(it); editFile = null },
+            onDelete = { vm.removeAttachment(a); editFile = null },
+            onDismiss = { editFile = null },
+        )
+    }
 }
 
 @Composable
-private fun PartRow(p: Part, currency: String, onClick: () -> Unit) {
+private fun TotalCard(labor: Double, parts: Double, total: Double, cur: String) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.primaryContainer)
+            .padding(12.dp)
+    ) {
+        Row { Text("Работа", modifier = Modifier.weight(1f)); Text(Fmt.money(labor, cur)) }
+        Row { Text("Запчасти", modifier = Modifier.weight(1f)); Text(Fmt.money(parts, cur)) }
+        Row {
+            Text("Итого", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text(Fmt.money(total, cur), fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun CodeCard(c: CodeDraft, history: String?, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .clickable(onClick = onClick)
+            .padding(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(c.code, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+            Badge2(ErrorCodes.kindTitle(c.code), MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.primary)
+            val (bg, fg) = when (c.status) {
+                CodeStatus.CLEARED -> Color(0xFFE7F6EA) to Color(0xFF1B5E20)
+                CodeStatus.PENDING -> Color(0xFFFFF1E0) to Color(0xFF5C3200)
+                else -> Color(0xFFFDE9E7) to Color(0xFF7A1414)
+            }
+            Badge2(CodeStatus.title(c.status), bg, fg)
+        }
+        if (c.description.isNotBlank()) Text(c.description, style = MaterialTheme.typography.bodyMedium)
+        if (c.note.isNotBlank()) {
+            Text(
+                c.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(6.dp),
+            )
+        }
+        if (history != null) Text(history, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CodeDialog(
+    initial: CodeDraft,
+    exists: Boolean,
+    lookup: suspend (String) -> Pair<String, String>,
+    historyText: (String) -> String?,
+    onSave: (CodeDraft) -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var code by remember { mutableStateOf(initial.code) }
+    var status by remember { mutableStateOf(initial.status) }
+    var description by remember { mutableStateOf(initial.description) }
+    var note by remember { mutableStateOf(initial.note) }
+    var askDelete by remember { mutableStateOf(false) }
+    var autoFilled by remember { mutableStateOf(false) }
+    val norm = ErrorCodes.normalize(code)
+    val generic = ErrorCodes.isGeneric(norm)
+
+    // Код уже встречался — подставляем сохранённые описание и заметку
+    LaunchedEffect(norm) {
+        if (norm.length >= 4 && (description.isBlank() || autoFilled)) {
+            val (d, n) = lookup(norm)
+            if (d.isNotBlank() || n.isNotBlank()) {
+                description = d; if (note.isBlank() || autoFilled) note = n
+                autoFilled = true
+            } else if (autoFilled) {
+                description = ""; note = ""; autoFilled = false
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (exists) "Код ошибки" else "Новый код") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    code, { code = it.uppercase(); },
+                    label = { Text("Код ошибки") }, placeholder = { Text("P0128 или 16502") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                )
+                if (norm.length >= 4) {
+                    Text(
+                        if (generic) "Стандартный код OBD-II — описание общее для всех машин, заметка — своя для этой машины."
+                        else "Код производителя — описание сохраняется только для этой машины.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    historyText(norm)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CodeStatus.all.forEach { s ->
+                        FilterChip(selected = status == s, onClick = { status = s }, label = { Text(CodeStatus.title(s)) })
+                    }
+                }
+                OutlinedTextField(
+                    description, { description = it; autoFilled = false },
+                    label = { Text(if (generic) "Описание (общее)" else "Описание") },
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                )
+                OutlinedTextField(
+                    note, { note = it; autoFilled = false },
+                    label = { Text("Заметка для этой машины") },
+                    placeholder = { Text("Что делали, что помогло…") },
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                )
+                if (exists) TextButton(onClick = { askDelete = true }) { Text("Удалить код", color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = norm.isNotEmpty(), onClick = {
+                onSave(initial.copy(code = norm, status = status, description = description.trim(), note = note.trim()))
+            }) { Text("Готово") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
+    )
+    if (askDelete) {
+        ConfirmDialog(title = "Удалить код?", text = "Код $norm будет убран из этой записи.", onConfirm = onDelete, onDismiss = { askDelete = false })
+    }
+}
+
+@Composable
+private fun PartRow(p: Part, currency: String, draft: Boolean, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp)) {
         Row {
             Text(p.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
@@ -380,6 +621,12 @@ private fun PartRow(p: Part, currency: String, onClick: () -> Unit) {
             p.warrantyUntil?.let { "гарантия до ${Fmt.date(it)}" },
         ).joinToString(" · ")
         if (line.isNotBlank()) Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (draft) {
+            Text(
+                "Как в прошлый раз — проверьте или замените",
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary,
+            )
+        }
     }
 }
 
@@ -388,8 +635,12 @@ private fun PartRow(p: Part, currency: String, onClick: () -> Unit) {
 private fun PartDialog(
     initial: Part,
     currency: String,
-    shops: List<String>,
+    places: List<Place>,
+    usage: Map<String, Int>,
+    nameSuggestions: List<String>,
+    brandSuggestions: List<String>,
     history: (String) -> List<PartWithRecord>,
+    warranty: (String) -> PartWithRecord?,
     onSave: (Part) -> Unit,
     onDelete: (() -> Unit)?,
     onDismiss: () -> Unit,
@@ -401,19 +652,47 @@ private fun PartDialog(
     var price by remember { mutableStateOf(initial.price?.asInput().orEmpty()) }
     var qty by remember { mutableStateOf(initial.quantity?.asInput().orEmpty()) }
     var hasWarranty by remember { mutableStateOf(initial.warrantyUntil != null) }
-    var warranty by remember { mutableStateOf(initial.warrantyUntil ?: (now() + 365L * 24 * 3600 * 1000)) }
+    var warrantyDate by remember { mutableStateOf(initial.warrantyUntil ?: (now() + 365L * 24 * 3600 * 1000)) }
     var notes by remember { mutableStateOf(initial.notes) }
+    var askDelete by remember { mutableStateOf(false) }
     val dec = KeyboardOptions(keyboardType = KeyboardType.Decimal)
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (onDelete == null) "Запчасть" else "Изменить запчасть") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // отступ сверху — чтобы подпись первого поля не обрезалась
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    name, { name = it }, label = { Text("Название *") }, placeholder = { Text("Колодки передние") }, singleLine = true,
+                    name, { name = it }, label = { Text("Название *") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 )
+                SuggestionList(name, nameSuggestions) { name = it }
+
+                warranty(name)?.let { w ->
+                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFE7F6EA))) {
+                        Column(Modifier.padding(10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Filled.VerifiedUser, null, tint = Color(0xFF1B5E20), modifier = Modifier.size(18.dp))
+                                Text(" Прошлая ещё на гарантии", fontWeight = FontWeight.SemiBold, color = Color(0xFF1B5E20))
+                            }
+                            Text(
+                                "Куплена ${Fmt.date(w.recordDate)}" + (w.part.shop.ifBlank { null }?.let { " в «$it»" } ?: "") +
+                                    ", гарантия до ${Fmt.date(w.part.warrantyUntil ?: 0)}. Можно заменить по гарантии.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            TextButton(onClick = {
+                                price = "0"
+                                if (shop.isBlank()) shop = w.part.shop
+                                if (brand.isBlank()) brand = w.part.brand
+                                if (number.isBlank()) number = w.part.partNumber
+                                val mark = "Замена по гарантии (куплено ${Fmt.date(w.recordDate)})"
+                                if (!notes.contains("по гарантии")) notes = (mark + "\n" + notes).trim()
+                            }) { Text("Отметить: замена по гарантии") }
+                        }
+                    }
+                }
+
                 val prev = history(name)
                 if (prev.isNotEmpty()) {
                     Text("Раньше покупали (нажмите, чтобы подставить):", style = MaterialTheme.typography.labelMedium)
@@ -422,6 +701,7 @@ private fun PartDialog(
                             listOfNotNull(
                                 Fmt.date(h.recordDate),
                                 h.part.brand.ifBlank { null },
+                                h.part.partNumber.ifBlank { null },
                                 h.part.price?.let { Fmt.money(it, currency) },
                                 h.part.shop.ifBlank { null },
                             ).joinToString(" · "),
@@ -436,13 +716,12 @@ private fun PartDialog(
                     }
                 }
                 OutlinedTextField(brand, { brand = it }, label = { Text("Производитель") }, singleLine = true)
+                SuggestionList(brand, brandSuggestions) { brand = it }
                 OutlinedTextField(number, { number = it }, label = { Text("Артикул") }, singleLine = true)
-                OutlinedTextField(shop, { shop = it }, label = { Text("Магазин") }, singleLine = true)
-                if (shops.isNotEmpty() && shop.isBlank()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        shops.forEach { s -> FilterChip(selected = false, onClick = { shop = s }, label = { Text(s) }) }
-                    }
-                }
+                PlaceField(
+                    label = "Магазин", value = shop, kind = PlaceKind.SHOP, places = places, usage = usage,
+                    onChange = { shop = it },
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         price, { price = it.decimalInput() },
@@ -455,17 +734,17 @@ private fun PartDialog(
                         modifier = Modifier.weight(0.6f),
                     )
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { hasWarranty = !hasWarranty }) {
                     Checkbox(hasWarranty, { hasWarranty = it })
                     Text("Есть гарантия")
                 }
                 if (hasWarranty) {
-                    Text("Гарантия до:", style = MaterialTheme.typography.labelMedium)
-                    DateTimeRow(warranty, { warranty = it }, showTime = false)
+                    Text("Гарантия до (напомню за 14 дней):", style = MaterialTheme.typography.labelMedium)
+                    DateTimeRow(warrantyDate, { warrantyDate = it }, showTime = false)
                 }
                 OutlinedTextField(notes, { notes = it }, label = { Text("Заметки") })
                 if (onDelete != null) {
-                    TextButton(onClick = onDelete) { Text("Удалить запчасть", color = MaterialTheme.colorScheme.error) }
+                    TextButton(onClick = { askDelete = true }) { Text("Удалить запчасть", color = MaterialTheme.colorScheme.error) }
                 }
             }
         },
@@ -475,7 +754,7 @@ private fun PartDialog(
                     initial.copy(
                         name = name.trim(), brand = brand.trim(), partNumber = number.trim(), shop = shop.trim(),
                         price = parseDouble(price), quantity = parseDouble(qty),
-                        warrantyUntil = if (hasWarranty) warranty else null,
+                        warrantyUntil = if (hasWarranty) warrantyDate else null,
                         notes = notes.trim(),
                     )
                 )
@@ -483,4 +762,7 @@ private fun PartDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
     )
+    if (askDelete && onDelete != null) {
+        ConfirmDialog(title = "Удалить запчасть?", text = "«$name» будет убрана из записи.", onConfirm = onDelete, onDismiss = { askDelete = false })
+    }
 }
