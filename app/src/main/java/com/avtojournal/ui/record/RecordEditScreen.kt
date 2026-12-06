@@ -250,7 +250,7 @@ fun RecordEditScreen(
                 RecordType.entries.forEach { t ->
                     FilterChip(
                         selected = f.type == t,
-                        onClick = { vm.form = f.copy(type = t) },
+                        onClick = { vm.form = vm.form.copy(type = t) },
                         label = { Text(t.title) },
                         leadingIcon = { Icon(t.icon, null, Modifier.size(18.dp)) },
                     )
@@ -261,7 +261,7 @@ fun RecordEditScreen(
                 // ---------- Сумма и пробег — сразу наверху ----------
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
-                        value = f.amount, onValueChange = { vm.form = f.copy(amount = it.decimalInput()) },
+                        value = f.amount, onValueChange = { vm.form = vm.form.copy(amount = it.decimalInput()) },
                         label = { Text(if (hasParts) "Работа" else "Сумма") }, suffix = { Text(cur) },
                         colors = fieldColors("amount"),
                         singleLine = true, modifier = Modifier.weight(1f),
@@ -284,7 +284,7 @@ fun RecordEditScreen(
                 if (f.currency.isNotBlank()) {
                     val rate = parseDouble(f.rate)
                     OutlinedTextField(
-                        value = f.rate, onValueChange = { vm.form = f.copy(rate = it.decimalInput()) },
+                        value = f.rate, onValueChange = { vm.form = vm.form.copy(rate = it.decimalInput()) },
                         label = { Text("Курс: $main за 1 $cur") },
                         singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -300,7 +300,7 @@ fun RecordEditScreen(
                 val tooLow = vm.isNew && odo != null && vm.lastOdometer > 0 && odo < vm.lastOdometer
                 val untouched = vm.prefilledOdometer != null && f.odometer == vm.prefilledOdometer
                 OutlinedTextField(
-                    value = f.odometer, onValueChange = { vm.form = f.copy(odometer = it.filter(Char::isDigit)) },
+                    value = f.odometer, onValueChange = { vm.form = vm.form.copy(odometer = it.filter(Char::isDigit)) },
                     label = { Text("Пробег") }, suffix = { Text(unit) },
                     colors = fieldColors("odometer"),
                     trailingIcon = { IconButton(onClick = { scan("odometer") }) { Icon(Icons.Filled.CameraAlt, "Пробег по фото") } },
@@ -315,12 +315,12 @@ fun RecordEditScreen(
                         }
                     },
                 )
-                DateTimeRow(f.date, { vm.form = f.copy(date = it) })
+                DateTimeRow(f.date, { vm.form = vm.form.copy(date = it) })
 
                 // ---------- Что сделано ----------
                 SectionTitle("Что сделано")
                 OutlinedTextField(
-                    value = f.title, onValueChange = { vm.form = f.copy(title = it) },
+                    value = f.title, onValueChange = { vm.form = vm.form.copy(title = it) },
                     label = { Text("Название работ / покупки") }, placeholder = { Text(f.type.title) },
                     colors = fieldColors("title"),
                     singleLine = true, modifier = Modifier.fillMaxWidth(),
@@ -328,7 +328,7 @@ fun RecordEditScreen(
                 )
                 suggestions[f.type]?.let { list ->
                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        list.forEach { s -> FilterChip(selected = f.title == s, onClick = { vm.form = f.copy(title = s) }, label = { Text(s) }) }
+                        list.forEach { s -> FilterChip(selected = f.title == s, onClick = { vm.form = vm.form.copy(title = s) }, label = { Text(s) }) }
                     }
                 }
                 val prev = vm.priceHistory()
@@ -354,26 +354,26 @@ fun RecordEditScreen(
                     if (vehicle != null && vehicle.isBiFuel) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
                             listOf(0, 1).forEach { k ->
-                                FilterChip(selected = f.fuelKind == k, onClick = { vm.form = f.copy(fuelKind = k) }, label = { Text(vehicle.fuelName(k)) })
+                                FilterChip(selected = f.fuelKind == k, onClick = { vm.form = vm.form.copy(fuelKind = k) }, label = { Text(vehicle.fuelName(k)) })
                             }
                         }
                     }
                     OutlinedTextField(
-                        value = f.liters, onValueChange = { vm.form = f.copy(liters = it.decimalInput()) },
+                        value = f.liters, onValueChange = { vm.form = vm.form.copy(liters = it.decimalInput()) },
                         label = { Text("Литры") }, suffix = { Text("л") },
                         colors = fieldColors("liters"),
                         singleLine = true, modifier = Modifier.fillMaxWidth(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { vm.form = f.copy(fullTank = !f.fullTank) }) {
-                        Checkbox(checked = f.fullTank, onCheckedChange = { vm.form = f.copy(fullTank = it) })
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { vm.form = vm.form.copy(fullTank = !vm.form.fullTank) }) {
+                        Checkbox(checked = f.fullTank, onCheckedChange = { vm.form = vm.form.copy(fullTank = it) })
                         Text("Заправил до полного бака")
                     }
                     TextButton(onClick = { scan("fuel") }) {
                         Icon(Icons.Filled.CameraAlt, null, Modifier.size(18.dp)); Text("  Колонка или чек — по фото")
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { vm.form = f.copy(missedPrevious = !f.missedPrevious) }) {
-                        Checkbox(checked = f.missedPrevious, onCheckedChange = { vm.form = f.copy(missedPrevious = it) })
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { vm.form = vm.form.copy(missedPrevious = !vm.form.missedPrevious) }) {
+                        Checkbox(checked = f.missedPrevious, onCheckedChange = { vm.form = vm.form.copy(missedPrevious = it) })
                         Column {
                             Text("Пропустил прошлую заправку")
                             Text("расход за этот участок не посчитается", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -389,7 +389,7 @@ fun RecordEditScreen(
 
                 if (f.type == RecordType.OIL) {
                     OutlinedTextField(
-                        value = f.liters, onValueChange = { vm.form = f.copy(liters = it.decimalInput()) },
+                        value = f.liters, onValueChange = { vm.form = vm.form.copy(liters = it.decimalInput()) },
                         label = { Text("Долито масла") }, suffix = { Text("л") },
                         singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -401,7 +401,7 @@ fun RecordEditScreen(
                 PlaceField(
                     label = if (isFuel) "АЗС" else if (f.type == RecordType.PARTS) "Магазин" else "СТО / мастер",
                     value = f.place, kind = kind, places = vm.places, usage = vm.placeUsage,
-                    onChange = { vm.form = f.copy(place = it) },
+                    onChange = { vm.form = vm.form.copy(place = it) },
                     modifier = Modifier.padding(top = 8.dp),
                     highlight = "place" in vm.filled,
                 )
@@ -416,7 +416,7 @@ fun RecordEditScreen(
                         pays.forEach { m ->
                             FilterChip(
                                 selected = f.paymentMethod == m,
-                                onClick = { vm.form = f.copy(paymentMethod = if (f.paymentMethod == m) "" else m) },
+                                onClick = { vm.form = vm.form.copy(paymentMethod = if (vm.form.paymentMethod == m) "" else m) },
                                 label = { Text(m) },
                             )
                         }
@@ -428,12 +428,12 @@ fun RecordEditScreen(
                     SectionTitle("Диагностика")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
-                            f.diagSystem, { vm.form = f.copy(diagSystem = it) }, label = { Text("Что сканировали") },
+                            f.diagSystem, { vm.form = vm.form.copy(diagSystem = it) }, label = { Text("Что сканировали") },
                             placeholder = { Text("Двигатель") }, singleLine = true, modifier = Modifier.weight(1f),
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                         )
                         OutlinedTextField(
-                            f.diagTool, { vm.form = f.copy(diagTool = it) }, label = { Text("Сканер") },
+                            f.diagTool, { vm.form = vm.form.copy(diagTool = it) }, label = { Text("Сканер") },
                             placeholder = { Text("VCDS") }, singleLine = true, modifier = Modifier.weight(1f),
                         )
                     }
@@ -516,7 +516,7 @@ fun RecordEditScreen(
 
                 SectionTitle("Заметки")
                 OutlinedTextField(
-                    value = f.notes, onValueChange = { vm.form = f.copy(notes = it) },
+                    value = f.notes, onValueChange = { vm.form = vm.form.copy(notes = it) },
                     label = { Text("Подробности, гарантия, что сказал мастер…") },
                     minLines = 3, modifier = Modifier.fillMaxWidth(),
                 )

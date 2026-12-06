@@ -249,19 +249,19 @@ fun VehicleEditScreen(vehicleId: String?, onDone: () -> Unit) {
 
             SectionTitle("Основное")
             OutlinedTextField(
-                value = f.name, onValueChange = { vm.form = f.copy(name = it) },
+                value = f.name, onValueChange = { vm.form = vm.form.copy(name = it) },
                 label = { Text("Название *") }, placeholder = { Text("Например: Моя Октавия") },
                 singleLine = true, modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    value = f.brand, onValueChange = { vm.form = f.copy(brand = it) },
+                    value = f.brand, onValueChange = { vm.form = vm.form.copy(brand = it) },
                     label = { Text("Марка") }, singleLine = true, modifier = Modifier.weight(1f),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                 )
                 OutlinedTextField(
-                    value = f.model, onValueChange = { vm.form = f.copy(model = it) },
+                    value = f.model, onValueChange = { vm.form = vm.form.copy(model = it) },
                     label = { Text("Модель") }, singleLine = true, modifier = Modifier.weight(1f),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                 )
@@ -279,24 +279,24 @@ fun VehicleEditScreen(vehicleId: String?, onDone: () -> Unit) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    value = f.year, onValueChange = { vm.form = f.copy(year = it.filter(Char::isDigit).take(4)) },
+                    value = f.year, onValueChange = { vm.form = vm.form.copy(year = it.filter(Char::isDigit).take(4)) },
                     label = { Text("Год") }, singleLine = true, modifier = Modifier.weight(1f),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
                 OutlinedTextField(
-                    value = f.plate, onValueChange = { vm.form = f.copy(plate = it) },
+                    value = f.plate, onValueChange = { vm.form = vm.form.copy(plate = it) },
                     label = { Text("Гос. номер") }, singleLine = true, modifier = Modifier.weight(1.4f),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                 )
             }
             OutlinedTextField(
-                value = f.vin, onValueChange = { vm.form = f.copy(vin = it.take(17)) },
+                value = f.vin, onValueChange = { vm.form = vm.form.copy(vin = it.take(17)) },
                 label = { Text("VIN") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
             )
             OutlinedTextField(
                 value = f.initialOdometer,
-                onValueChange = { vm.form = f.copy(initialOdometer = it.filter(Char::isDigit)) },
+                onValueChange = { vm.form = vm.form.copy(initialOdometer = it.filter(Char::isDigit)) },
                 label = { Text("Пробег при добавлении") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 suffix = { Text(container.settings.distanceUnit.value) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -307,7 +307,7 @@ fun VehicleEditScreen(vehicleId: String?, onDone: () -> Unit) {
                 fuelTypes.forEach { t ->
                     FilterChip(
                         selected = f.fuelType == t,
-                        onClick = { vm.form = f.copy(fuelType = if (f.fuelType == t) "" else t) },
+                        onClick = { vm.form = vm.form.copy(fuelType = if (vm.form.fuelType == t) "" else t) },
                         label = { Text(t) },
                     )
                 }
@@ -315,7 +315,7 @@ fun VehicleEditScreen(vehicleId: String?, onDone: () -> Unit) {
 
             OutlinedTextField(
                 value = f.tankVolume,
-                onValueChange = { vm.form = f.copy(tankVolume = it.filter { c -> c.isDigit() || c == '.' || c == ',' }) },
+                onValueChange = { vm.form = vm.form.copy(tankVolume = it.filter { c -> c.isDigit() || c == '.' || c == ',' }) },
                 label = { Text("Объём бака") }, suffix = { Text("л") }, singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -324,20 +324,20 @@ fun VehicleEditScreen(vehicleId: String?, onDone: () -> Unit) {
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().clickable { vm.form = f.copy(hasLpg = !f.hasLpg) }.padding(top = 8.dp),
+                modifier = Modifier.fillMaxWidth().clickable { vm.form = vm.form.copy(hasLpg = !vm.form.hasLpg) }.padding(top = 8.dp),
             ) {
                 Text("Установлено ГБО (второе топливо)", modifier = Modifier.weight(1f))
-                Switch(checked = f.hasLpg, onCheckedChange = { vm.form = f.copy(hasLpg = it) })
+                Switch(checked = f.hasLpg, onCheckedChange = { vm.form = vm.form.copy(hasLpg = it) })
             }
             if (f.hasLpg) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
-                        value = f.secondFuel, onValueChange = { vm.form = f.copy(secondFuel = it) },
+                        value = f.secondFuel, onValueChange = { vm.form = vm.form.copy(secondFuel = it) },
                         label = { Text("Второе топливо") }, singleLine = true, modifier = Modifier.weight(1f),
                     )
                     OutlinedTextField(
                         value = f.baseConsumption,
-                        onValueChange = { vm.form = f.copy(baseConsumption = it.filter { c -> c.isDigit() || c == '.' || c == ',' }) },
+                        onValueChange = { vm.form = vm.form.copy(baseConsumption = it.filter { c -> c.isDigit() || c == '.' || c == ',' }) },
                         label = { Text("Расход без ГБО") }, suffix = { Text("л/100") }, singleLine = true,
                         modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -353,15 +353,15 @@ fun VehicleEditScreen(vehicleId: String?, onDone: () -> Unit) {
             SectionTitle("Напоминание обновить пробег")
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().clickable { vm.form = f.copy(askOdometer = !f.askOdometer) },
+                modifier = Modifier.fillMaxWidth().clickable { vm.form = vm.form.copy(askOdometer = !vm.form.askOdometer) },
             ) {
                 Text("Спрашивать пробег, если давно не вносил данные", modifier = Modifier.weight(1f))
-                Switch(checked = f.askOdometer, onCheckedChange = { vm.form = f.copy(askOdometer = it) })
+                Switch(checked = f.askOdometer, onCheckedChange = { vm.form = vm.form.copy(askOdometer = it) })
             }
             if (f.askOdometer) {
                 OutlinedTextField(
                     value = f.odometerPromptDays,
-                    onValueChange = { vm.form = f.copy(odometerPromptDays = it.filter(Char::isDigit).take(3)) },
+                    onValueChange = { vm.form = vm.form.copy(odometerPromptDays = it.filter(Char::isDigit).take(3)) },
                     label = { Text("Через сколько дней спрашивать") }, suffix = { Text("дней") },
                     singleLine = true, modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -375,7 +375,7 @@ fun VehicleEditScreen(vehicleId: String?, onDone: () -> Unit) {
 
             SectionTitle("Заметки")
             OutlinedTextField(
-                value = f.notes, onValueChange = { vm.form = f.copy(notes = it) },
+                value = f.notes, onValueChange = { vm.form = vm.form.copy(notes = it) },
                 label = { Text("Заметки") }, minLines = 3, modifier = Modifier.fillMaxWidth(),
             )
             if (vm.isNew) {
