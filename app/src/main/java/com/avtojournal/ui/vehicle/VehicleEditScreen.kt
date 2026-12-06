@@ -1,5 +1,6 @@
 package com.avtojournal.ui.vehicle
 
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.runtime.remember
 
 import androidx.compose.ui.text.font.FontWeight
@@ -224,6 +225,8 @@ fun VehicleEditScreen(vehicleId: String?, onDone: () -> Unit) {
         Column(
             Modifier
                 .padding(padding)
+                .consumeWindowInsets(padding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
         ) {

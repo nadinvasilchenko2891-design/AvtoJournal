@@ -1,5 +1,7 @@
 package com.avtojournal.ui.record
 
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -223,6 +225,8 @@ fun RecordEditScreen(
         Column(
             Modifier
                 .padding(padding)
+                .consumeWindowInsets(padding)
+                .imePadding()
                 .verticalScroll(rememberScrollState()),
         ) {
             vm.heard?.let { h ->

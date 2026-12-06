@@ -1,5 +1,6 @@
 package com.avtojournal.ui.document
 
+import androidx.compose.foundation.layout.consumeWindowInsets
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -224,7 +225,7 @@ fun DocumentEditScreen(vehicleId: String, documentId: String?, onDone: () -> Uni
     ) { padding ->
         if (!vm.loaded) return@Scaffold
         Column(
-            Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            Modifier.padding(padding).consumeWindowInsets(padding).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         ) {
             SectionTitle("Тип документа")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
