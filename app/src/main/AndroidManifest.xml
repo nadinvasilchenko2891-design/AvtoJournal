@@ -24,7 +24,33 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Быстрые действия (долгое нажатие на иконку) -->
+            <intent-filter>
+                <action android:name="com.avtojournal.ADD_FUEL" />
+                <action android:name="com.avtojournal.ADD_RECORD" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- Виджет на рабочий стол -->
+        <receiver
+            android:name=".widget.CarWidget"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info" />
+        </receiver>
+
+        <!-- Модель распознавания текста скачивается заранее (для фото одометра и чека) -->
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="ocr" />
 
         <receiver
             android:name=".notify.OdometerReceiver"

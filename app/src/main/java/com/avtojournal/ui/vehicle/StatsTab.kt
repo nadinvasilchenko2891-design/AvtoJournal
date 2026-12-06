@@ -190,6 +190,19 @@ fun StatsTab(
                 PlaceBars(shops.take(8), currency)
             }
         }
+        // ---- по способу оплаты ----
+        val byPay = records.filter { it.paymentMethod.isNotBlank() && it.cost > 0 }.groupBy { it.paymentMethod }
+            .map { (k, l) -> com.avtojournal.data.PlaceSpend(k, l.sumOf { it.cost }, l.size) }.sortedByDescending { it.total }
+        if (byPay.isNotEmpty()) {
+            StatCard {
+                Text("По способу оплаты", style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(6.dp))
+                PlaceBars(byPay, currency)
+                val none = records.filter { it.paymentMethod.isBlank() }.sumOf { it.cost }
+                if (none > 0) Text("Без отметки: ${Fmt.money(none, currency)}", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+
         // ---- динамика цены топлива ----
         val trends = remember(allRecords, vehicle) {
             (if (vehicle.isBiFuel) listOf(0, 1) else listOf(0)).mapNotNull { k ->

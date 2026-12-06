@@ -119,6 +119,8 @@ data class CarRecord(
     // ---- v4 ----
     /** Заправка: прошлую заправку забыли записать — расход за этот участок не считаем. */
     val missedPrevious: Boolean = false,
+    /** Способ оплаты: «Наличные», «Карта»… Пусто — не указан. */
+    val paymentMethod: String = "",
 ) {
     val isForeign: Boolean get() = currency.isNotBlank() && amountOriginal != null
     fun doneItems(): Set<String> = doneItemIds.split(',').filter { it.isNotBlank() }.toSet()

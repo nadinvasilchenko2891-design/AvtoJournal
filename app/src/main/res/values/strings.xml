@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">АвтоЖурнал</string>
+    <string name="widget_description">Пробег, запас хода и быстрые кнопки «Заправка» и «Запись»</string>
+    <string name="shortcut_fuel">Заправка</string>
+    <string name="shortcut_add">Новая запись</string>
 </resources>

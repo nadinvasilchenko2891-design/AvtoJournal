@@ -108,7 +108,7 @@ fun VehicleDetailScreen(
     vehicleId: String,
     onBack: () -> Unit,
     onEdit: () -> Unit,
-    onAddRecord: (String?) -> Unit,
+    onAddRecord: (type: String?, voice: String?, scan: String?) -> Unit,
     onOpenRecord: (String) -> Unit,
     onOpenDocument: (String?) -> Unit,
     onNavSettings: () -> Unit,
@@ -136,6 +136,8 @@ fun VehicleDetailScreen(
     var addSheet by remember { mutableStateOf(false) }
     var editComplaint by remember { mutableStateOf<com.avtojournal.data.Complaint?>(null) }
     var oilDialog by remember { mutableStateOf(false) }
+    val startVoice = com.avtojournal.input.rememberVoiceInput { text -> onAddRecord(null, text, null) }
+    androidx.compose.runtime.LaunchedEffect(vehicleId) { container.settings.lastVehicleId = vehicleId }
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
@@ -309,7 +311,9 @@ fun VehicleDetailScreen(
     // ---------- окно «+» ----------
     if (addSheet) {
         AddSheet(
-            onRecord = { t -> addSheet = false; onAddRecord(t.name) },
+            onRecord = { t -> addSheet = false; onAddRecord(t.name, null, null) },
+            onVoice = { addSheet = false; startVoice() },
+            onPhoto = { k -> addSheet = false; onAddRecord(if (k == "fuel") "FUEL" else null, null, k) },
             onComplaint = { addSheet = false; editComplaint = com.avtojournal.data.Complaint(vehicleId = vehicleId, text = "", odometer = estimated.takeIf { it > 0 }) },
             onOil = { addSheet = false; oilDialog = true },
             onDismiss = { addSheet = false },

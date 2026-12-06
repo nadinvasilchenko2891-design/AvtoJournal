@@ -29,6 +29,9 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.OilBarrel
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -228,10 +231,13 @@ private fun HomeTitle(text: String) {
 @Composable
 fun AddSheet(
     onRecord: (RecordType) -> Unit,
+    onVoice: () -> Unit,
+    onPhoto: (String) -> Unit,
     onComplaint: () -> Unit,
     onOil: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var photoChoice by remember { mutableStateOf(false) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -241,6 +247,16 @@ fun AddSheet(
             Text("Что записать?", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
             SheetRow(Icons.Filled.LocalGasStation, Color(0xFF2E7D32), "Заправка", "литры, сумма, пробег") { onRecord(RecordType.FUEL) }
             SheetRow(Icons.Filled.Build, Info, "ТО, ремонт, покупка", "работа, запчасти, коды ошибок") { onRecord(RecordType.SERVICE) }
+            HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            SheetRow(Icons.Filled.Mic, Info, "Сказать голосом", "«Заправил 40 литров дизеля на 2 200»", onVoice)
+            if (!photoChoice) {
+                SheetRow(Icons.Filled.CameraAlt, Info, "По фото", "одометр, колонка или чек заправки") { photoChoice = true }
+            } else {
+                Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SheetTile(Icons.Filled.Speed, Info, "Одометр", "пробег с приборки", Modifier.weight(1f)) { onPhoto("odometer") }
+                    SheetTile(Icons.Filled.LocalGasStation, Color(0xFF2E7D32), "Колонка, чек", "литры и сумма", Modifier.weight(1f)) { onPhoto("fuel") }
+                }
+            }
             HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
             Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SheetTile(Icons.Filled.ChatBubbleOutline, Warn, "Жалоба", "стучит, тянет…", Modifier.weight(1f), onComplaint)

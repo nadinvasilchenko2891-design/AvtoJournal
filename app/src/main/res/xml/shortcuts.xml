@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="fuel"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_fuel"
+        android:shortcutLongLabel="@string/shortcut_fuel">
+        <intent
+            android:action="com.avtojournal.ADD_FUEL"
+            android:targetClass="com.avtojournal.MainActivity"
+            android:targetPackage="com.avtojournal.app" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="add"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_add"
+        android:shortcutLongLabel="@string/shortcut_add">
+        <intent
+            android:action="com.avtojournal.ADD_RECORD"
+            android:targetClass="com.avtojournal.MainActivity"
+            android:targetPackage="com.avtojournal.app" />
+    </shortcut>
+</shortcuts>

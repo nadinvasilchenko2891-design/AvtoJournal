@@ -99,7 +99,7 @@ class DatabaseTest {
 
         // Room откроет базу версии 1, применит миграцию и проверит, что схема в точности совпадает.
         val db = Room.databaseBuilder(ctx, AppDatabase::class.java, name)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5)
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6)
             .build()
         runBlocking {
             val v = db.vehicleDao().get("v1")
@@ -128,6 +128,7 @@ class DatabaseTest {
             // v3: новые поля записей
             assertEquals(null, r1.laborCost)
             assertEquals(false, r1.missedPrevious)
+            assertEquals("", r1.paymentMethod)
             assertEquals(null, db.vehicleDao().get("v1")!!.tankVolume)
             db.complaintDao().upsert(com.avtojournal.data.Complaint(vehicleId = "v1", text = "Стук"))
             assertEquals(1, db.complaintDao().getOpen("v1").size)

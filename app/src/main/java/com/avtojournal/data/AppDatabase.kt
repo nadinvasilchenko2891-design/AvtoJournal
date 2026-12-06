@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TireSet::class, OdometerReading::class,
         Place::class, Attachment::class, RecordCode::class, CodeNote::class, Complaint::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -36,7 +36,7 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "avtojournal.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
 
         /**
@@ -192,6 +192,13 @@ abstract class AppDatabase : RoomDatabase() {
                         "PRIMARY KEY(`id`))"
                 )
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_complaints_vehicleId` ON `complaints` (`vehicleId`)")
+            }
+        }
+    
+        /** Версия 5 → 6: способ оплаты у записи. */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `records` ADD COLUMN `paymentMethod` TEXT NOT NULL DEFAULT ''")
             }
         }
     }

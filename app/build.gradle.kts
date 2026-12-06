@@ -14,8 +14,8 @@ android {
         applicationId = "com.avtojournal.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "4.0.0"
+        versionCode = 5
+        versionName = "4.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -83,6 +83,8 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("androidx.fragment:fragment-ktx:1.8.5")
+    // Распознавание текста на фото (одометр, колонка, чек) — на телефоне, через сервисы Google Play
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
 
     // ---- Тесты ----
     testImplementation("junit:junit:4.13.2")

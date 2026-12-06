@@ -117,15 +117,16 @@ fun DirectoriesScreen(onBack: () -> Unit) {
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            TabRow(selectedTabIndex = tab) {
-                listOf("Места", "Коды ошибок", "Валюты").forEachIndexed { i, t ->
+            androidx.compose.material3.ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
+                listOf("Места", "Коды ошибок", "Валюты", "Оплата и поиск").forEachIndexed { i, t ->
                     Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t, maxLines = 1) })
                 }
             }
             when (tab) {
                 0 -> PlacesPage(vm)
                 1 -> CodesPage(vm)
-                else -> CurrenciesPage(LocalAppContainer.current.settings)
+                2 -> CurrenciesPage(LocalAppContainer.current.settings)
+                else -> PayAndSearchPage(LocalAppContainer.current.settings)
             }
         }
     }
@@ -473,5 +474,76 @@ private fun CurrenciesPage(settings: AppSettings) {
             onConfirm = { settings.setForeignCurrencies(list.filter { it.code != c.code }) },
             onDismiss = { askDelete = null },
         )
+    }
+}
+
+// ======================= Оплата и поиск запчастей =======================
+
+@Composable
+private fun PayAndSearchPage(settings: AppSettings) {
+    val pays by settings.payMethods.collectAsStateWithLifecycle()
+    val stores by settings.partStores.collectAsStateWithLifecycle()
+    var newPay by remember { mutableStateOf("") }
+    var storeName by remember { mutableStateOf("") }
+    var storeUrl by remember { mutableStateOf("") }
+    var askPay by remember { mutableStateOf<String?>(null) }
+    var askStore by remember { mutableStateOf<com.avtojournal.data.PartStore?>(null) }
+    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxSize()) {
+        item { Text("Способы оплаты", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary) }
+        item {
+            Text("Отмечаются в записи кнопками «Оплата:». В статистике — разбивка по способам.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        items(pays, key = { "p_$it" }) { p ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(p, modifier = Modifier.weight(1f))
+                TextButton(onClick = { askPay = p }) { Text("Убрать", color = MaterialTheme.colorScheme.error) }
+            }
+        }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(newPay, { newPay = it }, label = { Text("Новый способ (Карта ПриватБанк)") }, singleLine = true, modifier = Modifier.weight(1f))
+                TextButton(enabled = newPay.isNotBlank() && pays.none { it.equals(newPay.trim(), true) }, onClick = {
+                    settings.setPayMethods(pays + newPay.trim()); newPay = ""
+                }) { Text("Добавить") }
+            }
+        }
+        item { Text("Поиск запчастей по артикулу", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 16.dp)) }
+        item {
+            Text(
+                "Кнопка «Найти» у запчасти открывает поиск в этих магазинах. По умолчанию — поиск Google по сайту магазина. " +
+                    "Можно вписать свою ссылку, где {q} — место для артикула.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        items(stores, key = { "s_" + it.name }) { st ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(st.name, fontWeight = FontWeight.SemiBold)
+                    Text(st.template, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                TextButton(onClick = { askStore = st }) { Text("Убрать", color = MaterialTheme.colorScheme.error) }
+            }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(storeName, { storeName = it }, label = { Text("Магазин") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(storeUrl, { storeUrl = it.trim() }, label = { Text("Ссылка поиска с {q}") }, placeholder = { Text("https://site.ua/search?q={q}") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row {
+                    TextButton(enabled = storeName.isNotBlank() && storeUrl.contains("{q}"), onClick = {
+                        settings.setPartStores(stores.filter { it.name != storeName.trim() } + com.avtojournal.data.PartStore(storeName.trim(), storeUrl))
+                        storeName = ""; storeUrl = ""
+                    }) { Text("Добавить магазин") }
+                    TextButton(onClick = { settings.setPartStores(com.avtojournal.data.PartSearch.defaults) }) { Text("По умолчанию") }
+                }
+            }
+        }
+    }
+    askPay?.let { p ->
+        ConfirmDialog(title = "Убрать способ оплаты?", text = "«$p» исчезнет из списка. В старых записях отметка останется.", confirmText = "Убрать",
+            onConfirm = { settings.setPayMethods(pays.filter { it != p }) }, onDismiss = { askPay = null })
+    }
+    askStore?.let { st ->
+        ConfirmDialog(title = "Убрать магазин?", text = "«${st.name}» исчезнет из поиска запчастей.", confirmText = "Убрать",
+            onConfirm = { settings.setPartStores(stores.filter { it.name != st.name }) }, onDismiss = { askStore = null })
     }
 }

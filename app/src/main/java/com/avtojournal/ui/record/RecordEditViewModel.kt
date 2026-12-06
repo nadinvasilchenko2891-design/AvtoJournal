@@ -57,6 +57,7 @@ data class RecordForm(
     val diagSystem: String = "",
     val diagTool: String = "",
     val missedPrevious: Boolean = false,
+    val paymentMethod: String = "",
 )
 
 class RecordEditViewModel(
@@ -68,6 +69,7 @@ class RecordEditViewModel(
     private val recordId: String?,
     private val copyFromId: String?,
     private val initialType: String? = null,
+    private val voiceText: String? = null,
 ) : ViewModel() {
     var form by mutableStateOf(RecordForm())
     var loaded by mutableStateOf(false)
@@ -181,6 +183,7 @@ class RecordEditViewModel(
                     diagSystem = src.diagSystem,
                     diagTool = src.diagTool,
                     missedPrevious = if (isCopy) false else src.missedPrevious,
+                    paymentMethod = src.paymentMethod,
                 )
                 if (!isCopy) {
                     originalPhotos = repo.getPhotos(src.id)
@@ -206,6 +209,62 @@ class RecordEditViewModel(
                 form = form.copy(odometer = est)
             }
             loaded = true
+            voiceText?.let { applyVoice(it) }
+        }
+    }
+
+    // ---------- голос и фото ----------
+    /** Поля, заполненные из речи или с фото — подсвечиваются. */
+    var filled by mutableStateOf<Set<String>>(emptySet())
+        private set
+    var heard by mutableStateOf<String?>(null)
+        private set
+
+    fun applyVoice(text: String) {
+        val r = com.avtojournal.data.VoiceParser.parse(text, places.map { it.name }, vehicle?.isBiFuel == true, lastOdometer)
+        heard = text
+        val keys = HashSet<String>()
+        var f = form
+        r.type?.let { f = f.copy(type = it) }
+        r.amount?.let { f = f.copy(amount = it.asInput()); keys += "amount" }
+        r.odometer?.let { f = f.copy(odometer = it.toString()); keys += "odometer" }
+        r.liters?.let { f = f.copy(liters = it.asInput()); keys += "liters" }
+        r.place?.let { f = f.copy(place = it); keys += "place" }
+        r.fuelKind?.let { f = f.copy(fuelKind = it) }
+        r.fullTank?.let { f = f.copy(fullTank = it) }
+        r.title?.let { f = f.copy(title = it); keys += "title" }
+        form = f
+        r.currency?.let { if (it.isNotBlank()) setCurrency(it) else if (form.currency.isNotBlank()) setCurrency("") }
+        filled = keys
+        if (r.odometer != null) prefilledOdometer = null
+    }
+
+    /** Фото одометра / колонки / чека: распознать цифры, подставить и приложить фото к записи. */
+    fun applyScan(uri: Uri, kind: String, ctx: android.content.Context, onMessage: (String) -> Unit) = viewModelScope.launch {
+        val text = com.avtojournal.input.Ocr.read(ctx, uri)
+        photoStorage.importFromUri(uri)?.let { photos.add(Photo(recordId = id, fileName = it)) }
+        if (text.isNullOrBlank()) {
+            onMessage("Не удалось распознать. Проверьте, что установлены сервисы Google Play, и снимите ближе.")
+            return@launch
+        }
+        if (kind == "odometer") {
+            val odo = com.avtojournal.data.ScanParser.odometer(text, lastOdometer)
+            if (odo != null) {
+                form = form.copy(odometer = odo.toString()); filled = filled + "odometer"; prefilledOdometer = null
+                onMessage("Пробег с фото: ${Fmt.number(odo)} — проверьте")
+            } else onMessage("Пробег на фото не найден — впишите вручную")
+        } else {
+            val r = com.avtojournal.data.ScanParser.fuel(text, lastFuelPrice())
+            var f = form.copy(type = RecordType.FUEL)
+            val keys = HashSet<String>()
+            r.liters?.let { f = f.copy(liters = it.asInput()); keys += "liters" }
+            r.sum?.let { f = f.copy(amount = it.asInput()); keys += "amount" }
+            form = f
+            filled = filled + keys
+            onMessage(
+                if (keys.isEmpty()) "Цифры не распознаны — впишите вручную. Фото приложено к записи."
+                else "С фото: " + listOfNotNull(r.liters?.let { "${Fmt.decimal(it)} л" }, r.sum?.let { Fmt.decimal(it) }).joinToString(", ") + " — проверьте"
+            )
         }
     }
 
@@ -391,6 +450,7 @@ class RecordEditViewModel(
             diagSystem = if (f.type == RecordType.DIAG) f.diagSystem.trim() else "",
             diagTool = if (f.type == RecordType.DIAG) f.diagTool.trim() else "",
             missedPrevious = isFuel && f.missedPrevious,
+            paymentMethod = f.paymentMethod,
         )
         val savedParts = if (isFuel) emptyList() else parts.map { it.copy(price = it.price?.let { p -> round2(p * rate) }) }
         val kits = HashMap<String, List<KitPart>>()

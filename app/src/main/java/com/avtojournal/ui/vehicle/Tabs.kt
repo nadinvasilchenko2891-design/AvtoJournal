@@ -557,6 +557,7 @@ fun PartsTab(parts: List<PartWithRecord>, currency: String, unit: String, onOpen
                 Row {
                     Text(part.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     part.price?.let { Text(Fmt.money(it, currency), style = MaterialTheme.typography.bodyLarge) }
+                    com.avtojournal.ui.PartSearchButton(part.name, part.brand, part.partNumber, compact = true)
                 }
                 val line1 = listOfNotNull(
                     part.brand.ifBlank { null },

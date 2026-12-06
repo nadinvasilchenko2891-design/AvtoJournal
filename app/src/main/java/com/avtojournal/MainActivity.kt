@@ -32,6 +32,16 @@ class MainActivity : FragmentActivity() {
 
     private var locked by mutableStateOf(false)
     private var openVehicleId by mutableStateOf<String?>(null)
+    /** Быстрое действие из виджета или ярлыка: FUEL — заправка, ADD — новая запись. */
+    private var openAction by mutableStateOf<String?>(null)
+
+    private fun readAction(i: Intent?) {
+        openAction = when (i?.action) {
+            ACTION_FUEL -> "FUEL"
+            ACTION_ADD -> "ADD"
+            else -> i?.getStringExtra(EXTRA_ACTION)
+        }
+    }
     private var stoppedAt = 0L
 
     private val container get() = (application as AvtoApp).container
@@ -42,6 +52,7 @@ class MainActivity : FragmentActivity() {
         locked = container.settings.pinEnabled.value &&
             (savedInstanceState?.getBoolean("locked", true) ?: true)
         openVehicleId = intent?.getStringExtra(Notifier.EXTRA_VEHICLE_ID)
+        readAction(intent)
 
         setContent {
             CompositionLocalProvider(LocalAppContainer provides container) {
@@ -51,6 +62,8 @@ class MainActivity : FragmentActivity() {
                         AppNavHost(
                             openVehicleId = openVehicleId,
                             onOpenVehicleConsumed = { openVehicleId = null },
+                            openAction = openAction,
+                            onActionConsumed = { openAction = null },
                         )
                         if (locked) {
                             LockScreen(
@@ -67,6 +80,7 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         intent.getStringExtra(Notifier.EXTRA_VEHICLE_ID)?.let { openVehicleId = it }
+        readAction(intent)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -76,6 +90,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onStop() {
         super.onStop()
+        com.avtojournal.widget.CarWidget.updateAll(this)
         stoppedAt = SystemClock.elapsedRealtime()
     }
 
@@ -123,5 +138,11 @@ private fun NotificationPermissionRequest() {
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
         if (!granted) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    companion object {
+        const val ACTION_FUEL = "com.avtojournal.ADD_FUEL"
+        const val ACTION_ADD = "com.avtojournal.ADD_RECORD"
+        const val EXTRA_ACTION = "quick_action"
     }
 }

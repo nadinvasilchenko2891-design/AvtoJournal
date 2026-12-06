@@ -83,6 +83,21 @@ class AppSettings(context: Context) {
         ?: prefs.getString("rate_s.$code", null)?.toDoubleOrNull()
     fun setLastRate(code: String, rate: Double) { prefs.edit().putString("rate_s.$code", rate.toString()).apply() }
 
+    // ---------- Способы оплаты ----------
+    private val _pay = MutableStateFlow(prefs.getString("pay_methods", null)?.let { PayMethods.parse(it) } ?: PayMethods.defaults)
+    val payMethods: StateFlow<List<String>> = _pay.asStateFlow()
+    fun setPayMethods(v: List<String>) { prefs.edit().putString("pay_methods", PayMethods.format(v)).apply(); _pay.value = v }
+
+    // ---------- Магазины для поиска запчастей ----------
+    private val _stores = MutableStateFlow(prefs.getString("part_stores", null)?.let { PartSearch.parse(it) } ?: PartSearch.defaults)
+    val partStores: StateFlow<List<PartStore>> = _stores.asStateFlow()
+    fun setPartStores(v: List<PartStore>) { prefs.edit().putString("part_stores", PartSearch.format(v)).apply(); _stores.value = v }
+
+    /** Последняя открытая машина — для виджета и ярлыков. */
+    var lastVehicleId: String?
+        get() = prefs.getString("last_vehicle", null)
+        set(v) { prefs.edit().putString("last_vehicle", v).apply() }
+
     fun symbolOf(code: String): String = _foreign.value.firstOrNull { it.code == code }?.symbol ?: code
 
     // ---------- Уведомления ----------

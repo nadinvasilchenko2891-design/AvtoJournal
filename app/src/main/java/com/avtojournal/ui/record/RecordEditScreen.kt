@@ -31,6 +31,8 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
@@ -122,12 +124,34 @@ fun RecordEditScreen(
     recordId: String?,
     copyFromId: String?,
     initialType: String? = null,
+    voiceText: String? = null,
+    initialScan: String? = null,
     onDone: () -> Unit,
     onRepeat: (String) -> Unit,
 ) {
     val container = LocalAppContainer.current
     val ctx = LocalContext.current
-    val vm = appViewModel { RecordEditViewModel(it.repository, it.photos, it.files, it.settings, vehicleId, recordId, copyFromId, initialType) }
+    val vm = appViewModel { RecordEditViewModel(it.repository, it.photos, it.files, it.settings, vehicleId, recordId, copyFromId, initialType, voiceText) }
+    // ---- голос и фото ----
+    val hi = androidx.compose.ui.graphics.Color(0xFFFFF6D6)
+    val hiColors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(unfocusedContainerColor = hi, focusedContainerColor = hi)
+    fun fieldColors(key: String) = if (key in vm.filled) hiColors else androidx.compose.material3.OutlinedTextFieldDefaults.colors()
+    val voice = com.avtojournal.input.rememberVoiceInput { vm.applyVoice(it) }
+    var scanKind by rememberSaveable { mutableStateOf<String?>(null) }
+    var scanUri by rememberSaveable { mutableStateOf<String?>(null) }
+    val scanCamera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val u = scanUri; val k = scanKind
+        if (ok && u != null && k != null) vm.applyScan(Uri.parse(u), k, ctx) { Toast.makeText(ctx, it, Toast.LENGTH_LONG).show() }
+    }
+    fun scan(kind: String) {
+        val u = container.photos.newCameraUri()
+        scanUri = u.toString(); scanKind = kind
+        runCatching { scanCamera.launch(u) }
+    }
+    var scanStarted by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(vm.loaded) {
+        if (vm.loaded && initialScan != null && !scanStarted) { scanStarted = true; scan(initialScan) }
+    }
     val f = vm.form
     val main = container.settings.currency.value
     val unit = container.settings.distanceUnit.value
@@ -182,6 +206,7 @@ fun RecordEditScreen(
                 },
                 navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
                 actions = {
+                    IconButton(onClick = voice) { Icon(Icons.Filled.Mic, "Сказать голосом") }
                     if (recordId != null) {
                         IconButton(onClick = { onRepeat(recordId) }) { Icon(Icons.Filled.ContentCopy, "Повторить") }
                         IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, "Удалить") }
@@ -199,6 +224,23 @@ fun RecordEditScreen(
                 .padding(padding)
                 .verticalScroll(rememberScrollState()),
         ) {
+            vm.heard?.let { h ->
+                Row(
+                    Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(12.dp)
+                ) {
+                    Icon(Icons.Filled.Mic, null, tint = MaterialTheme.colorScheme.primary)
+                    Column(Modifier.padding(start = 10.dp)) {
+                        Text("Вы сказали:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("«$h»", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            if (vm.filled.isEmpty()) "Ничего не удалось разобрать — заполните поля вручную."
+                            else "Жёлтым — заполнено из речи. Проверьте и сохраните; непонятое осталось пустым.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
             // ---------- Тип: одна строка с прокруткой ----------
             Row(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
@@ -220,6 +262,7 @@ fun RecordEditScreen(
                     OutlinedTextField(
                         value = f.amount, onValueChange = { vm.form = f.copy(amount = it.decimalInput()) },
                         label = { Text(if (hasParts) "Работа" else "Сумма") }, suffix = { Text(cur) },
+                        colors = fieldColors("amount"),
                         singleLine = true, modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     )
@@ -258,6 +301,8 @@ fun RecordEditScreen(
                 OutlinedTextField(
                     value = f.odometer, onValueChange = { vm.form = f.copy(odometer = it.filter(Char::isDigit)) },
                     label = { Text("Пробег") }, suffix = { Text(unit) },
+                    colors = fieldColors("odometer"),
+                    trailingIcon = { IconButton(onClick = { scan("odometer") }) { Icon(Icons.Filled.CameraAlt, "Пробег по фото") } },
                     singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     isError = tooLow,
@@ -276,6 +321,7 @@ fun RecordEditScreen(
                 OutlinedTextField(
                     value = f.title, onValueChange = { vm.form = f.copy(title = it) },
                     label = { Text("Название работ / покупки") }, placeholder = { Text(f.type.title) },
+                    colors = fieldColors("title"),
                     singleLine = true, modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 )
@@ -314,12 +360,16 @@ fun RecordEditScreen(
                     OutlinedTextField(
                         value = f.liters, onValueChange = { vm.form = f.copy(liters = it.decimalInput()) },
                         label = { Text("Литры") }, suffix = { Text("л") },
+                        colors = fieldColors("liters"),
                         singleLine = true, modifier = Modifier.fillMaxWidth(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     )
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { vm.form = f.copy(fullTank = !f.fullTank) }) {
                         Checkbox(checked = f.fullTank, onCheckedChange = { vm.form = f.copy(fullTank = it) })
                         Text("Заправил до полного бака")
+                    }
+                    TextButton(onClick = { scan("fuel") }) {
+                        Icon(Icons.Filled.CameraAlt, null, Modifier.size(18.dp)); Text("  Колонка или чек — по фото")
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { vm.form = f.copy(missedPrevious = !f.missedPrevious) }) {
                         Checkbox(checked = f.missedPrevious, onCheckedChange = { vm.form = f.copy(missedPrevious = it) })
@@ -352,7 +402,25 @@ fun RecordEditScreen(
                     value = f.place, kind = kind, places = vm.places, usage = vm.placeUsage,
                     onChange = { vm.form = f.copy(place = it) },
                     modifier = Modifier.padding(top = 8.dp),
+                    highlight = "place" in vm.filled,
                 )
+                // ---------- Способ оплаты ----------
+                val pays = container.settings.payMethods.value
+                if (pays.isNotEmpty()) {
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Оплата:", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        pays.forEach { m ->
+                            FilterChip(
+                                selected = f.paymentMethod == m,
+                                onClick = { vm.form = f.copy(paymentMethod = if (f.paymentMethod == m) "" else m) },
+                                label = { Text(m) },
+                            )
+                        }
+                    }
+                }
 
                 // ---------- Диагностика ----------
                 if (f.type == RecordType.DIAG) {
@@ -831,6 +899,7 @@ private fun PartDialog(
                 OutlinedTextField(brand, { brand = it }, label = { Text("Производитель") }, singleLine = true)
                 SuggestionList(brand, brandSuggestions) { brand = it }
                 OutlinedTextField(number, { number = it }, label = { Text("Артикул") }, singleLine = true)
+                com.avtojournal.ui.PartSearchButton(name, brand, number)
                 PlaceField(
                     label = "Магазин", value = shop, kind = PlaceKind.SHOP, places = places, usage = usage,
                     onChange = { shop = it },

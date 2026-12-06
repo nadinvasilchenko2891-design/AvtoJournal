@@ -131,6 +131,7 @@ fun PlaceField(
     usage: Map<String, Int>,
     onChange: (String) -> Unit,
     modifier: Modifier = Modifier,
+    highlight: Boolean = false,
 ) {
     var open by remember { mutableStateOf(false) }
     Box(modifier.fillMaxWidth()) {
@@ -141,6 +142,10 @@ fun PlaceField(
             placeholder = { Text("Выбрать из списка") },
             trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null) },
             modifier = Modifier.fillMaxWidth(),
+            colors = if (highlight) androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                unfocusedContainerColor = androidx.compose.ui.graphics.Color(0xFFFFF6D6),
+                focusedContainerColor = androidx.compose.ui.graphics.Color(0xFFFFF6D6),
+            ) else androidx.compose.material3.OutlinedTextFieldDefaults.colors(),
         )
         Box(
             Modifier
@@ -390,3 +395,31 @@ fun Badge2(text: String, bg: androidx.compose.ui.graphics.Color, fg: androidx.co
 
 @Composable
 fun Gap(w: Int = 8) = Spacer(Modifier.width(w.dp))
+
+/** Кнопка «Найти» — поиск запчасти по артикулу в выбранных магазинах (открывается в браузере). */
+@Composable
+fun PartSearchButton(name: String, brand: String, number: String, compact: Boolean = false) {
+    val ctx = LocalContext.current
+    val stores = LocalAppContainer.current.settings.partStores.value
+    var open by remember { mutableStateOf(false) }
+    val q = com.avtojournal.data.PartSearch.query(name, brand, number)
+    if (q.isBlank() || stores.isEmpty()) return
+    Box {
+        if (compact) {
+            IconButton(onClick = { open = true }) { Icon(Icons.Filled.Search, "Найти в магазинах", tint = MaterialTheme.colorScheme.primary) }
+        } else {
+            TextButton(onClick = { open = true }) { Icon(Icons.Filled.Search, null, Modifier.size(18.dp)); Text(" Найти в магазинах") }
+        }
+        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            Text("Искать «$q»", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+            stores.forEach { st ->
+                androidx.compose.material3.DropdownMenuItem(text = { Text(st.name) }, onClick = {
+                    open = false
+                    runCatching {
+                        ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(st.url(q))))
+                    }.onFailure { Toast.makeText(ctx, "Не удалось открыть браузер", Toast.LENGTH_LONG).show() }
+                })
+            }
+        }
+    }
+}

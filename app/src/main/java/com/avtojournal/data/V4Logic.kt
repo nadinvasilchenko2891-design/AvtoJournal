@@ -210,6 +210,7 @@ data class CsvRow(
     val missedPrevious: Boolean,
     val place: String,
     val notes: String,
+    val payment: String = "",
 )
 
 /**
@@ -218,7 +219,7 @@ data class CsvRow(
  * Файл может состоять из нескольких разделов (заправки, обслуживание, расходы) — у каждого свой заголовок.
  */
 object CsvImport {
-    private enum class Col { DATE, TIME, ODO, TOTAL, LITERS, UNIT_PRICE, TYPE, TITLE, FULL, PARTIAL, MISSED, PLACE, NOTES, VEHICLE, FUEL }
+    private enum class Col { DATE, TIME, ODO, TOTAL, LITERS, UNIT_PRICE, TYPE, TITLE, FULL, PARTIAL, MISSED, PLACE, NOTES, VEHICLE, FUEL, PAY }
 
     private val synonyms: List<Pair<Col, List<String>>> = listOf(
         Col.VEHICLE to listOf("автомобиль", "автомобіль", "vehicle", "car_name", "car", "veículo", "veiculo"),
@@ -236,6 +237,7 @@ object CsvImport {
         Col.PLACE to listOf("место", "місце", "азс", "station", "posto", "place", "location", "local"),
         Col.NOTES to listOf("заметк", "нотатк", "примеч", "notes", "note", "observ", "comment", "комментар"),
         Col.FUEL to listOf("топливо", "пальне", "fuel", "combust"),
+        Col.PAY to listOf("оплата", "оплати", "payment", "pagamento"),
     )
 
     fun decode(bytes: ByteArray): String {
@@ -354,6 +356,7 @@ object CsvImport {
             missedPrevious = yes(cell(Col.MISSED)),
             place = cell(Col.PLACE),
             notes = cell(Col.NOTES),
+            payment = cell(Col.PAY),
         )
     }
 
@@ -433,6 +436,7 @@ object CsvImport {
                 vehicleId = vehicleId, type = r.type, title = r.title, date = r.date,
                 odometer = r.odometer, cost = (r.cost * 100).roundToInt() / 100.0, liters = r.liters,
                 place = r.place, notes = r.notes, fullTank = r.fullTank, missedPrevious = r.missedPrevious,
+                paymentMethod = r.payment,
             )
         }
         return out to dup

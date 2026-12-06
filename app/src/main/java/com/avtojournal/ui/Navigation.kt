@@ -21,14 +21,14 @@ object Routes {
     const val DIRECTORIES = "directories"
     const val VEHICLE = "vehicle/{id}"
     const val VEHICLE_EDIT = "vehicle_edit?id={id}"
-    const val RECORD_EDIT = "record_edit/{vehicleId}?id={id}&copy={copy}&type={type}"
+    const val RECORD_EDIT = "record_edit/{vehicleId}?id={id}&copy={copy}&type={type}&voice={voice}&scan={scan}"
     const val DOCUMENT_EDIT = "document_edit/{vehicleId}?id={id}"
 
     fun vehicle(id: String) = "vehicle/$id"
     fun vehicleEdit(id: String? = null) = if (id == null) "vehicle_edit" else "vehicle_edit?id=$id"
-    fun recordEdit(vehicleId: String, id: String? = null, copyFrom: String? = null, type: String? = null) = buildString {
+    fun recordEdit(vehicleId: String, id: String? = null, copyFrom: String? = null, type: String? = null, voice: String? = null, scan: String? = null) = buildString {
         append("record_edit/$vehicleId")
-        val params = listOfNotNull(id?.let { "id=$it" }, copyFrom?.let { "copy=$it" }, type?.let { "type=$it" })
+        val params = listOfNotNull(id?.let { "id=$it" }, copyFrom?.let { "copy=$it" }, type?.let { "type=$it" }, voice?.let { "voice=" + android.net.Uri.encode(it) }, scan?.let { "scan=$it" })
         if (params.isNotEmpty()) append("?" + params.joinToString("&"))
     }
     fun documentEdit(vehicleId: String, id: String? = null) =
@@ -36,13 +36,34 @@ object Routes {
 }
 
 @Composable
-fun AppNavHost(openVehicleId: String? = null, onOpenVehicleConsumed: () -> Unit = {}) {
+fun AppNavHost(
+    openVehicleId: String? = null,
+    onOpenVehicleConsumed: () -> Unit = {},
+    openAction: String? = null,
+    onActionConsumed: () -> Unit = {},
+) {
     val nav = rememberNavController()
     fun optional(name: String) = navArgument(name) { type = NavType.StringType; nullable = true; defaultValue = null }
 
+    // Быстрое действие из виджета / ярлыка на иконке
+    val container = LocalAppContainer.current
+    LaunchedEffect(openAction) {
+        val action = openAction ?: return@LaunchedEffect
+        val vid = openVehicleId
+            ?: container.settings.lastVehicleId?.takeIf { container.repository.getVehicle(it) != null }
+            ?: container.repository.getVehicles().firstOrNull()?.id
+        onActionConsumed()
+        if (vid != null) {
+            onOpenVehicleConsumed()
+            nav.popBackStack(Routes.VEHICLES, inclusive = false)
+            nav.navigate(Routes.vehicle(vid))
+            nav.navigate(Routes.recordEdit(vid, type = if (action == "FUEL") "FUEL" else null))
+        }
+    }
+
     // Открытие машины из уведомления
     LaunchedEffect(openVehicleId) {
-        if (openVehicleId != null) {
+        if (openVehicleId != null && openAction == null) {
             nav.popBackStack(Routes.VEHICLES, inclusive = false)
             nav.navigate(Routes.vehicle(openVehicleId))
             onOpenVehicleConsumed()
@@ -69,19 +90,21 @@ fun AppNavHost(openVehicleId: String? = null, onOpenVehicleConsumed: () -> Unit 
                 vehicleId = id,
                 onBack = { nav.popBackStack() },
                 onEdit = { nav.navigate(Routes.vehicleEdit(id)) },
-                onAddRecord = { t -> nav.navigate(Routes.recordEdit(id, type = t)) },
+                onAddRecord = { t, voice, scan -> nav.navigate(Routes.recordEdit(id, type = t, voice = voice, scan = scan)) },
                 onOpenRecord = { nav.navigate(Routes.recordEdit(id, it)) },
                 onOpenDocument = { nav.navigate(Routes.documentEdit(id, it)) },
                 onNavSettings = { nav.navigate(Routes.NAV_SETTINGS) },
             )
         }
-        composable(Routes.RECORD_EDIT, arguments = listOf(optional("id"), optional("copy"), optional("type"))) { entry ->
+        composable(Routes.RECORD_EDIT, arguments = listOf(optional("id"), optional("copy"), optional("type"), optional("voice"), optional("scan"))) { entry ->
             val vehicleId = entry.arguments?.getString("vehicleId")!!
             RecordEditScreen(
                 vehicleId = vehicleId,
                 recordId = entry.arguments?.getString("id"),
                 copyFromId = entry.arguments?.getString("copy"),
                 initialType = entry.arguments?.getString("type"),
+                voiceText = entry.arguments?.getString("voice"),
+                initialScan = entry.arguments?.getString("scan"),
                 onDone = { nav.popBackStack() },
                 onRepeat = { fromId ->
                     nav.popBackStack()
