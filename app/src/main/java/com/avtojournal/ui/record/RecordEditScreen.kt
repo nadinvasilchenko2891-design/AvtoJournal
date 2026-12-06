@@ -412,11 +412,11 @@ fun RecordEditScreen(
                 // ---------- Способ оплаты ----------
                 val pays = container.settings.payMethods.value
                 if (pays.isNotEmpty()) {
-                    Row(
-                        Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+                    FlowRow(
+                        Modifier.padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.Center,
                     ) {
-                        Text("Оплата:", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Оплата:", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterVertically))
                         pays.forEach { m ->
                             FilterChip(
                                 selected = f.paymentMethod == m,
