@@ -338,7 +338,7 @@ class UiFlowTest {
         shot("home")
 
         // 9. Документ
-        tab("Документы")
+        fromMenu("Документы")
         click("Добавить документ")
         type("Номер / серия", "AB-123456")
         shot("document_edit")
