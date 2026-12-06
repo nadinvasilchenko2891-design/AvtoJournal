@@ -1,5 +1,7 @@
 package com.avtojournal.ui.report
 
+import androidx.compose.material.icons.filled.Close
+
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
