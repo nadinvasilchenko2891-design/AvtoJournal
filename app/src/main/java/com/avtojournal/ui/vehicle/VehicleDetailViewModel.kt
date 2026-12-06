@@ -59,6 +59,32 @@ class VehicleDetailViewModel(private val repo: CarRepository, val vehicleId: Str
         )
     }
 
+    /** Осмотр перед дорогой → запись в журнал; замечания — в жалобы мастеру. */
+    fun saveInspection(checked: Int, problems: List<String>, comment: String, toComplaints: Boolean, odometer: Int?) = viewModelScope.launch {
+        val t = now()
+        repo.saveRecord(
+            com.avtojournal.data.CarRecord(
+                vehicleId = vehicleId, type = com.avtojournal.data.RecordType.INSPECTION,
+                title = com.avtojournal.data.Inspection.title(problems.size),
+                notes = com.avtojournal.data.Inspection.notes(checked, problems, comment), date = t, odometer = odometer,
+            ),
+            emptyList(), emptyList(), emptyList(), emptyList(),
+        )
+        if (toComplaints) problems.forEach { p ->
+            repo.saveComplaint(com.avtojournal.data.Complaint(vehicleId = vehicleId, text = "Осмотр: $p", date = t, odometer = odometer))
+        }
+    }
+
+    /** Запись «ДТП» с фото и данными второго участника. */
+    fun saveAccident(f: com.avtojournal.data.AccidentForm, photoNames: List<String>, odometer: Int?) = viewModelScope.launch {
+        val r = com.avtojournal.data.CarRecord(
+            vehicleId = vehicleId, type = com.avtojournal.data.RecordType.ACCIDENT,
+            title = com.avtojournal.data.Accident.title(f), notes = com.avtojournal.data.Accident.notes(f),
+            date = now(), odometer = odometer,
+        )
+        repo.saveRecord(r, photoNames.map { com.avtojournal.data.Photo(recordId = r.id, fileName = it) }, emptyList(), emptyList(), emptyList())
+    }
+
     // шины
     fun saveTire(t: TireSet) = viewModelScope.launch { repo.saveTire(t) }
     fun deleteTire(id: String) = viewModelScope.launch { repo.deleteTire(id) }

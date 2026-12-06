@@ -48,6 +48,9 @@ fun ReportDialog(vehicle: Vehicle, onDismiss: () -> Unit) {
     var maint by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val code by androidx.compose.runtime.produceState<String?>(null, vehicle.id) {
+        value = com.avtojournal.data.HistoryCheck.code(c.repository.getRecords(vehicle.id))
+    }
 
     fun options() = ReportOptions(withPrices = prices, withPhotos = photos, withFuel = fuel, withParts = parts, withMaintenance = maint)
     val fileName = "История_${vehicle.name.replace(Regex("[^\\p{L}\\p{N}]+"), "_")}_${Fmt.fileStamp(System.currentTimeMillis())}.pdf"
@@ -72,7 +75,7 @@ fun ReportDialog(vehicle: Vehicle, onDismiss: () -> Unit) {
         onDismissRequest = { if (!busy) onDismiss() },
         title = {
             androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text("PDF-отчёт", modifier = Modifier.weight(1f))
+                Text("Отчёт для покупателя", modifier = Modifier.weight(1f))
                 androidx.compose.material3.IconButton(onClick = { if (!busy) onDismiss() }) {
                     androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Close, "Закрыть")
                 }
@@ -81,9 +84,10 @@ fun ReportDialog(vehicle: Vehicle, onDismiss: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    "История обслуживания — для себя или покупателю при продаже машины.",
+                    "История обслуживания с проверкой: насколько записям можно доверять и код истории.",
                     style = MaterialTheme.typography.bodySmall,
                 )
+                code?.let { Text("Код истории: $it — будет в отчёте", style = MaterialTheme.typography.labelLarge) }
                 Option("Показывать цены", prices) { prices = it }
                 Option("Фото чеков и деталей", photos) { photos = it }
                 Option("Запчасти (артикулы, магазины)", parts) { parts = it }

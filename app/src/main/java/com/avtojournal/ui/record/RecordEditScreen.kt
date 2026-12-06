@@ -251,7 +251,7 @@ fun RecordEditScreen(
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                RecordType.entries.forEach { t ->
+                RecordType.entries.filter { it != RecordType.INSPECTION || f.type == it }.forEach { t ->
                     FilterChip(
                         selected = f.type == t,
                         onClick = { vm.form = vm.form.copy(type = t) },

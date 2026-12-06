@@ -420,12 +420,59 @@ class UiFlowTest {
         clickDesc("Ещё")
         waitFor("Настроить нижнюю панель")
         shot("menu")
-        click("PDF-отчёт для продажи")
+        click("Отчёт для покупателя (PDF)")
+        waitFor("Код истории", substring = true)
         waitFor("Показывать цены")
         shot("pdf_dialog")
         clickDesc("Закрыть")
         rule.waitForIdle()
         rule.waitUntil(10_000) { rule.onAllNodes(hasText("Показывать цены")).fetchSemanticsNodes().isEmpty() }
+
+        // 14a. Этап 4: передать историю (код истории)
+        fromMenu("Передать историю новому владельцу")
+        waitFor("Код истории", substring = true)
+        waitFor("Добавить документы (полисы, номера, фото)")
+        shot("transfer")
+        clickDesc("Закрыть")
+        rule.waitUntil(10_000) { rule.onAllNodes(hasText("Добавить документы (полисы, номера, фото)")).fetchSemanticsNodes().isEmpty() }
+
+        // 14b. Осмотр перед дорогой: 1 «Норма», 1 «Проблема» → запись + жалоба
+        fromMenu("Осмотр перед дорогой")
+        waitFor("Проверено 0 из 12")
+        rule.onAllNodes(hasText("Норма") and hasClickAction())[0].scrollSafe().performClick()
+        rule.onAllNodes(hasText("Проблема") and hasClickAction())[1].scrollSafe().performClick()
+        waitFor("Проверено 2 из 12")
+        waitFor("Добавить замечания в жалобы мастеру")
+        shot("inspection")
+        click("Сохранить осмотр")
+        waitFor("Проверено 0 из 12")
+        waitFor("Прошлый осмотр", substring = true)
+
+        // 14c. Помощник при ДТП
+        fromMenu("Помощник при ДТП")
+        waitFor("Что делать по порядку")
+        waitFor("Европротокол — без полиции")
+        shot("accident")
+        type("Номер машины", "BH1234AA")
+        type("Где (адрес, перекрёсток)", "Измаил")
+        click("Сохранить в журнал")
+
+        // 14d. Подготовка к границе
+        fromMenu("Подготовка к границе")
+        waitFor("Готово 0 из 10")
+        waitFor("Зелёная карта")
+        click("Загранпаспорт")
+        waitFor("Готово 1 из 10")
+        shot("border")
+
+        // записи этапа 4 в журнале, замечание — в жалобах
+        tab("Журнал")
+        waitFor("Осмотр перед дорогой — замечаний: 1")
+        waitFor("ДТП с BH1234AA, Измаил")
+        tab("План")
+        click("Жалобы ·", substring = true)
+        waitFor("Осмотр: Охлаждающая жидкость")
+        click("Регламент")
 
         // 15. Настройка нижней панели: в ячейку 2 ставим «Шины»
         fromMenu("Настроить нижнюю панель")

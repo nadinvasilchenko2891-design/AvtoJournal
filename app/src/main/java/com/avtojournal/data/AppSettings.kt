@@ -93,6 +93,10 @@ class AppSettings(context: Context) {
     val partStores: StateFlow<List<PartStore>> = _stores.asStateFlow()
     fun setPartStores(v: List<PartStore>) { prefs.edit().putString("part_stores", PartSearch.format(v)).apply(); _stores.value = v }
 
+    /** Подготовка к границе: дата возвращения и отмеченные пункты (по машине). */
+    fun borderState(vehicleId: String): String? = prefs.getString("border.$vehicleId", null)
+    fun setBorderState(vehicleId: String, v: String?) { prefs.edit().putString("border.$vehicleId", v).apply() }
+
     /** Последняя открытая машина — для виджета и ярлыков. */
     var lastVehicleId: String?
         get() = prefs.getString("last_vehicle", null)

@@ -14,6 +14,7 @@ import android.text.TextPaint
 import com.avtojournal.AppContainer
 import com.avtojournal.data.CarRecord
 import com.avtojournal.data.DueStatus
+import com.avtojournal.data.HistoryCheck
 import com.avtojournal.data.Maintenance
 import com.avtojournal.data.RecordType
 import com.avtojournal.data.Vehicle
@@ -94,6 +95,24 @@ class PdfReport(private val c: AppContainer) {
         text(summary, body)
         y += 6f
         divider()
+
+        // ---------- Насколько можно доверять ----------
+        val all = repo.getRecords(vehicle.id)
+        if (all.isNotEmpty()) {
+            val photoCounts = all.associate { it.id to repo.getPhotos(it.id).size }
+            val trust = HistoryCheck.build(all, photoCounts)
+            text("Насколько можно доверять этой истории", h2)
+            HistoryCheck.lines(trust, unit, { Fmt.date(it) }, { Fmt.number(it) }).forEach { text("• $it", body) }
+            y += 2f
+            text("Код истории: ${trust.code}", h2)
+            text(
+                "Код считается по всем записям. Если историю передали файлом АвтоЖурнала, у нового владельца в отчёте будет тот же код — " +
+                    "значит, после выдачи отчёта записи не меняли, не удаляли и не добавляли задним числом.",
+                small,
+            )
+            y += 4f
+            divider()
+        }
 
         // ---------- Регламент ----------
         if (opt.withMaintenance && maintenance.any { it.enabled && (it.lastDoneDate != null || it.lastDoneOdometer != null) }) {

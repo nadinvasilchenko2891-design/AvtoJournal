@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -143,6 +145,7 @@ fun VehicleDetailScreen(
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var showReport by remember { mutableStateOf(false) }
+    var showTransfer by remember { mutableStateOf(false) }
     var showOdometer by remember { mutableStateOf(false) }
     var viewPhoto by remember { mutableStateOf(false) }
     var editMaintenance by remember { mutableStateOf<MaintenanceItem?>(null) }
@@ -172,7 +175,7 @@ fun VehicleDetailScreen(
                         Text(v?.name ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     } else {
                         Column {
-                            Text(section.title, maxLines = 1)
+                            Text(section.full, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
                                 v?.name ?: "",
                                 style = MaterialTheme.typography.bodySmall,
@@ -275,6 +278,15 @@ fun VehicleDetailScreen(
                     build = { off -> com.avtojournal.data.MonthSummaries.build(records, readings, off) },
                     vehicle = v, currency = currency, unit = unit,
                 )
+                CarSection.INSPECTION -> InspectionTab(records) { checked, problems, comment, toC ->
+                    vm.saveInspection(checked, problems, comment, toC, estimated.takeIf { it > 0 })
+                }
+                CarSection.ACCIDENT -> AccidentTab(documents) { f, ph -> vm.saveAccident(f, ph, estimated.takeIf { it > 0 }) }
+                CarSection.BORDER -> BorderTab(
+                    vehicleId, documents,
+                    onAddDocument = { onOpenDocument(null) },
+                    onInspection = { select(CarSection.INSPECTION) },
+                )
                 CarSection.MENU -> Unit
             }
         }
@@ -286,18 +298,19 @@ fun VehicleDetailScreen(
             onDismissRequest = { menu = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
         ) {
-            Column(Modifier.padding(bottom = 24.dp)) {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(bottom = 24.dp)) {
                 val others = CarSection.entries.filter { it !in slots && it != CarSection.MENU }
                 others.groupBy { it.group }.forEach { (g, list) ->
                     MenuHeader(g)
                     list.forEach { s ->
-                        MenuRow(s.icon, s.title) {
+                        MenuRow(s.icon, s.full) {
                             menu = false; select(s)
                         }
                     }
                 }
                 MenuHeader("Продажа")
-                MenuRow(Icons.Filled.PictureAsPdf, "PDF-отчёт для продажи") { menu = false; showReport = true }
+                MenuRow(Icons.Filled.PictureAsPdf, "Отчёт для покупателя (PDF)") { menu = false; showReport = true }
+                MenuRow(Icons.Filled.SwapHoriz, "Передать историю новому владельцу") { menu = false; showTransfer = true }
                 HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 MenuHeader("Действия")
                 MenuRow(Icons.Filled.Speed, "Обновить пробег") { menu = false; showOdometer = true }
@@ -363,6 +376,9 @@ fun VehicleDetailScreen(
             onDelete = if (tires.any { it.id == t.id }) ({ vm.deleteTire(t.id); editTire = null }) else null,
             onDismiss = { editTire = null },
         )
+    }
+    if (showTransfer && v != null) {
+        TransferDialog(v, records) { showTransfer = false }
     }
     if (showReport && v != null) {
         ReportDialog(vehicle = v, onDismiss = { showReport = false })

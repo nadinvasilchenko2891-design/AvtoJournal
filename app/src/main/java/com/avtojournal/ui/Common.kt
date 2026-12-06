@@ -5,6 +5,8 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.OilBarrel
 import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material.icons.filled.Handyman
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.LocalCarWash
@@ -99,6 +101,8 @@ val RecordType.icon: ImageVector
         RecordType.WASH -> Icons.Filled.LocalCarWash
         RecordType.INSURANCE -> Icons.Filled.Security
         RecordType.FINE -> Icons.Filled.Gavel
+        RecordType.INSPECTION -> Icons.Filled.Checklist
+        RecordType.ACCIDENT -> Icons.Filled.ReportProblem
         RecordType.OTHER -> Icons.Filled.Receipt
     }
 
@@ -114,5 +118,7 @@ val RecordType.color: Color
         RecordType.WASH -> Color(0xFF00ACC1)
         RecordType.INSURANCE -> Color(0xFF3949AB)
         RecordType.FINE -> Color(0xFFF4511E)
+        RecordType.INSPECTION -> Color(0xFF7CB342)
+        RecordType.ACCIDENT -> Color(0xFFC62828)
         RecordType.OTHER -> Color(0xFF757575)
     }

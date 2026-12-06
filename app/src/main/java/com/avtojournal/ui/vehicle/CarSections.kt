@@ -29,6 +29,9 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.ReportProblem
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.TireRepair
@@ -55,7 +58,7 @@ import androidx.compose.ui.unit.sp
  * Разделы карточки машины. 4 из них пользователь ставит на нижнюю панель, остальные — в меню ☰.
  * MENU — сама кнопка меню: её тоже можно поставить в ячейку (по умолчанию — справа внизу).
  */
-enum class CarSection(val title: String, val icon: ImageVector, val group: String) {
+enum class CarSection(val title: String, val icon: ImageVector, val group: String, val full: String = title) {
     HOME("Главная", Icons.Filled.Home, "Машина"),
     JOURNAL("Журнал", Icons.Filled.FormatListBulleted, "Машина"),
     MAINTENANCE("План", Icons.Filled.CalendarMonth, "Машина"),
@@ -65,6 +68,9 @@ enum class CarSection(val title: String, val icon: ImageVector, val group: Strin
     PARTS("Запчасти", Icons.Filled.Inventory2, "Машина"),
     STATS("Статистика", Icons.Filled.BarChart, "Анализ"),
     MONTH("Итоги месяца", Icons.Filled.Insights, "Анализ"),
+    INSPECTION("Осмотр", Icons.Filled.Checklist, "Ситуации", "Осмотр перед дорогой"),
+    ACCIDENT("ДТП", Icons.Filled.ReportProblem, "Ситуации", "Помощник при ДТП"),
+    BORDER("Граница", Icons.Filled.Public, "Ситуации", "Подготовка к границе"),
     MENU("Меню", Icons.Filled.Menu, "");
 
     companion object {

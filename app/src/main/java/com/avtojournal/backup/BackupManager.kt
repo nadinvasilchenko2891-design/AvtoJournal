@@ -103,8 +103,43 @@ class BackupManager(
         prettyPrint = true
     }
 
-    suspend fun export(out: OutputStream): ImportResult = withContext(Dispatchers.IO) {
-        val data = BackupData(
+    suspend fun export(out: OutputStream): ImportResult = withContext(Dispatchers.IO) { write(allData(), out) }
+
+    /**
+     * «Передать историю»: только одна машина — для нового владельца.
+     * Он откроет файл через «Настройки → Загрузить из файла → Объединить», и машина появится у него со всей историей.
+     */
+    suspend fun exportVehicle(vehicleId: String, withDocuments: Boolean, out: OutputStream): ImportResult = withContext(Dispatchers.IO) {
+        val all = allData()
+        val records = all.records.filter { it.vehicleId == vehicleId }
+        val recordIds = records.map { it.id }.toSet()
+        val docs = if (withDocuments) all.documents.filter { it.vehicleId == vehicleId } else emptyList()
+        val docIds = docs.map { it.id }.toSet()
+        val codes = all.recordCodes.filter { it.recordId in recordIds }
+        val usedCodes = codes.map { it.code }.toSet()
+        val placeNames = records.map { it.place.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+        val data = all.copy(
+            vehicles = all.vehicles.filter { it.id == vehicleId },
+            records = records,
+            photos = all.photos.filter { it.recordId in recordIds },
+            reminders = emptyList(),
+            parts = all.parts.filter { it.recordId in recordIds },
+            maintenance = all.maintenance.filter { it.vehicleId == vehicleId },
+            documents = docs,
+            documentPhotos = all.documentPhotos.filter { it.documentId in docIds },
+            tires = all.tires.filter { it.vehicleId == vehicleId },
+            odometerReadings = all.odometerReadings.filter { it.vehicleId == vehicleId },
+            places = all.places.filter { it.name.trim().lowercase() in placeNames },
+            attachments = all.attachments.filter { it.ownerId in recordIds || it.ownerId in docIds },
+            recordCodes = codes,
+            codeNotes = all.codeNotes.filter { it.vehicleId == vehicleId || (it.vehicleId.isEmpty() && it.code in usedCodes) },
+            complaints = all.complaints.filter { it.vehicleId == vehicleId },
+        )
+        write(data, out)
+    }
+
+    private suspend fun allData(): BackupData {
+        return BackupData(
             appVersion = BuildConfig.VERSION_NAME,
             exportedAt = now(),
             vehicles = db.vehicleDao().getAll(),
@@ -123,6 +158,9 @@ class BackupManager(
             codeNotes = db.codeDao().getAllNotes(),
             complaints = db.complaintDao().getAll(),
         )
+    }
+
+    private fun write(data: BackupData, out: OutputStream): ImportResult {
         val fileNames = (data.photos.map { it.fileName } + data.documentPhotos.map { it.fileName } +
             data.vehicles.mapNotNull { it.photoFile }).toSet()
         var photoCount = 0
@@ -146,7 +184,7 @@ class BackupManager(
                 zip.closeEntry()
             }
         }
-        ImportResult(
+        return ImportResult(
             data.vehicles.size, data.records.size, photoCount, data.reminders.size,
             data.parts.size + data.maintenance.size + data.documents.size + data.tires.size + data.attachments.size,
         )

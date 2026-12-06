@@ -28,6 +28,8 @@ enum class RecordType(val title: String) {
     INSURANCE("Страховка"),
     FINE("Штраф"),
     OIL("Долив масла"),
+    INSPECTION("Осмотр"),
+    ACCIDENT("ДТП"),
     OTHER("Прочее"),
 }
 
