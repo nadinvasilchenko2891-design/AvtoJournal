@@ -92,6 +92,32 @@ class DailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                 keys += key
             }
 
+            // --- сигналы: рост расхода, масло, частая замена, мало топлива ---
+            runCatching {
+                val records = repo.getRecords(v.id)
+                val parts = repo.getPartsByVehicle(v.id)
+                val range = com.avtojournal.data.Range.estimate(v, records, info, t)
+                com.avtojournal.data.Signals.build(v, records, parts, info, range, unit, { com.avtojournal.ui.Fmt.decimal(it) }, t)
+                    .filter { it.warn }
+                    .forEach { sig ->
+                        if (!force && s.lastNotified(sig.key) > 0) return@forEach
+                        lines += "${sig.title}. ${sig.text}"
+                        keys += sig.key
+                    }
+                // --- итоги прошлого месяца: 1–3 числа ---
+                val day = Calendar.getInstance().apply { timeInMillis = t }.get(Calendar.DAY_OF_MONTH)
+                if (day <= 3) {
+                    val m = com.avtojournal.data.MonthSummaries.build(records, repo.getReadings(v.id), -1, t)
+                    val key = "month_${v.id}_${m.start}"
+                    if (m.count > 0 && (force || s.lastNotified(key) == 0L)) {
+                        val cur = s.currency.value
+                        lines += "Итоги: ${com.avtojournal.ui.Fmt.month(m.start)} — потрачено ${com.avtojournal.ui.Fmt.money(m.total, cur)}" +
+                            (m.km?.let { ", пробег ${com.avtojournal.ui.Fmt.number(it)} $unit" } ?: "") + ". Подробно — в «Итогах месяца»."
+                        keys += key
+                    }
+                }
+            }
+
             if (lines.isNotEmpty()) {
                 Notifier.showService(app, v.id, v.name, lines)
                 keys.forEach { s.setNotified(it, t) }

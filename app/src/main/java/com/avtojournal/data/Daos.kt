@@ -408,3 +408,36 @@ interface CodeDao {
     @Query("DELETE FROM code_notes")
     suspend fun deleteAllNotes()
 }
+
+@Dao
+interface ComplaintDao {
+    @Query("SELECT * FROM complaints WHERE vehicleId = :vehicleId ORDER BY resolved, date DESC")
+    fun observeByVehicle(vehicleId: String): Flow<List<Complaint>>
+
+    @Query("SELECT * FROM complaints WHERE vehicleId = :vehicleId AND resolved = 0 ORDER BY date DESC")
+    suspend fun getOpen(vehicleId: String): List<Complaint>
+
+    @Query("SELECT * FROM complaints WHERE resolvedRecordId = :recordId")
+    suspend fun getByRecord(recordId: String): List<Complaint>
+
+    @Query("SELECT * FROM complaints WHERE id = :id")
+    suspend fun get(id: String): Complaint?
+
+    @Query("SELECT * FROM complaints")
+    suspend fun getAll(): List<Complaint>
+
+    @Upsert
+    suspend fun upsert(c: Complaint)
+
+    @Upsert
+    suspend fun upsertAll(list: List<Complaint>)
+
+    @Query("DELETE FROM complaints WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("DELETE FROM complaints WHERE vehicleId = :vehicleId")
+    suspend fun deleteByVehicle(vehicleId: String)
+
+    @Query("DELETE FROM complaints")
+    suspend fun deleteAll()
+}

@@ -7,6 +7,7 @@ import com.avtojournal.data.AppDatabase
 import com.avtojournal.data.Attachment
 import com.avtojournal.data.AttachmentStorage
 import com.avtojournal.data.CodeNote
+import com.avtojournal.data.Complaint
 import com.avtojournal.data.Place
 import com.avtojournal.data.RecordCode
 import com.avtojournal.data.CarDocument
@@ -62,10 +63,12 @@ data class BackupData(
     val attachments: List<Attachment> = emptyList(),
     val recordCodes: List<RecordCode> = emptyList(),
     val codeNotes: List<CodeNote> = emptyList(),
+    // ---- v4 ----
+    val complaints: List<Complaint> = emptyList(),
 )
 
 const val FORMAT_ID = "avtojournal-backup"
-const val FORMAT_VERSION = 3
+const val FORMAT_VERSION = 4
 
 enum class ImportMode {
     /** Добавить новые и обновить изменённые (по дате изменения). Ничего не удаляет. */
@@ -118,6 +121,7 @@ class BackupManager(
             attachments = db.attachmentDao().getAll(),
             recordCodes = db.codeDao().getAll(),
             codeNotes = db.codeDao().getAllNotes(),
+            complaints = db.complaintDao().getAll(),
         )
         val fileNames = (data.photos.map { it.fileName } + data.documentPhotos.map { it.fileName } +
             data.vehicles.mapNotNull { it.photoFile }).toSet()
@@ -212,6 +216,7 @@ class BackupManager(
                 db.codeDao().deleteEverything()
                 db.codeDao().deleteAllNotes()
                 db.placeDao().deleteAll()
+                db.complaintDao().deleteAll()
                 photoDao.deleteEverything()
                 reminderDao.deleteAll()
                 recordDao.deleteAll()
@@ -368,8 +373,13 @@ class BackupManager(
             }
             cDao.upsertNotes(notesToSave)
 
+            val compDao = db.complaintDao()
+            val existingComp = compDao.getAll().associateBy { it.id }
+            val compToSave = newer(b.complaints.filter { it.vehicleId in allVehicleIds }, existingComp, { it.id }, { it.updatedAt })
+            compDao.upsertAll(compToSave)
+
             other = partsToSave.size + mToSave.size + docsToSave.size + dpToSave.size + tiresToSave.size + readingsToSave.size +
-                placesToSave.size + attToSave.size + codesToSave.size + notesToSave.size
+                placesToSave.size + attToSave.size + codesToSave.size + notesToSave.size + compToSave.size
         }
         return ImportResult(v, r, p, rem, other)
     }

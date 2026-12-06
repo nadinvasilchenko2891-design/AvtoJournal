@@ -59,7 +59,7 @@ class AppSettings(context: Context) {
 
     private fun parseSlots(s: String?): List<String> {
         var list = s?.split(',')?.filter { it.isNotBlank() }.orEmpty()
-        if (list.size != 4 || list == OLD_DEFAULT_NAV) return DEFAULT_NAV
+        if (list.size != 4 || list == OLD_DEFAULT_NAV || list == V3_DEFAULT_NAV) return DEFAULT_NAV
         // «Напоминания» в версии 3 вошли в «Регламент»
         if ("REMINDERS" in list) {
             val replacement = listOf("MENU", "STATS", "PARTS", "TIRES", "PASSPORT").first { it !in list }
@@ -146,7 +146,8 @@ class AppSettings(context: Context) {
         MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
 
     companion object {
-        val DEFAULT_NAV = listOf("JOURNAL", "MAINTENANCE", "DOCUMENTS", "MENU")
+        val DEFAULT_NAV = listOf("HOME", "JOURNAL", "MAINTENANCE", "MENU")
+        private val V3_DEFAULT_NAV = listOf("JOURNAL", "MAINTENANCE", "DOCUMENTS", "MENU")
         private val OLD_DEFAULT_NAV = listOf("JOURNAL", "MAINTENANCE", "DOCUMENTS", "STATS")
         private const val KEY_FOREIGN = "foreign_currencies"
         private const val KEY_NAV = "nav_slots"

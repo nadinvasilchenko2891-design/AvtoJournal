@@ -26,6 +26,9 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.TireRepair
@@ -52,20 +55,22 @@ import androidx.compose.ui.unit.sp
  * Разделы карточки машины. 4 из них пользователь ставит на нижнюю панель, остальные — в меню ☰.
  * MENU — сама кнопка меню: её тоже можно поставить в ячейку (по умолчанию — справа внизу).
  */
-enum class CarSection(val title: String, val icon: ImageVector) {
-    JOURNAL("Журнал", Icons.Filled.FormatListBulleted),
-    MAINTENANCE("Регламент", Icons.Filled.Build),
-    DOCUMENTS("Документы", Icons.Filled.Description),
-    PASSPORT("Паспорт", Icons.Filled.DirectionsCar),
-    TIRES("Шины", Icons.Filled.TireRepair),
-    PARTS("Запчасти", Icons.Filled.Inventory2),
-    STATS("Статистика", Icons.Filled.BarChart),
-    MENU("Меню", Icons.Filled.Menu);
+enum class CarSection(val title: String, val icon: ImageVector, val group: String) {
+    HOME("Главная", Icons.Filled.Home, "Машина"),
+    JOURNAL("Журнал", Icons.Filled.FormatListBulleted, "Машина"),
+    MAINTENANCE("План", Icons.Filled.CalendarMonth, "Машина"),
+    DOCUMENTS("Документы", Icons.Filled.Description, "Машина"),
+    PASSPORT("Паспорт", Icons.Filled.DirectionsCar, "Машина"),
+    TIRES("Шины", Icons.Filled.TireRepair, "Машина"),
+    PARTS("Запчасти", Icons.Filled.Inventory2, "Машина"),
+    STATS("Статистика", Icons.Filled.BarChart, "Анализ"),
+    MONTH("Итоги месяца", Icons.Filled.Insights, "Анализ"),
+    MENU("Меню", Icons.Filled.Menu, "");
 
     companion object {
         fun of(name: String): CarSection? = entries.firstOrNull { it.name == name }
 
-        val DEFAULT = listOf(JOURNAL, MAINTENANCE, DOCUMENTS, MENU)
+        val DEFAULT = listOf(HOME, JOURNAL, MAINTENANCE, MENU)
 
         /** Ровно 4 разных раздела; повреждённые настройки чиним значениями по умолчанию. */
         fun slots(names: List<String>): List<CarSection> {

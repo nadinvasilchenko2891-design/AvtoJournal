@@ -12,9 +12,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         Vehicle::class, CarRecord::class, Photo::class, Reminder::class,
         Part::class, MaintenanceItem::class, CarDocument::class, DocumentPhoto::class,
         TireSet::class, OdometerReading::class,
-        Place::class, Attachment::class, RecordCode::class, CodeNote::class,
+        Place::class, Attachment::class, RecordCode::class, CodeNote::class, Complaint::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -31,11 +31,12 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun placeDao(): PlaceDao
     abstract fun attachmentDao(): AttachmentDao
     abstract fun codeDao(): CodeDao
+    abstract fun complaintDao(): ComplaintDao
 
     companion object {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "avtojournal.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
 
         /**
@@ -178,6 +179,19 @@ abstract class AppDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `vehicles` ADD COLUMN `tankVolume` REAL")
                 db.execSQL("ALTER TABLE `records` ADD COLUMN `missedPrevious` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+    
+        /** Версия 4 → 5: жалобы к мастеру. */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `complaints` (`id` TEXT NOT NULL, `vehicleId` TEXT NOT NULL, `text` TEXT NOT NULL, " +
+                        "`date` INTEGER NOT NULL, `odometer` INTEGER, `resolved` INTEGER NOT NULL, `resolvedRecordId` TEXT, " +
+                        "`resolvedDate` INTEGER, `notes` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`id`))"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_complaints_vehicleId` ON `complaints` (`vehicleId`)")
             }
         }
     }

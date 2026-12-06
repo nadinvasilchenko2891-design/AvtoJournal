@@ -190,6 +190,36 @@ fun StatsTab(
                 PlaceBars(shops.take(8), currency)
             }
         }
+        // ---- динамика цены топлива ----
+        val trends = remember(allRecords, vehicle) {
+            (if (vehicle.isBiFuel) listOf(0, 1) else listOf(0)).mapNotNull { k ->
+                (0 downTo -11).firstNotNullOfOrNull { off ->
+                    com.avtojournal.data.MonthSummaries.trend(
+                        allRecords, k,
+                        com.avtojournal.data.MonthSummaries.monthStart(off), com.avtojournal.data.MonthSummaries.monthStart(off + 1),
+                    )
+                }
+            }
+        }
+        if (trends.any { it.monthPct != null || it.yearPct != null }) {
+            StatCard {
+                Text("Динамика цены топлива", style = MaterialTheme.typography.titleSmall)
+                trends.forEach { p ->
+                    val name = if (vehicle.isBiFuel) vehicle.fuelName(p.kind) else vehicle.fuelType.ifBlank { "Топливо" }
+                    Row(Modifier.padding(vertical = 3.dp)) {
+                        Text("$name · ${Fmt.money2(p.price, currency)}", modifier = Modifier.weight(1f))
+                        Text(
+                            listOfNotNull(
+                                p.monthPct?.let { "${if (it >= 0) "+" else ""}$it% мес." },
+                                p.yearPct?.let { "${if (it >= 0) "+" else ""}$it% год" },
+                            ).joinToString(" · "),
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+        }
+
         val stations = PlaceStats.fuel(records)
         if (stations.isNotEmpty()) {
             StatCard {

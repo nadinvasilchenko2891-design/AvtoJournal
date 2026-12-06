@@ -67,6 +67,7 @@ class RecordEditViewModel(
     private val vehicleId: String,
     private val recordId: String?,
     private val copyFromId: String?,
+    private val initialType: String? = null,
 ) : ViewModel() {
     var form by mutableStateOf(RecordForm())
     var loaded by mutableStateOf(false)
@@ -108,6 +109,13 @@ class RecordEditViewModel(
     var justAdded by mutableStateOf<Attachment?>(null)
 
     val codes = mutableStateListOf<CodeDraft>()
+
+    /** Открытые жалобы машины и те, что решает эта запись. */
+    var complaints by mutableStateOf<List<com.avtojournal.data.Complaint>>(emptyList())
+        private set
+    var resolved by mutableStateOf<Set<String>>(emptySet())
+        private set
+    fun toggleComplaint(id: String) { resolved = if (id in resolved) resolved - id else resolved + id }
     private var codeHistory: List<CodeWithRecord> = emptyList()
 
     private var history: List<CarRecord> = emptyList()
@@ -129,6 +137,9 @@ class RecordEditViewModel(
             codeHistory = repo.getCodeHistory(vehicleId).filter { it.code.recordId != recordId }
             places = repo.getPlaces()
             placeUsage = repo.placeUsage()
+            val mine = if (recordId != null) repo.getComplaintsByRecord(recordId) else emptyList()
+            complaints = mine + repo.getOpenComplaints(vehicleId).filter { o -> mine.none { it.id == o.id } }
+            resolved = mine.map { it.id }.toSet()
             val allParts = repo.getAllParts()
             allPartNames = allParts.map { it.name.trim() }.filter { it.isNotEmpty() }
                 .groupingBy { it.lowercase() }.eachCount().let { counts ->
@@ -185,7 +196,8 @@ class RecordEditViewModel(
                     }
                 }
             } else {
-                // новая запись: для заправки подставим вид топлива последней заправки
+                // новая запись: тип из окна «+», для заправки — вид топлива последней заправки
+                initialType?.let { t -> RecordType.entries.firstOrNull { it.name == t } }?.let { form = form.copy(type = it) }
                 history.firstOrNull { it.type == RecordType.FUEL }?.let { form = form.copy(fuelKind = it.fuelKind) }
             }
             if (original == null && info.hasData) {
@@ -370,7 +382,7 @@ class RecordEditViewModel(
             currency = if (foreign) f.currency else "",
             amountOriginal = if (foreign) totalOriginal else null,
             rate = if (foreign) rate else null,
-            liters = if (isFuel) parseDouble(f.liters) else null,
+            liters = if (isFuel || f.type == RecordType.OIL) parseDouble(f.liters) else null,
             place = f.place.trim(),
             notes = f.notes.trim(),
             fullTank = if (isFuel) f.fullTank else true,
@@ -398,6 +410,7 @@ class RecordEditViewModel(
             attachments = attachments.toList(),
             removedAttachments = removedAtt,
             kits = kits,
+            resolvedComplaints = resolved,
         )
         onDone(if (isFuel) FillReports.build(repo.getRecords(vehicleId), record) else null)
     }

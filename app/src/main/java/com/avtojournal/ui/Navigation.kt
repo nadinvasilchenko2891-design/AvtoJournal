@@ -21,14 +21,14 @@ object Routes {
     const val DIRECTORIES = "directories"
     const val VEHICLE = "vehicle/{id}"
     const val VEHICLE_EDIT = "vehicle_edit?id={id}"
-    const val RECORD_EDIT = "record_edit/{vehicleId}?id={id}&copy={copy}"
+    const val RECORD_EDIT = "record_edit/{vehicleId}?id={id}&copy={copy}&type={type}"
     const val DOCUMENT_EDIT = "document_edit/{vehicleId}?id={id}"
 
     fun vehicle(id: String) = "vehicle/$id"
     fun vehicleEdit(id: String? = null) = if (id == null) "vehicle_edit" else "vehicle_edit?id=$id"
-    fun recordEdit(vehicleId: String, id: String? = null, copyFrom: String? = null) = buildString {
+    fun recordEdit(vehicleId: String, id: String? = null, copyFrom: String? = null, type: String? = null) = buildString {
         append("record_edit/$vehicleId")
-        val params = listOfNotNull(id?.let { "id=$it" }, copyFrom?.let { "copy=$it" })
+        val params = listOfNotNull(id?.let { "id=$it" }, copyFrom?.let { "copy=$it" }, type?.let { "type=$it" })
         if (params.isNotEmpty()) append("?" + params.joinToString("&"))
     }
     fun documentEdit(vehicleId: String, id: String? = null) =
@@ -69,18 +69,19 @@ fun AppNavHost(openVehicleId: String? = null, onOpenVehicleConsumed: () -> Unit 
                 vehicleId = id,
                 onBack = { nav.popBackStack() },
                 onEdit = { nav.navigate(Routes.vehicleEdit(id)) },
-                onAddRecord = { nav.navigate(Routes.recordEdit(id)) },
+                onAddRecord = { t -> nav.navigate(Routes.recordEdit(id, type = t)) },
                 onOpenRecord = { nav.navigate(Routes.recordEdit(id, it)) },
                 onOpenDocument = { nav.navigate(Routes.documentEdit(id, it)) },
                 onNavSettings = { nav.navigate(Routes.NAV_SETTINGS) },
             )
         }
-        composable(Routes.RECORD_EDIT, arguments = listOf(optional("id"), optional("copy"))) { entry ->
+        composable(Routes.RECORD_EDIT, arguments = listOf(optional("id"), optional("copy"), optional("type"))) { entry ->
             val vehicleId = entry.arguments?.getString("vehicleId")!!
             RecordEditScreen(
                 vehicleId = vehicleId,
                 recordId = entry.arguments?.getString("id"),
                 copyFromId = entry.arguments?.getString("copy"),
+                initialType = entry.arguments?.getString("type"),
                 onDone = { nav.popBackStack() },
                 onRepeat = { fromId ->
                     nav.popBackStack()

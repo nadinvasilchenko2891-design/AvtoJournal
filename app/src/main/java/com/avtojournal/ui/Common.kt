@@ -3,6 +3,7 @@ package com.avtojournal.ui
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.OilBarrel
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Handyman
 import androidx.compose.material.icons.filled.Inventory2
@@ -93,6 +94,7 @@ val RecordType.icon: ImageVector
         RecordType.PARTS -> Icons.Filled.Inventory2
         RecordType.FUEL -> Icons.Filled.LocalGasStation
         RecordType.DIAG -> Icons.Filled.Memory
+        RecordType.OIL -> Icons.Filled.OilBarrel
         RecordType.TIRES -> Icons.Filled.TireRepair
         RecordType.WASH -> Icons.Filled.LocalCarWash
         RecordType.INSURANCE -> Icons.Filled.Security
@@ -107,6 +109,7 @@ val RecordType.color: Color
         RecordType.PARTS -> Color(0xFF8E24AA)
         RecordType.FUEL -> Color(0xFF43A047)
         RecordType.DIAG -> Color(0xFF00897B)
+        RecordType.OIL -> Color(0xFFB45309)
         RecordType.TIRES -> Color(0xFF546E7A)
         RecordType.WASH -> Color(0xFF00ACC1)
         RecordType.INSURANCE -> Color(0xFF3949AB)

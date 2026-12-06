@@ -26,6 +26,7 @@ class VehicleDetailViewModel(private val repo: CarRepository, val vehicleId: Str
     val tires = repo.observeTires(vehicleId).state(emptyList())
     val readings = repo.observeReadings(vehicleId).state(emptyList())
     val parts = repo.observeParts(vehicleId).state(emptyList())
+    val complaints = repo.observeComplaints(vehicleId).state(emptyList())
 
     val odometer: StateFlow<OdometerInfo> = combine(repo.observeVehicle(vehicleId), repo.observeRecords(vehicleId), repo.observeReadings(vehicleId)) { v, r, o ->
         OdometerInfo.compute(v, r, o)
@@ -42,6 +43,21 @@ class VehicleDetailViewModel(private val repo: CarRepository, val vehicleId: Str
     fun saveMaintenance(item: MaintenanceItem) = viewModelScope.launch { repo.saveMaintenance(item) }
     fun deleteMaintenance(id: String) = viewModelScope.launch { repo.deleteMaintenance(id) }
     fun addTemplate() = viewModelScope.launch { vehicle.value?.let { repo.addMaintenanceTemplate(it) } }
+
+    // жалобы к мастеру
+    fun saveComplaint(c: com.avtojournal.data.Complaint) = viewModelScope.launch { repo.saveComplaint(c) }
+    fun deleteComplaint(id: String) = viewModelScope.launch { repo.deleteComplaint(id) }
+
+    /** Быстрая запись «Долив масла». */
+    fun addOil(liters: Double, cost: Double, odometer: Int?) = viewModelScope.launch {
+        repo.saveRecord(
+            com.avtojournal.data.CarRecord(
+                vehicleId = vehicleId, type = com.avtojournal.data.RecordType.OIL, title = "Долив масла",
+                date = now(), odometer = odometer, cost = cost, liters = liters,
+            ),
+            emptyList(), emptyList(), emptyList(), emptyList(),
+        )
+    }
 
     // шины
     fun saveTire(t: TireSet) = viewModelScope.launch { repo.saveTire(t) }

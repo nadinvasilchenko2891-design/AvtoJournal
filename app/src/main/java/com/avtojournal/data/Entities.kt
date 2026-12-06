@@ -27,6 +27,7 @@ enum class RecordType(val title: String) {
     WASH("Мойка"),
     INSURANCE("Страховка"),
     FINE("Штраф"),
+    OIL("Долив масла"),
     OTHER("Прочее"),
 }
 
@@ -453,6 +454,24 @@ data class CodeNote(
     val code: String,
     val vehicleId: String = "",
     val description: String = "",
+    val notes: String = "",
+    val createdAt: Long = now(),
+    val updatedAt: Long = now(),
+)
+
+/** Жалоба к мастеру: «стучит справа на кочках». Закрывается записью ремонта. */
+@Serializable
+@Entity(tableName = "complaints", indices = [Index("vehicleId")])
+data class Complaint(
+    @PrimaryKey val id: String = newId(),
+    val vehicleId: String,
+    val text: String,
+    val date: Long = now(),
+    val odometer: Int? = null,
+    val resolved: Boolean = false,
+    /** Запись, которой решили. */
+    val resolvedRecordId: String? = null,
+    val resolvedDate: Long? = null,
     val notes: String = "",
     val createdAt: Long = now(),
     val updatedAt: Long = now(),

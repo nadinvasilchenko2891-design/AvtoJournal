@@ -84,6 +84,8 @@ fun MaintenanceTab(
     onTemplate: () -> Unit,
     onAdd: () -> Unit,
     onAddOnce: () -> Unit,
+    recommended: List<com.avtojournal.data.Recommended> = emptyList(),
+    onRecommended: (com.avtojournal.data.Recommended) -> Unit = {},
 ) {
     val t = now()
     val order = mapOf(DueStatus.OVERDUE to 0, DueStatus.SOON to 1, DueStatus.OK to 2, DueStatus.UNKNOWN to 3, DueStatus.DISABLED to 4, DueStatus.DONE to 5)
@@ -102,6 +104,7 @@ fun MaintenanceTab(
                 AddRowButton("Один раз", onAddOnce, Modifier.weight(0.8f))
             }
         }
+        if (recommended.isNotEmpty()) item { RecommendedCards(recommended, onRecommended) }
         if (items.isEmpty()) {
             item {
                 EmptyHint(

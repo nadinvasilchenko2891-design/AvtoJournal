@@ -108,7 +108,7 @@ fun VehicleDetailScreen(
     vehicleId: String,
     onBack: () -> Unit,
     onEdit: () -> Unit,
-    onAddRecord: () -> Unit,
+    onAddRecord: (String?) -> Unit,
     onOpenRecord: (String) -> Unit,
     onOpenDocument: (String?) -> Unit,
     onNavSettings: () -> Unit,
@@ -129,8 +129,13 @@ fun VehicleDetailScreen(
     val slotNames by container.settings.navSlots.collectAsStateWithLifecycle()
     val slots = CarSection.slots(slotNames)
 
-    var sectionName by rememberSaveable { mutableStateOf(CarSection.JOURNAL.name) }
-    val section = CarSection.of(sectionName) ?: CarSection.JOURNAL
+    var sectionName by rememberSaveable { mutableStateOf<String?>(null) }
+    val section = sectionName?.let { CarSection.of(it) } ?: slots.firstOrNull { it != CarSection.MENU } ?: CarSection.HOME
+    val complaints by vm.complaints.collectAsStateWithLifecycle()
+    var planPageName by rememberSaveable { mutableStateOf(PlanPage.MAINTENANCE.name) }
+    var addSheet by remember { mutableStateOf(false) }
+    var editComplaint by remember { mutableStateOf<com.avtojournal.data.Complaint?>(null) }
+    var oilDialog by remember { mutableStateOf(false) }
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
@@ -161,7 +166,7 @@ fun VehicleDetailScreen(
                             placeholder = { Text("Поиск по журналу") }, singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                    } else if (section == CarSection.JOURNAL) {
+                    } else if (section == CarSection.JOURNAL || section == CarSection.HOME) {
                         Text(v?.name ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     } else {
                         Column {
@@ -193,32 +198,66 @@ fun VehicleDetailScreen(
             CarBottomBar(
                 slots = slots, selected = section,
                 onSelect = { if (it == CarSection.MENU) menu = true else select(it) },
-                onAdd = onAddRecord,
+                onAdd = { addSheet = true },
             )
         },
     ) { padding ->
         if (v == null) return@Scaffold
         Box(Modifier.padding(padding).fillMaxSize()) {
             when (section) {
+                CarSection.HOME -> {
+                    val range = remember(v, records, odo) { com.avtojournal.data.Range.estimate(v, records, odo) }
+                    val signals = remember(v, records, parts, odo, range) {
+                        com.avtojournal.data.Signals.build(v, records, parts, odo, range, unit, { Fmt.decimal(it) })
+                    }
+                    HomeTab(
+                        vehicle = v, odo = odo, estimated = estimated, range = range, signals = signals,
+                        soon = soonItems(maintenance, documents, estimated, unit),
+                        openComplaints = complaints.count { !it.resolved },
+                        hasRecords = records.isNotEmpty(), unit = unit,
+                        onPhoto = { if (v.photoFile != null) viewPhoto = true },
+                        onOdometer = { showOdometer = true },
+                        onSoon = { select(it) },
+                        onComplaints = { planPageName = PlanPage.COMPLAINTS.name; select(CarSection.MAINTENANCE) },
+                    )
+                }
                 CarSection.JOURNAL -> JournalTab(
-                    vehicle = v, odo = odo, estimated = estimated,
-                    soon = soonItems(maintenance, documents, estimated, unit),
                     records = records, photoCounts = photoCounts, parts = parts, query = query,
                     currency = currency, unit = unit, symbolOf = foreignSymbol,
-                    onPhoto = { if (v.photoFile != null) viewPhoto = true },
-                    onOdometer = { showOdometer = true },
                     onOpenRecord = onOpenRecord,
-                    onSoon = { select(it) },
                 )
-                CarSection.MAINTENANCE -> MaintenanceTab(
-                    items = maintenance, odometer = estimated, approx = odo.kmPerDay != null, unit = unit,
-                    onEdit = { editMaintenance = it },
-                    onToggle = { vm.saveMaintenance(it.copy(enabled = !it.enabled)) },
-                    onToggleDone = { vm.saveMaintenance(it.copy(done = !it.done)) },
-                    onTemplate = { vm.addTemplate() },
-                    onAdd = { editMaintenance = MaintenanceItem(vehicleId = vehicleId, title = "") },
-                    onAddOnce = { editMaintenance = MaintenanceItem(vehicleId = vehicleId, title = "", oneTime = true, notifyDays = 3) },
-                )
+                CarSection.MAINTENANCE -> Column {
+                    val page = PlanPage.valueOf(planPageName)
+                    PlanHeader(page, complaints.count { !it.resolved }) { planPageName = it.name }
+                    Box(Modifier.weight(1f)) {
+                        when (page) {
+                            PlanPage.MAINTENANCE -> MaintenanceTab(
+                                items = maintenance, odometer = estimated, approx = odo.kmPerDay != null, unit = unit,
+                                onEdit = { editMaintenance = it },
+                                onToggle = { vm.saveMaintenance(it.copy(enabled = !it.enabled)) },
+                                onToggleDone = { vm.saveMaintenance(it.copy(done = !it.done)) },
+                                onTemplate = { vm.addTemplate() },
+                                onAdd = { editMaintenance = MaintenanceItem(vehicleId = vehicleId, title = "") },
+                                onAddOnce = { editMaintenance = MaintenanceItem(vehicleId = vehicleId, title = "", oneTime = true, notifyDays = 3) },
+                                recommended = if (maintenance.none { !it.oneTime }) com.avtojournal.data.Recommendations.forVehicle(maintenance) else emptyList(),
+                                onRecommended = { r ->
+                                    editMaintenance = MaintenanceItem(vehicleId = vehicleId, title = r.title, intervalKm = r.km, intervalMonths = r.months)
+                                },
+                            )
+                            PlanPage.BUDGET -> {
+                                val b = remember(maintenance, documents, records, odo) {
+                                    com.avtojournal.data.Budgets.build(maintenance, documents, records, odo)
+                                }
+                                BudgetView(b, currency) { planPageName = PlanPage.MAINTENANCE.name }
+                            }
+                            PlanPage.COMPLAINTS -> ComplaintsView(
+                                complaints, unit,
+                                onAdd = { editComplaint = com.avtojournal.data.Complaint(vehicleId = vehicleId, text = "", odometer = estimated.takeIf { it > 0 }) },
+                                onEdit = { editComplaint = it },
+                            )
+                        }
+                    }
+                }
                 CarSection.PASSPORT -> PassportTab(v, parts, unit, onSave = { vm.saveVehicle(it) })
                 CarSection.DOCUMENTS -> DocumentsTab(documents, onAdd = { onOpenDocument(null) }) { onOpenDocument(it) }
                 CarSection.TIRES -> TiresTab(
@@ -230,6 +269,10 @@ fun VehicleDetailScreen(
                 )
                 CarSection.PARTS -> PartsTab(parts, currency, unit) { onOpenRecord(it) }
                 CarSection.STATS -> StatsTab(v, records, readings, parts, currency, unit)
+                CarSection.MONTH -> MonthTab(
+                    build = { off -> com.avtojournal.data.MonthSummaries.build(records, readings, off) },
+                    vehicle = v, currency = currency, unit = unit,
+                )
                 CarSection.MENU -> Unit
             }
         }
@@ -243,23 +286,45 @@ fun VehicleDetailScreen(
         ) {
             Column(Modifier.padding(bottom = 24.dp)) {
                 val others = CarSection.entries.filter { it !in slots && it != CarSection.MENU }
-                if (others.isNotEmpty()) {
-                    MenuHeader("Разделы")
-                    others.forEach { s ->
+                others.groupBy { it.group }.forEach { (g, list) ->
+                    MenuHeader(g)
+                    list.forEach { s ->
                         MenuRow(s.icon, s.title) {
                             menu = false; select(s)
                         }
                     }
-                    HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 }
-                MenuHeader("Действия")
+                MenuHeader("Продажа")
                 MenuRow(Icons.Filled.PictureAsPdf, "PDF-отчёт для продажи") { menu = false; showReport = true }
+                HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                MenuHeader("Действия")
                 MenuRow(Icons.Filled.Speed, "Обновить пробег") { menu = false; showOdometer = true }
                 MenuRow(Icons.Filled.Edit, "Изменить автомобиль") { menu = false; onEdit() }
                 MenuRow(Icons.Filled.Dashboard, "Настроить нижнюю панель", accent = true) { menu = false; onNavSettings() }
                 MenuRow(Icons.Filled.Delete, "Удалить автомобиль", danger = true) { menu = false; confirmDelete = true }
             }
         }
+    }
+
+    // ---------- окно «+» ----------
+    if (addSheet) {
+        AddSheet(
+            onRecord = { t -> addSheet = false; onAddRecord(t.name) },
+            onComplaint = { addSheet = false; editComplaint = com.avtojournal.data.Complaint(vehicleId = vehicleId, text = "", odometer = estimated.takeIf { it > 0 }) },
+            onOil = { addSheet = false; oilDialog = true },
+            onDismiss = { addSheet = false },
+        )
+    }
+    editComplaint?.let { c ->
+        ComplaintDialog(
+            initial = c, exists = complaints.any { it.id == c.id }, unit = unit,
+            onSave = { vm.saveComplaint(it); editComplaint = null },
+            onDelete = { vm.deleteComplaint(c.id); editComplaint = null },
+            onDismiss = { editComplaint = null },
+        )
+    }
+    if (oilDialog) {
+        OilDialog(estimated, unit, currency, onSave = { l, c, o -> vm.addOil(l, c, o); oilDialog = false }, onDismiss = { oilDialog = false })
     }
 
     // ---------- диалоги ----------
@@ -352,9 +417,9 @@ private fun MenuRow(
 }
 
 /** Что скоро нужно сделать: самые срочные пункты регламента, документы и напоминания. */
-private data class SoonItem(val title: String, val value: String, val overdue: Boolean, val section: CarSection, val order: Int)
+data class SoonItem(val title: String, val value: String, val overdue: Boolean, val section: CarSection, val order: Int)
 
-private fun soonItems(
+fun soonItems(
     maintenance: List<MaintenanceItem>,
     documents: List<CarDocument>,
     odometer: Int,
@@ -390,10 +455,6 @@ private fun soonItems(
 
 @Composable
 private fun JournalTab(
-    vehicle: Vehicle,
-    odo: OdometerInfo,
-    estimated: Int,
-    soon: List<SoonItem>,
     records: List<CarRecord>,
     photoCounts: Map<String, Int>,
     parts: List<PartWithRecord>,
@@ -401,10 +462,7 @@ private fun JournalTab(
     currency: String,
     unit: String,
     symbolOf: (String) -> String,
-    onPhoto: () -> Unit,
-    onOdometer: () -> Unit,
     onOpenRecord: (String) -> Unit,
-    onSoon: (CarSection) -> Unit,
 ) {
     var filter by rememberSaveable { mutableStateOf<RecordType?>(null) }
     var periodName by rememberSaveable { mutableStateOf(Period.ALL.name) }
@@ -420,60 +478,7 @@ private fun JournalTab(
                     p.part.partNumber.lowercase().contains(q) || p.part.shop.lowercase().contains(q)
             })
     }
-    val container = LocalAppContainer.current
-
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
-        if (q.isEmpty()) {
-            // ---- карточка пробега ----
-            item(key = "hero") {
-                Row(
-                    Modifier
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.clickable(onClick = onPhoto)) { VehiclePhoto(vehicle, container.photos, 56.dp) }
-                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                        Text("Пробег", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        AutoSizeText(
-                            if (odo.hasData) "${Fmt.number(odo.lastOdometer)} $unit" else "не указан",
-                            style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
-                            minSize = 14.sp,
-                        )
-                        val sub = listOfNotNull(
-                            if (odo.hasData && estimated - odo.lastOdometer >= 50) "сейчас ~${Fmt.number(estimated)}" else null,
-                            vehicle.plate.ifBlank { null },
-                        ).joinToString(" · ")
-                        if (sub.isNotBlank()) {
-                            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    Button(
-                        onClick = onOdometer,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.primary,
-                        ),
-                    ) { Text("Обновить", fontWeight = FontWeight.SemiBold) }
-                }
-            }
-            // ---- «Скоро» ----
-            if (soon.isNotEmpty()) {
-                item(key = "soon") {
-                    Row(
-                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        soon.take(2).forEach { s -> SoonCard(s, Modifier.weight(1f)) { onSoon(s.section) } }
-                        if (soon.size == 1) Spacer(Modifier.weight(1f))
-                    }
-                }
-            }
-        }
         item(key = "filters") {
             val usedTypes = RecordType.entries.filter { t -> records.any { it.type == t } }
             if (records.isNotEmpty()) {

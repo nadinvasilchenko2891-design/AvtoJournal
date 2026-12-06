@@ -121,12 +121,13 @@ fun RecordEditScreen(
     vehicleId: String,
     recordId: String?,
     copyFromId: String?,
+    initialType: String? = null,
     onDone: () -> Unit,
     onRepeat: (String) -> Unit,
 ) {
     val container = LocalAppContainer.current
     val ctx = LocalContext.current
-    val vm = appViewModel { RecordEditViewModel(it.repository, it.photos, it.files, it.settings, vehicleId, recordId, copyFromId) }
+    val vm = appViewModel { RecordEditViewModel(it.repository, it.photos, it.files, it.settings, vehicleId, recordId, copyFromId, initialType) }
     val f = vm.form
     val main = container.settings.currency.value
     val unit = container.settings.distanceUnit.value
@@ -335,6 +336,15 @@ fun RecordEditScreen(
                     if (info.isNotEmpty()) Text(info.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
                 }
 
+                if (f.type == RecordType.OIL) {
+                    OutlinedTextField(
+                        value = f.liters, onValueChange = { vm.form = f.copy(liters = it.decimalInput()) },
+                        label = { Text("Долито масла") }, suffix = { Text("л") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    )
+                }
+
                 // ---------- Место ----------
                 val kind = Places.kindFor(f.type)
                 PlaceField(
@@ -370,6 +380,16 @@ fun RecordEditScreen(
                             "Добавьте коды с экрана сканера. Описание сохранится — в следующий раз подставится само.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                }
+
+                // ---------- Жалобы к мастеру ----------
+                if (f.type in serviceTypes && vm.complaints.isNotEmpty()) {
+                    SectionTitle("Решает жалобы")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        vm.complaints.forEach { c ->
+                            FilterChip(selected = c.id in vm.resolved, onClick = { vm.toggleComplaint(c.id) }, label = { Text(c.text) })
+                        }
                     }
                 }
 

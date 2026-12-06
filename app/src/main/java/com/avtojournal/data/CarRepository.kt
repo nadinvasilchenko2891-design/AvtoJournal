@@ -30,6 +30,7 @@ class CarRepository(
     private val placeDao = db.placeDao()
     private val attachmentDao = db.attachmentDao()
     private val codeDao = db.codeDao()
+    private val complaintDao = db.complaintDao()
 
     // ---------- Всё сразу (для «Гаража») ----------
     fun observeAllRecords(): Flow<List<CarRecord>> = recordDao.observeAll()
@@ -59,6 +60,7 @@ class CarRepository(
         val attachments = attachmentDao.getByOwners(recordIds + docs.map { it.id })
         db.withTransaction {
             if (attachments.isNotEmpty()) attachmentDao.deleteAll(attachments)
+            complaintDao.deleteByVehicle(id)
             vehicleDao.delete(v) // всё остальное удалится каскадно
         }
         files.forEach(photos::delete)
@@ -96,9 +98,22 @@ class CarRepository(
         attachments: List<Attachment>? = null,
         removedAttachments: List<Attachment> = emptyList(),
         kits: Map<String, List<KitPart>> = emptyMap(),
+        resolvedComplaints: Set<String>? = null,
     ) {
         db.withTransaction {
             recordDao.upsert(record.copy(updatedAt = now()))
+            // жалобы, которые решила эта запись
+            if (resolvedComplaints != null) {
+                val t = now()
+                complaintDao.getByRecord(record.id).filter { it.id !in resolvedComplaints }.forEach {
+                    complaintDao.upsert(it.copy(resolved = false, resolvedRecordId = null, resolvedDate = null, updatedAt = t))
+                }
+                resolvedComplaints.forEach { cid ->
+                    complaintDao.get(cid)?.let {
+                        complaintDao.upsert(it.copy(resolved = true, resolvedRecordId = record.id, resolvedDate = record.date, updatedAt = t))
+                    }
+                }
+            }
             if (addedPhotos.isNotEmpty()) photoDao.upsertAll(addedPhotos)
             if (removedPhotos.isNotEmpty()) photoDao.deleteAll(removedPhotos)
             if (removedParts.isNotEmpty()) partDao.deleteAll(removedParts)
@@ -147,6 +162,9 @@ class CarRepository(
         val att = attachmentDao.getByOwner(id)
         db.withTransaction {
             attachmentDao.deleteByOwner(id)
+            complaintDao.getByRecord(id).forEach {
+                complaintDao.upsert(it.copy(resolved = false, resolvedRecordId = null, resolvedDate = null, updatedAt = now()))
+            }
             recordDao.delete(id)
         }
         photoFiles.forEach(photos::delete)
@@ -163,6 +181,13 @@ class CarRepository(
         }
         return recs.size to dup
     }
+
+    // ---------- Жалобы к мастеру ----------
+    fun observeComplaints(vehicleId: String): Flow<List<Complaint>> = complaintDao.observeByVehicle(vehicleId)
+    suspend fun getOpenComplaints(vehicleId: String): List<Complaint> = complaintDao.getOpen(vehicleId)
+    suspend fun getComplaintsByRecord(recordId: String): List<Complaint> = complaintDao.getByRecord(recordId)
+    suspend fun saveComplaint(c: Complaint) = complaintDao.upsert(c.copy(updatedAt = now()))
+    suspend fun deleteComplaint(id: String) = complaintDao.delete(id)
 
     // ---------- Регламент (регулярные и разовые пункты) ----------
     fun observeMaintenance(vehicleId: String): Flow<List<MaintenanceItem>> = maintenanceDao.observeByVehicle(vehicleId)

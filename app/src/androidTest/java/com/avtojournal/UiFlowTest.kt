@@ -128,6 +128,12 @@ class UiFlowTest {
         }
     }
 
+    /** Прокрутить ленивый список до текста (элемент мог быть ещё не показан). */
+    private fun lazyScroll(text: String) {
+        rule.waitForIdle()
+        runCatching { rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text, substring = true)) }
+    }
+
     private fun addFuel(odo: String, liters: String, cost: String) {
         click("Новая запись")
         click("Заправка")
@@ -196,10 +202,14 @@ class UiFlowTest {
         shot("garage")
         click("Тестовая Октавия")
         waitFor("Журнал")
-        shot("vehicle_journal_empty")
+        waitFor("Нажмите «+» внизу", substring = true)
+        shot("home_empty")
 
-        // 4. Регламент — типовой список (раздел на нижней панели)
-        tab("Регламент")
+        // 4. План → Регламент: рекомендуемые пункты и типовой список
+        tab("План")
+        waitFor("Знаете, когда менять масло?")
+        shot("plan_recommended")
+        lazyScroll("Добавить типовой регламент")
         click("Добавить типовой регламент")
         waitFor("Моторное масло и масляный фильтр")
         shot("maintenance")
@@ -207,7 +217,9 @@ class UiFlowTest {
         // 5. Запись ТО с запчастью и отметкой регламента — через большую «+»
         tab("Журнал")
         click("Новая запись")
-        click("ТО")
+        waitFor("Что записать?")
+        shot("add_sheet")
+        click("ТО, ремонт, покупка")
         type("Сумма", "1500")
         type("Пробег", "100500")
         type("Название работ / покупки", "Замена масла")
@@ -261,7 +273,7 @@ class UiFlowTest {
         shot("journal_with_records")
 
         // 7. Регламент пересчитался от записи
-        tab("Регламент")
+        tab("План")
         waitFor("Следующее", substring = true)
         shot("maintenance_after_service")
 
@@ -278,6 +290,7 @@ class UiFlowTest {
         // 8a. Диагностика: код ошибки, валюта, место
         tab("Журнал")
         click("Новая запись")
+        click("ТО, ремонт, покупка")
         click("Диагностика")
         type("Сумма", "200")
         clickDesc("Валюта")
@@ -297,6 +310,30 @@ class UiFlowTest {
         waitFor("200 лей", substring = true)
         waitFor("470 ₴", substring = true)
         shot("journal_currency")
+
+        // 8b. Жалоба к мастеру и долив масла — через «+»
+        click("Новая запись")
+        click("Жалоба")
+        type("Что беспокоит", "Стук справа на кочках")
+        save()
+        click("Новая запись")
+        click("Долив масла")
+        type("Сколько долили", "0,5")
+        save()
+        waitFor("Долив масла")
+        tab("План")
+        click("Жалобы · 1")
+        waitFor("Стук справа на кочках")
+        shot("plan_complaints")
+        click("Бюджет")
+        waitFor("Бюджет на 12 месяцев")
+        shot("plan_budget")
+        click("Регламент")
+
+        // 8c. Главная: пробег, жалобы в «Скоро»
+        tab("Главная")
+        waitFor("Жалобы к мастеру")
+        shot("home")
 
         // 9. Документ
         tab("Документы")
@@ -341,8 +378,14 @@ class UiFlowTest {
         waitFor("СТО Кишинёв")
         shot("stats_places")
 
-        // 13. Обновление пробега с карточки журнала
-        tab("Журнал")
+        // 12a. Итоги месяца
+        fromMenu("Итоги месяца")
+        waitFor("Потрачено")
+        waitFor("Из чего сложилось")
+        shot("month_summary")
+
+        // 13. Обновление пробега с Главной
+        tab("Главная")
         click("Обновить")
         type("Пробег с приборной панели", "101500")
         save()
@@ -363,7 +406,7 @@ class UiFlowTest {
         // 15. Настройка нижней панели: в ячейку 2 ставим «Шины»
         fromMenu("Настроить нижнюю панель")
         waitFor("Ячейка 1 — выберите раздел")
-        clickDesc("Ячейка 2: Регламент")
+        clickDesc("Ячейка 2: Журнал")
         click("Шины")
         waitFor("Ячейка 2: Шины")
         shot("nav_settings")
@@ -371,14 +414,14 @@ class UiFlowTest {
         tab("Шины")
         waitFor("на машине", substring = true)
         shot("custom_nav_tires")
-        // Регламент теперь в меню
-        fromMenu("Регламент")
-        waitFor("Следующее", substring = true)
+        // Журнал теперь в меню
+        fromMenu("Журнал")
+        waitFor("Замена масла")
         // вернуть как было
         fromMenu("Настроить нижнюю панель")
         click("По умолчанию")
         click("Готово")
-        tab("Регламент")
+        tab("План")
 
         // 16. Настройки
         clickDesc("Назад")
