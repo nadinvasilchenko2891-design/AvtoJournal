@@ -13,6 +13,7 @@ import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -233,7 +234,6 @@ class UiFlowTest {
         type("Пробег", "100500")
         type("Название работ / покупки", "Замена масла")
         click("Карта")
-        waitFor("__debug_dump__", timeout = 500)
         click("Моторное масло и масляный фильтр")
         click("Запчасть", substring = true)
         type("Название *", "Масляный фильтр")
@@ -246,6 +246,8 @@ class UiFlowTest {
         click("Готово")
         waitFor("Масляный фильтр")
         waitFor("Итого")
+        rule.onNodeWithText("Карта").scrollSafe()
+        rule.waitUntil(3_000) { rule.onAllNodes(hasText("Карта") and isSelected()).fetchSemanticsNodes().isNotEmpty() }
         shot("record_edit")
         save()
         waitFor("Замена масла")
