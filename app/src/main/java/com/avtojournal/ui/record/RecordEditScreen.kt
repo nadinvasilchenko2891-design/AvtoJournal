@@ -135,7 +135,8 @@ fun RecordEditScreen(
     // ---- голос и фото ----
     val hi = androidx.compose.ui.graphics.Color(0xFFFFF6D6)
     val hiColors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(unfocusedContainerColor = hi, focusedContainerColor = hi)
-    fun fieldColors(key: String) = if (key in vm.filled) hiColors else androidx.compose.material3.OutlinedTextFieldDefaults.colors()
+    val defColors = androidx.compose.material3.OutlinedTextFieldDefaults.colors()
+    fun fieldColors(key: String) = if (key in vm.filled) hiColors else defColors
     val voice = com.avtojournal.input.rememberVoiceInput { vm.applyVoice(it) }
     var scanKind by rememberSaveable { mutableStateOf<String?>(null) }
     var scanUri by rememberSaveable { mutableStateOf<String?>(null) }
