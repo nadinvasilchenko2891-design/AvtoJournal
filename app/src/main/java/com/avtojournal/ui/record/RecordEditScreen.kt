@@ -416,9 +416,12 @@ fun RecordEditScreen(
                         pays.forEach { m ->
                             FilterChip(
                                 selected = f.paymentMethod == m,
-                                onClick = { vm.form = vm.form.copy(paymentMethod = if (vm.form.paymentMethod == m) "" else m) },
+                                onClick = { vm.form = vm.form.copy(paymentMethod = m) },
                                 label = { Text(m) },
                             )
+                        }
+                        if (f.paymentMethod.isNotBlank()) {
+                            TextButton(onClick = { vm.form = vm.form.copy(paymentMethod = "") }) { Text("Сбросить") }
                         }
                     }
                 }
