@@ -259,7 +259,8 @@ object CsvImport {
             val cells = split(line, delim)
             val header = headerMap(cells)
             if (header != null) { cols = header; continue }
-            val c = cols ?: run {
+            val c = cols
+            if (c == null) {
                 // строка-название раздела без «#» («Заправки», «Refuelling»)
                 if (cells.count { it.isNotBlank() } == 1) sectionType(cells.first { it.isNotBlank() })?.let { section = it }
                 continue
