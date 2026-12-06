@@ -153,6 +153,17 @@ class CarRepository(
         att.forEach { files?.delete(it.fileName) }
     }
 
+    /** Импорт записей из CSV в машину. Возвращает (добавлено, пропущено повторов). */
+    suspend fun importCsv(vehicleId: String, rows: List<CsvRow>): Pair<Int, Int> {
+        val (recs, dup) = CsvImport.toRecords(rows, vehicleId, recordDao.getByVehicle(vehicleId))
+        db.withTransaction {
+            recs.forEach { recordDao.upsert(it) }
+            recs.map { it.place.trim() to Places.kindFor(it.type) }.distinctBy { it.first.lowercase() }
+                .forEach { (n, k) -> ensurePlace(n, k) }
+        }
+        return recs.size to dup
+    }
+
     // ---------- Регламент (регулярные и разовые пункты) ----------
     fun observeMaintenance(vehicleId: String): Flow<List<MaintenanceItem>> = maintenanceDao.observeByVehicle(vehicleId)
     suspend fun getMaintenance(vehicleId: String): List<MaintenanceItem> = maintenanceDao.getByVehicle(vehicleId)

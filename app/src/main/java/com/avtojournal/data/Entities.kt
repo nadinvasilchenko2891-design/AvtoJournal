@@ -57,6 +57,9 @@ data class Vehicle(
     // ---- v3 ----
     /** Паспорт машины: список «поле — значение» в JSON (см. PassportField). */
     val passportJson: String = "",
+    // ---- v4 ----
+    /** Объём бака, л — для запаса хода и проверки «залито больше бака». */
+    val tankVolume: Double? = null,
 ) {
     val isBiFuel: Boolean get() = secondFuel.isNotBlank()
     fun fuelName(kind: Int): String =
@@ -112,6 +115,9 @@ data class CarRecord(
     val diagSystem: String = "",
     /** Диагностика: чем сканировали (VCDS, ELM327…). */
     val diagTool: String = "",
+    // ---- v4 ----
+    /** Заправка: прошлую заправку забыли записать — расход за этот участок не считаем. */
+    val missedPrevious: Boolean = false,
 ) {
     val isForeign: Boolean get() = currency.isNotBlank() && amountOriginal != null
     fun doneItems(): Set<String> = doneItemIds.split(',').filter { it.isNotBlank() }.toSet()

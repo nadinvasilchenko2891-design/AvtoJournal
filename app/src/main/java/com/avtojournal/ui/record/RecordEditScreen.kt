@@ -155,9 +155,16 @@ fun RecordEditScreen(
     }
     LaunchedEffect(vm.justAdded) { vm.justAdded?.let { editFile = it; vm.justAdded = null } }
 
-    fun finish(msg: String?) {
-        if (msg != null) Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
-        onDone()
+    var issues by remember { mutableStateOf<List<com.avtojournal.data.CheckIssue>>(emptyList()) }
+    var report by remember { mutableStateOf<com.avtojournal.data.FillReport?>(null) }
+
+    fun finish(r: com.avtojournal.data.FillReport?) {
+        if (r != null) report = r else onDone()
+    }
+
+    fun trySave() {
+        val found = vm.checks()
+        if (found.isEmpty()) vm.save(::finish) else issues = found
     }
 
     Scaffold(
@@ -181,7 +188,7 @@ fun RecordEditScreen(
                 },
             )
         },
-        bottomBar = { com.avtojournal.ui.SaveBar("Сохранить запись", vm.canSave) { vm.save(::finish) } },
+        bottomBar = { com.avtojournal.ui.SaveBar("Сохранить запись", vm.canSave) { trySave() } },
     ) { padding ->
         if (!vm.loaded) return@Scaffold
         val isFuel = f.type == RecordType.FUEL
@@ -313,6 +320,13 @@ fun RecordEditScreen(
                         Checkbox(checked = f.fullTank, onCheckedChange = { vm.form = f.copy(fullTank = it) })
                         Text("Заправил до полного бака")
                     }
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { vm.form = f.copy(missedPrevious = !f.missedPrevious) }) {
+                        Checkbox(checked = f.missedPrevious, onCheckedChange = { vm.form = f.copy(missedPrevious = it) })
+                        Column {
+                            Text("Пропустил прошлую заправку")
+                            Text("расход за этот участок не посчитается", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                     val liters = parseDouble(f.liters)
                     val cost = parseDouble(f.amount)
                     val info = ArrayList<String>()
@@ -422,6 +436,26 @@ fun RecordEditScreen(
         }
     }
 
+    if (issues.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { issues = emptyList() },
+            title = { Text("Проверьте данные") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    issues.forEach { Text(it.text) }
+                    if (f.type == RecordType.FUEL) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { vm.form = vm.form.copy(missedPrevious = !vm.form.missedPrevious) }) {
+                            Checkbox(checked = vm.form.missedPrevious, onCheckedChange = { vm.form = vm.form.copy(missedPrevious = it) })
+                            Text("Пропустил прошлую заправку")
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { issues = emptyList(); vm.save(::finish) }) { Text("Всё верно") } },
+            dismissButton = { TextButton(onClick = { issues = emptyList() }) { Text("Исправить") } },
+        )
+    }
+    report?.let { r -> FillReportDialog(r, main, unit) { report = null; onDone() } }
     if (confirmDelete) {
         ConfirmDialog(
             title = "Удалить запись?",
@@ -469,6 +503,65 @@ fun RecordEditScreen(
             onDelete = { vm.removeAttachment(a); editFile = null },
             onDismiss = { editFile = null },
         )
+    }
+}
+
+@Composable
+private fun FillReportDialog(r: com.avtojournal.data.FillReport, cur: String, unit: String, onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = {
+            Column {
+                Text("Заправка сохранена", style = MaterialTheme.typography.labelLarge, color = Color(0xFF2E7D32))
+                Text(if (r.consumption != null) "Между заправками" else "Готово")
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (r.consumption != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ReportTile("Расход", Fmt.decimal(r.consumption), "л/100 $unit", Modifier.weight(1f))
+                        r.costPerKm?.let { ReportTile("1 $unit", Fmt.money2(it, cur), "топливо", Modifier.weight(1f)) }
+                    }
+                    if (r.km != null) ReportLine("Проехал", "${Fmt.number(r.km)} $unit" + (r.days?.let { " за $it дн." } ?: ""))
+                    r.vsAvg?.let { v ->
+                        ReportLine(
+                            "Сравнение",
+                            when (v) { 1 -> "выше последних 5 (${Fmt.decimal(r.avg5 ?: 0.0)})"; -1 -> "ниже последних 5 (${Fmt.decimal(r.avg5 ?: 0.0)})"; else -> "на уровне последних 5" },
+                            when (v) { 1 -> Color(0xFFC2410C); -1 -> Color(0xFF2E7D32); else -> Color(0xFF2E7D32) },
+                        )
+                    }
+                } else {
+                    Text(
+                        when {
+                            r.missedPrevious -> "Отмечено «пропустил прошлую заправку» — расход за этот участок не считаем. Со следующего полного бака всё посчитается."
+                            r.first -> "Первая заправка сохранена. Расход появится после следующей заправки до полного бака."
+                            r.notFull -> "Заправка не до полного — расход посчитается при следующем полном баке."
+                            else -> "Расход посчитается после следующей заправки до полного бака."
+                        }
+                    )
+                }
+                r.nextInDays?.let { ReportLine("Следующая", "примерно через $it дн.") }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Понятно") } },
+    )
+}
+
+@Composable
+private fun ReportTile(label: String, value: String, sub: String, modifier: Modifier) {
+    Column(modifier.clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(10.dp)) {
+        Text(label, style = MaterialTheme.typography.bodySmall)
+        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text(sub, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun ReportLine(label: String, value: String, color: Color = Color.Unspecified) {
+    Row {
+        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        Text(value, fontWeight = FontWeight.SemiBold, color = color)
     }
 }
 

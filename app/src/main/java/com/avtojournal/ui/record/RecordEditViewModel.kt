@@ -16,7 +16,10 @@ import com.avtojournal.data.CarRepository
 import com.avtojournal.data.CodeDraft
 import com.avtojournal.data.CodeWithRecord
 import com.avtojournal.data.ErrorCodes
-import com.avtojournal.data.Fuel
+import com.avtojournal.data.CheckIssue
+import com.avtojournal.data.Checks
+import com.avtojournal.data.FillReport
+import com.avtojournal.data.FillReports
 import com.avtojournal.data.Installed
 import com.avtojournal.data.KitPart
 import com.avtojournal.data.Kits
@@ -53,6 +56,7 @@ data class RecordForm(
     val rate: String = "",
     val diagSystem: String = "",
     val diagTool: String = "",
+    val missedPrevious: Boolean = false,
 )
 
 class RecordEditViewModel(
@@ -107,6 +111,7 @@ class RecordEditViewModel(
     private var codeHistory: List<CodeWithRecord> = emptyList()
 
     private var history: List<CarRecord> = emptyList()
+    private var odoInfo: com.avtojournal.data.OdometerInfo? = null
     private var partHistory: List<PartWithRecord> = emptyList()
     private var allPartNames: List<String> = emptyList()
     private var allBrands: List<String> = emptyList()
@@ -133,6 +138,7 @@ class RecordEditViewModel(
             allBrands = allParts.map { it.brand.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
 
             val info = repo.odometerInfo(vehicleId)
+            odoInfo = info
             lastOdometer = info.lastOdometer
 
             val src = when {
@@ -163,6 +169,7 @@ class RecordEditViewModel(
                     rate = if (src.isForeign) (src.rate ?: 1.0).asInput() else "",
                     diagSystem = src.diagSystem,
                     diagTool = src.diagTool,
+                    missedPrevious = if (isCopy) false else src.missedPrevious,
                 )
                 if (!isCopy) {
                     originalPhotos = repo.getPhotos(src.id)
@@ -325,7 +332,21 @@ class RecordEditViewModel(
     val canSave get() = loaded && importing == 0
     private var saving = false
 
-    fun save(onDone: (String?) -> Unit) = viewModelScope.launch {
+    /** Подозрительные цифры — показываем перед сохранением. */
+    fun checks(): List<CheckIssue> {
+        val f = form
+        val info = odoInfo ?: return emptyList()
+        val foreign = f.currency.isNotBlank()
+        val rate = if (foreign) parseDouble(f.rate)?.takeIf { it > 0 } ?: 1.0 else 1.0
+        return Checks.record(
+            type = f.type, date = f.date, odometer = parseInt(f.odometer),
+            liters = parseDouble(f.liters), cost = total * rate, fuelKind = f.fuelKind,
+            isNew = isNew, info = info, history = history, tankVolume = vehicle?.tankVolume,
+            fmt = { Fmt.number(it) }, money = { Fmt.money2(it, settings.currency.value) },
+        )
+    }
+
+    fun save(onDone: (FillReport?) -> Unit) = viewModelScope.launch {
         if (saving) return@launch
         saving = true
         val f = form
@@ -357,6 +378,7 @@ class RecordEditViewModel(
             doneItemIds = if (isFuel) "" else doneItems.joinToString(","),
             diagSystem = if (f.type == RecordType.DIAG) f.diagSystem.trim() else "",
             diagTool = if (f.type == RecordType.DIAG) f.diagTool.trim() else "",
+            missedPrevious = isFuel && f.missedPrevious,
         )
         val savedParts = if (isFuel) emptyList() else parts.map { it.copy(price = it.price?.let { p -> round2(p * rate) }) }
         val kits = HashMap<String, List<KitPart>>()
@@ -377,19 +399,10 @@ class RecordEditViewModel(
             removedAttachments = removedAtt,
             kits = kits,
         )
-        onDone(if (isFuel) consumptionMessage(record) else null)
+        onDone(if (isFuel) FillReports.build(repo.getRecords(vehicleId), record) else null)
     }
 
     private fun round2(v: Double) = Math.round(v * 100) / 100.0
-
-    /** «Расход 8,2 л/100 км с прошлого полного бака» — сразу после заправки. */
-    private suspend fun consumptionMessage(r: CarRecord): String? {
-        if (!r.fullTank || r.odometer == null) return null
-        val stats = Fuel.stats(repo.getRecords(vehicleId), r.fuelKind)
-        val point = stats.points.lastOrNull { it.first == r.date } ?: return null
-        val name = vehicle?.takeIf { it.isBiFuel }?.fuelName(r.fuelKind)?.let { " ($it)" } ?: ""
-        return "Расход$name: ${Fmt.decimal(point.second)} л/100 км с прошлого полного бака"
-    }
 
     fun delete(onDone: () -> Unit) = viewModelScope.launch {
         if (recordId != null) repo.deleteRecord(recordId)

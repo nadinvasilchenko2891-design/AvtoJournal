@@ -412,6 +412,7 @@ fun SettingsScreen(onBack: () -> Unit, onDirectories: () -> Unit = {}) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            CsvImportSection(enabled)
 
             HorizontalDivider(Modifier.padding(top = 16.dp))
 

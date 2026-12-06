@@ -154,6 +154,12 @@ object Fuel {
         var segKm = 0
         for (f in fills) {
             val odo = f.odometer ?: continue
+            if (f.missedPrevious) {
+                // прошлую заправку забыли записать: участок до этой заправки не считаем
+                lastFull = if (f.fullTank) odo else null
+                acc = 0.0
+                continue
+            }
             if (lastFull == null) {
                 if (f.fullTank) { lastFull = odo; acc = 0.0 }
                 continue

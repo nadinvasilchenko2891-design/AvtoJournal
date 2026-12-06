@@ -1,5 +1,15 @@
 package com.avtojournal.ui.vehicle
 
+import androidx.compose.runtime.remember
+
+import androidx.compose.ui.text.font.FontWeight
+
+import androidx.compose.foundation.shape.RoundedCornerShape
+
+import androidx.compose.foundation.horizontalScroll
+
+import androidx.compose.foundation.border
+
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -76,6 +86,7 @@ data class VehicleForm(
     val baseConsumption: String = "",
     val askOdometer: Boolean = true,
     val odometerPromptDays: String = "14",
+    val tankVolume: String = "",
 )
 
 class VehicleEditViewModel(
@@ -101,6 +112,7 @@ class VehicleEditViewModel(
                     baseConsumption = v.baseConsumption?.asInput().orEmpty(),
                     askOdometer = v.odometerPromptDays > 0,
                     odometerPromptDays = (if (v.odometerPromptDays > 0) v.odometerPromptDays else 14).toString(),
+                    tankVolume = v.tankVolume?.asInput().orEmpty(),
                 )
             }
             loaded = true
@@ -123,14 +135,19 @@ class VehicleEditViewModel(
 
     val canSave get() = form.name.isNotBlank()
 
+    /** Импорт истории из CSV при добавлении машины (выполняется после сохранения). */
+    var pendingImport by mutableStateOf<List<com.avtojournal.data.CsvRow>?>(null)
+    var pendingName by mutableStateOf("")
+    val isNew get() = vehicleId == null
+
     private var saving = false
 
-    fun save(onDone: () -> Unit) = viewModelScope.launch {
+    fun save(onDone: (String?) -> Unit) = viewModelScope.launch {
         if (saving) return@launch
         saving = true
         val f = form
         val base = original ?: Vehicle(name = f.name)
-        repo.saveVehicle(
+        val saved =
             base.copy(
                 name = f.name.trim(),
                 brand = f.brand.trim(),
@@ -145,9 +162,15 @@ class VehicleEditViewModel(
                 secondFuel = if (f.hasLpg) f.secondFuel.trim().ifBlank { "Газ" } else "",
                 baseConsumption = if (f.hasLpg) parseDouble(f.baseConsumption) else null,
                 odometerPromptDays = if (f.askOdometer) (parseInt(f.odometerPromptDays) ?: 14).coerceAtLeast(1) else 0,
+                tankVolume = parseDouble(f.tankVolume)?.takeIf { it > 0 },
             )
-        )
-        onDone()
+        repo.saveVehicle(saved)
+        val rows = pendingImport
+        val msg = if (rows != null && rows.isNotEmpty()) {
+            val (added, dup) = repo.importCsv(saved.id, rows)
+            "Перенесено записей: $added" + if (dup > 0) " (повторов пропущено: $dup)" else ""
+        } else null
+        onDone(msg)
     }
 }
 
@@ -168,6 +191,21 @@ fun VehicleEditScreen(vehicleId: String?, onDone: () -> Unit) {
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) vm.setPhoto(uri)
     }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var csvPreview by remember { mutableStateOf<com.avtojournal.data.CsvParsed?>(null) }
+    val csvPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val p = com.avtojournal.ui.settings.readCsv(ctx, uri)
+            if (p == null || p.rows.isEmpty()) {
+                android.widget.Toast.makeText(ctx, "В файле не найдено записей", android.widget.Toast.LENGTH_LONG).show()
+            } else csvPreview = p
+        }
+    }
+    fun done(msg: String?) {
+        if (msg != null) android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_LONG).show()
+        onDone()
+    }
 
     Scaffold(
         topBar = {
@@ -180,7 +218,7 @@ fun VehicleEditScreen(vehicleId: String?, onDone: () -> Unit) {
                 },
             )
         },
-        bottomBar = { com.avtojournal.ui.SaveBar("Сохранить", vm.canSave && vm.loaded) { vm.save(onDone) } },
+        bottomBar = { com.avtojournal.ui.SaveBar("Сохранить", vm.canSave && vm.loaded) { vm.save(::done) } },
     ) { padding ->
         if (!vm.loaded) return@Scaffold
         Column(
@@ -228,6 +266,17 @@ fun VehicleEditScreen(vehicleId: String?, onDone: () -> Unit) {
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                 )
             }
+            com.avtojournal.ui.SuggestionList(f.brand, com.avtojournal.data.CarModels.brands) {
+                vm.form = vm.form.copy(brand = it.substringBefore(" ("))
+            }
+            val models = com.avtojournal.data.CarModels.models(f.brand)
+            if (models.isNotEmpty() && f.model.isBlank()) {
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    models.forEach { m -> FilterChip(selected = false, onClick = { vm.form = vm.form.copy(model = m) }, label = { Text(m) }) }
+                }
+            } else {
+                com.avtojournal.ui.SuggestionList(f.model, models) { vm.form = vm.form.copy(model = it) }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = f.year, onValueChange = { vm.form = f.copy(year = it.filter(Char::isDigit).take(4)) },
@@ -263,6 +312,15 @@ fun VehicleEditScreen(vehicleId: String?, onDone: () -> Unit) {
                     )
                 }
             }
+
+            OutlinedTextField(
+                value = f.tankVolume,
+                onValueChange = { vm.form = f.copy(tankVolume = it.filter { c -> c.isDigit() || c == '.' || c == ',' }) },
+                label = { Text("Объём бака") }, suffix = { Text("л") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                supportingText = { Text("Нужен для запаса хода и проверки «залито больше бака»") },
+            )
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -320,7 +378,59 @@ fun VehicleEditScreen(vehicleId: String?, onDone: () -> Unit) {
                 value = f.notes, onValueChange = { vm.form = f.copy(notes = it) },
                 label = { Text("Заметки") }, minLines = 3, modifier = Modifier.fillMaxWidth(),
             )
+            if (vm.isNew) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 16.dp)
+                        .border(1.5.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+                        .clickable { csvPicker.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "*/*")) }
+                        .padding(12.dp)
+                ) {
+                    Text("Уже вели учёт в другом приложении?", fontWeight = FontWeight.SemiBold)
+                    val rows = vm.pendingImport
+                    if (rows == null) {
+                        Text(
+                            "Загрузите CSV из Drivvo, Fuelio или своей таблицы — история перенесётся после сохранения.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text("Импорт из файла", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+                    } else {
+                        Text(
+                            "Файл выбран: ${rows.size} записей (${com.avtojournal.ui.settings.csvSummary(rows)}). Перенесутся после сохранения.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        TextButton(onClick = { vm.pendingImport = null }) { Text("Отменить импорт") }
+                    }
+                }
+            }
             Spacer(Modifier.height(32.dp))
+        }
+    }
+    csvPreview?.let { p ->
+        val names = p.vehicleNames
+        if (names.size < 2) {
+            androidx.compose.runtime.LaunchedEffect(p) { vm.pendingImport = p.rows; csvPreview = null }
+        } else {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { csvPreview = null },
+                title = { Text("Какую машину переносим?") },
+                text = {
+                    Column {
+                        names.forEach { n ->
+                            Text(
+                                "$n — ${p.rows.count { it.vehicleName == n }} записей",
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    vm.pendingImport = p.rows.filter { it.vehicleName == n }
+                                    if (vm.form.name.isBlank()) vm.form = vm.form.copy(name = n)
+                                    csvPreview = null
+                                }.padding(vertical = 12.dp),
+                            )
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { csvPreview = null }) { Text("Отмена") } },
+            )
         }
     }
 }

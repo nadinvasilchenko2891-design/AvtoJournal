@@ -70,7 +70,7 @@ class DatabaseTest {
     )
 
     @Test
-    fun migration_1_to_3_keepsAllData() {
+    fun migration_1_to_4_keepsAllData() {
         val name = "migration-test.db"
         ctx.deleteDatabase(name)
         val helper = FrameworkSQLiteOpenHelperFactory().create(
@@ -99,7 +99,7 @@ class DatabaseTest {
 
         // Room откроет базу версии 1, применит миграцию и проверит, что схема в точности совпадает.
         val db = Room.databaseBuilder(ctx, AppDatabase::class.java, name)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3)
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4)
             .build()
         runBlocking {
             val v = db.vehicleDao().get("v1")
@@ -127,6 +127,8 @@ class DatabaseTest {
             assertEquals(false, once.done)
             // v3: новые поля записей
             assertEquals(null, r1.laborCost)
+            assertEquals(false, r1.missedPrevious)
+            assertEquals(null, db.vehicleDao().get("v1")!!.tankVolume)
             assertEquals("", r1.currency)
 
             // Новые таблицы работают
