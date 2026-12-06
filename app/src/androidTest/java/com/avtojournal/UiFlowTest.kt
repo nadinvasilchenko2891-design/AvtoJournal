@@ -423,8 +423,7 @@ class UiFlowTest {
         click("PDF-отчёт для продажи")
         waitFor("Показывать цены")
         shot("pdf_dialog")
-        // «Назад» напрямую клавишей — без ожидания фокуса окна, как в Espresso
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        clickDesc("Закрыть")
         rule.waitForIdle()
         rule.waitUntil(10_000) { rule.onAllNodes(hasText("Показывать цены")).fetchSemanticsNodes().isEmpty() }
 

@@ -68,7 +68,14 @@ fun ReportDialog(vehicle: Vehicle, onDismiss: () -> Unit) {
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("PDF-отчёт") },
+        title = {
+            androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("PDF-отчёт", modifier = Modifier.weight(1f))
+                androidx.compose.material3.IconButton(onClick = { if (!busy) onDismiss() }) {
+                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Close, "Закрыть")
+                }
+            }
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
