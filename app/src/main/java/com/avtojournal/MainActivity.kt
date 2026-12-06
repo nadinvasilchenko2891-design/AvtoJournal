@@ -127,6 +127,12 @@ class MainActivity : FragmentActivity() {
             .build()
         prompt.authenticate(info)
     }
+
+    companion object {
+        const val ACTION_FUEL = "com.avtojournal.ADD_FUEL"
+        const val ACTION_ADD = "com.avtojournal.ADD_RECORD"
+        const val EXTRA_ACTION = "quick_action"
+    }
 }
 
 @androidx.compose.runtime.Composable
@@ -138,11 +144,5 @@ private fun NotificationPermissionRequest() {
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
         if (!granted) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
-    }
-
-    companion object {
-        const val ACTION_FUEL = "com.avtojournal.ADD_FUEL"
-        const val ACTION_ADD = "com.avtojournal.ADD_RECORD"
-        const val EXTRA_ACTION = "quick_action"
     }
 }
