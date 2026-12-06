@@ -324,8 +324,10 @@ class UiFlowTest {
         click("PDF-отчёт для продажи")
         waitFor("Показывать цены")
         shot("pdf_dialog")
-        androidx.test.espresso.Espresso.pressBack()
+        // «Назад» напрямую клавишей — без ожидания фокуса окна, как в Espresso
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         rule.waitForIdle()
+        rule.waitUntil(10_000) { rule.onAllNodes(hasText("Показывать цены")).fetchSemanticsNodes().isEmpty() }
 
         // 15. Настройка нижней панели: в ячейку 2 ставим «Шины»
         fromMenu("Настроить нижнюю панель")
