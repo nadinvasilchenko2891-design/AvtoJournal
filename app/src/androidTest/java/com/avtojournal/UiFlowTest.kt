@@ -233,6 +233,7 @@ class UiFlowTest {
         type("Пробег", "100500")
         type("Название работ / покупки", "Замена масла")
         click("Карта")
+        waitFor("__debug_dump__", timeout = 500)
         click("Моторное масло и масляный фильтр")
         click("Запчасть", substring = true)
         type("Название *", "Масляный фильтр")
