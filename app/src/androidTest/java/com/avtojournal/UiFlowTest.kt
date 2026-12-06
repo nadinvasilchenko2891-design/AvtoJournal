@@ -9,7 +9,9 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -236,6 +238,9 @@ class UiFlowTest {
         click("Один раз")
         type("Что сделать", "Купить щётки")
         save()
+        rule.waitForIdle()
+        // разовые пункты — ниже регулярных: прокручиваем список
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Купить щётки"))
         waitFor("Купить щётки")
         shot("maintenance_one_time")
 
