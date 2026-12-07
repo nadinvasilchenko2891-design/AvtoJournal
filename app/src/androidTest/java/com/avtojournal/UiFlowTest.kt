@@ -76,10 +76,20 @@ class UiFlowTest {
 
     private fun click(text: String, substring: Boolean = false) {
         waitFor(text, substring)
-        rule.onNode(
-            (hasText(text, substring = substring) or hasContentDescription(text, substring = substring)) and hasClickAction()
-        ).scrollSafe().performClick()
-        rule.waitForIdle()
+        val m = (hasText(text, substring = substring) or hasContentDescription(text, substring = substring)) and hasClickAction()
+        // экран мог ещё переключаться (уходит форма, приходит список) — ждём кликабельный узел и повторяем
+        rule.waitUntil(10_000) { rule.onAllNodes(m).fetchSemanticsNodes().size == 1 }
+        var last: Throwable? = null
+        repeat(3) {
+            try {
+                rule.onNode(m).scrollSafe().performClick()
+                rule.waitForIdle()
+                return
+            } catch (e: Throwable) {
+                last = e; Thread.sleep(400); rule.waitForIdle()
+            }
+        }
+        throw last!!
     }
 
     private fun clickDesc(desc: String) {
