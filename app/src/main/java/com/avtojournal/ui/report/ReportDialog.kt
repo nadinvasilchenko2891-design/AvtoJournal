@@ -37,7 +37,7 @@ import java.io.File
 
 /** Выбор содержимого PDF-отчёта, затем «Поделиться» или «Сохранить». */
 @Composable
-fun ReportDialog(vehicle: Vehicle, onDismiss: () -> Unit) {
+fun ReportDialog(vehicle: Vehicle, records: List<com.avtojournal.data.CarRecord>, onDismiss: () -> Unit) {
     val c = LocalAppContainer.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -48,9 +48,7 @@ fun ReportDialog(vehicle: Vehicle, onDismiss: () -> Unit) {
     var maint by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val code by androidx.compose.runtime.produceState<String?>(null, vehicle.id) {
-        value = com.avtojournal.data.HistoryCheck.code(c.repository.getRecords(vehicle.id))
-    }
+    val code = remember(records) { com.avtojournal.data.HistoryCheck.code(records) }
 
     fun options() = ReportOptions(withPrices = prices, withPhotos = photos, withFuel = fuel, withParts = parts, withMaintenance = maint)
     val fileName = "История_${vehicle.name.replace(Regex("[^\\p{L}\\p{N}]+"), "_")}_${Fmt.fileStamp(System.currentTimeMillis())}.pdf"
@@ -87,7 +85,7 @@ fun ReportDialog(vehicle: Vehicle, onDismiss: () -> Unit) {
                     "История обслуживания с проверкой: насколько записям можно доверять и код истории.",
                     style = MaterialTheme.typography.bodySmall,
                 )
-                code?.let { Text("Код истории: $it — будет в отчёте", style = MaterialTheme.typography.labelLarge) }
+                if (records.isNotEmpty()) Text("Код истории: $code — будет в отчёте", style = MaterialTheme.typography.labelLarge)
                 Option("Показывать цены", prices) { prices = it }
                 Option("Фото чеков и деталей", photos) { photos = it }
                 Option("Запчасти (артикулы, магазины)", parts) { parts = it }

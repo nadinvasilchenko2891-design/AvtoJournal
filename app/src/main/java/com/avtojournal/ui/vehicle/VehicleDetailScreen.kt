@@ -381,7 +381,7 @@ fun VehicleDetailScreen(
         TransferDialog(v, records) { showTransfer = false }
     }
     if (showReport && v != null) {
-        ReportDialog(vehicle = v, onDismiss = { showReport = false })
+        ReportDialog(vehicle = v, records = records, onDismiss = { showReport = false })
     }
     val photoFile = v?.photoFile
     if (viewPhoto && photoFile != null) {
