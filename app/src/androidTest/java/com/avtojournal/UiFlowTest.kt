@@ -419,6 +419,7 @@ class UiFlowTest {
         waitFor("205/55 R16", substring = true)
         shot("passport_saved")
         // ничего не меняли — выходим без вопросов
+        lazyScroll("Изменить")
         click("Изменить", substring = true)
         waitFor("Изменение")
         clickDesc("Назад")
