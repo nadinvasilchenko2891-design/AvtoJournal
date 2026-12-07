@@ -396,12 +396,15 @@ class UiFlowTest {
 
         // 11a. Паспорт: «стоит сейчас» из запчастей
         fromMenu("Паспорт автомобиля")
+        waitFor("Характеристики")
+        lazyScroll("MANN W 712/95")
         waitFor("Стоит сейчас — обновляется само")
         waitFor("MANN W 712/95")
         shot("passport")
 
         // 11b. Паспорт: бак не указан → «Изменить» сразу на поле бака, выход без сохранения спрашивает
-        click("+ Укажите — появится запас хода")
+        lazyScroll("Объём бака")
+        click("+ Укажите — появится запас хода", substring = true)
         waitFor("Изменение")
         type("Объём бака", "55")
         click("Размер шин")
@@ -410,14 +413,16 @@ class UiFlowTest {
         waitFor("Вы внесли изменения")
         shot("passport_leave")
         click("Сохранить изменения")
-        waitFor("55 л")
-        waitFor("205/55 R16")
+        lazyScroll("55 л")
+        waitFor("55 л", substring = true)
+        lazyScroll("205/55 R16")
+        waitFor("205/55 R16", substring = true)
         shot("passport_saved")
         // ничего не меняли — выходим без вопросов
         click("Изменить", substring = true)
         waitFor("Изменение")
         clickDesc("Назад")
-        waitFor("Стоит сейчас — обновляется само")
+        waitFor("Характеристики")
 
         // 12. Статистика (теперь в меню): расход должен быть 8 л/100
         fromMenu("Статистика")
