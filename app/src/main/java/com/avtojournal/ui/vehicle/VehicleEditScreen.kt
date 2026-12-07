@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -50,6 +51,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -100,6 +102,14 @@ class VehicleEditViewModel(
         private set
     private var original: Vehicle? = null
 
+    /** Характеристики: «Масло — 5W-30 VW 507.00», «Размер шин — 205/55 R16»… */
+    val specs = androidx.compose.runtime.mutableStateListOf<com.avtojournal.data.PassportField>()
+    private var initialForm = VehicleForm()
+    private var initialSpecs = emptyList<com.avtojournal.data.PassportField>()
+
+    /** Есть несохранённые изменения. */
+    val dirty: Boolean get() = loaded && (form != initialForm || specs.toList() != initialSpecs)
+
     init {
         if (vehicleId != null) viewModelScope.launch {
             repo.getVehicle(vehicleId)?.let { v ->
@@ -115,6 +125,10 @@ class VehicleEditViewModel(
                     odometerPromptDays = (if (v.odometerPromptDays > 0) v.odometerPromptDays else 14).toString(),
                     tankVolume = v.tankVolume?.asInput().orEmpty(),
                 )
+                initialForm = form
+                val sp = com.avtojournal.data.Passport.decode(v.passportJson)
+                specs.addAll(sp)
+                initialSpecs = sp
             }
             loaded = true
         }
@@ -135,6 +149,12 @@ class VehicleEditViewModel(
     }
 
     val canSave get() = form.name.isNotBlank()
+
+    /** «Не сохранять»: убрать только что снятое фото, если его не сохранили. */
+    fun discard() {
+        val p = form.photoFile
+        if (p != null && p != original?.photoFile) photos.delete(p)
+    }
 
     /** Импорт истории из CSV при добавлении машины (выполняется после сохранения). */
     var pendingImport by mutableStateOf<List<com.avtojournal.data.CsvRow>?>(null)
@@ -164,6 +184,7 @@ class VehicleEditViewModel(
                 baseConsumption = if (f.hasLpg) parseDouble(f.baseConsumption) else null,
                 odometerPromptDays = if (f.askOdometer) (parseInt(f.odometerPromptDays) ?: 14).coerceAtLeast(1) else 0,
                 tankVolume = parseDouble(f.tankVolume)?.takeIf { it > 0 },
+                passportJson = com.avtojournal.data.Passport.encode(specs.toList()),
             )
         repo.saveVehicle(saved)
         val rows = pendingImport
@@ -179,7 +200,7 @@ private val fuelTypes = listOf("Бензин", "Дизель", "Газ/бенз�
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun VehicleEditScreen(vehicleId: String?, onDone: () -> Unit) {
+fun VehicleEditScreen(vehicleId: String?, focus: String? = null, onDone: () -> Unit) {
     val container = LocalAppContainer.current
     val vm = appViewModel { VehicleEditViewModel(it.repository, it.photos, vehicleId) }
     val f = vm.form
@@ -203,6 +224,22 @@ fun VehicleEditScreen(vehicleId: String?, onDone: () -> Unit) {
             } else csvPreview = p
         }
     }
+    var askLeave by remember { mutableStateOf(false) }
+    fun leave() { if (vm.dirty) askLeave = true else onDone() }
+    androidx.activity.compose.BackHandler(enabled = vm.dirty) { askLeave = true }
+    val tankFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val specsFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(vm.loaded) {
+        if (vm.loaded) {
+            kotlinx.coroutines.delay(300)
+            runCatching {
+                when (focus) {
+                    PassportFocus.TANK -> tankFocus.requestFocus()
+                    PassportFocus.SPECS -> specsFocus.requestFocus()
+                }
+            }
+        }
+    }
     fun done(msg: String?) {
         if (msg != null) android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_LONG).show()
         onDone()
@@ -211,11 +248,18 @@ fun VehicleEditScreen(vehicleId: String?, onDone: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (vehicleId == null) "Новый автомобиль" else "Редактирование") },
+                title = {
+                    if (vehicleId == null) Text("Новый автомобиль")
+                    else Column {
+                        Text("Паспорт автомобиля")
+                        Text("Изменение", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                },
                 navigationIcon = {
-                    IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") }
+                    IconButton(onClick = ::leave) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") }
                 },
                 actions = {
+                    if (vehicleId != null) TextButton(onClick = { vm.discard(); onDone() }) { Text("Отмена") }
                 },
             )
         },
@@ -305,7 +349,7 @@ fun VehicleEditScreen(vehicleId: String?, onDone: () -> Unit) {
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             )
 
-            SectionTitle("Основное топливо")
+            SectionTitle("Топливо и бак")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 fuelTypes.forEach { t ->
                     FilterChip(
@@ -320,7 +364,7 @@ fun VehicleEditScreen(vehicleId: String?, onDone: () -> Unit) {
                 value = f.tankVolume,
                 onValueChange = { vm.form = vm.form.copy(tankVolume = it.filter { c -> c.isDigit() || c == '.' || c == ',' }) },
                 label = { Text("Объём бака") }, suffix = { Text("л") }, singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).focusRequester(tankFocus),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 supportingText = { Text("Нужен для запаса хода и проверки «залито больше бака»") },
             )
@@ -352,6 +396,9 @@ fun VehicleEditScreen(vehicleId: String?, onDone: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+
+            SectionTitle("Характеристики")
+            SpecsEditor(vm.specs, specsFocus)
 
             SectionTitle("Напоминание обновить пробег")
             Row(
@@ -435,5 +482,54 @@ fun VehicleEditScreen(vehicleId: String?, onDone: () -> Unit) {
                 confirmButton = { TextButton(onClick = { csvPreview = null }) { Text("Отмена") } },
             )
         }
+    }
+    if (askLeave) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { askLeave = false },
+            title = { Text("Вы внесли изменения") },
+            text = { Text("Сохранить их перед выходом?") },
+            confirmButton = {
+                TextButton(enabled = vm.canSave, onClick = { askLeave = false; vm.save(::done) }) { Text("Сохранить изменения") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { askLeave = false }) { Text("Остаться") }
+                    TextButton(onClick = { askLeave = false; vm.discard(); onDone() }) {
+                        Text("Не сохранять", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+        )
+    }
+}
+
+/** Характеристики: заполненные строки + быстрые подсказки + своё поле. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SpecsEditor(specs: androidx.compose.runtime.snapshots.SnapshotStateList<com.avtojournal.data.PassportField>, focus: androidx.compose.ui.focus.FocusRequester) {
+    specs.forEachIndexed { i, f ->
+        OutlinedTextField(
+            value = f.value, onValueChange = { specs[i] = f.copy(value = it) },
+            label = { Text(f.label) }, singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+            trailingIcon = {
+                IconButton(onClick = { specs.removeAt(i) }) { Icon(Icons.Filled.Close, "Убрать «${f.label}»") }
+            },
+        )
+    }
+    val unused = com.avtojournal.data.Passport.suggestedLabels.filter { l -> specs.none { it.label == l } }
+    if (unused.isNotEmpty()) {
+        Text("Добавить строку:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            unused.forEach { l -> FilterChip(selected = false, onClick = { specs.add(com.avtojournal.data.PassportField(l, "")) }, label = { Text(l) }) }
+        }
+    }
+    var custom by remember { mutableStateOf("") }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            custom, { custom = it }, label = { Text("Своя строка (название)") }, singleLine = true,
+            modifier = Modifier.weight(1f).focusRequester(focus),
+        )
+        TextButton(enabled = custom.isNotBlank(), onClick = { specs.add(com.avtojournal.data.PassportField(custom.trim(), "")); custom = "" }) { Text("Добавить") }
     }
 }

@@ -109,7 +109,7 @@ import androidx.compose.ui.unit.sp
 fun VehicleDetailScreen(
     vehicleId: String,
     onBack: () -> Unit,
-    onEdit: () -> Unit,
+    onEdit: (focus: String?) -> Unit,
     onAddRecord: (type: String?, voice: String?, scan: String?) -> Unit,
     onOpenRecord: (String) -> Unit,
     onOpenDocument: (String?) -> Unit,
@@ -222,6 +222,7 @@ fun VehicleDetailScreen(
                         hasRecords = records.isNotEmpty(), unit = unit,
                         onPhoto = { if (v.photoFile != null) viewPhoto = true },
                         onOdometer = { showOdometer = true },
+                        onTank = { onEdit(PassportFocus.TANK) },
                         onSoon = { select(it) },
                         onComplaints = { planPageName = PlanPage.COMPLAINTS.name; select(CarSection.MAINTENANCE) },
                     )
@@ -263,7 +264,7 @@ fun VehicleDetailScreen(
                         }
                     }
                 }
-                CarSection.PASSPORT -> PassportTab(v, parts, unit, onSave = { vm.saveVehicle(it) })
+                CarSection.PASSPORT -> PassportTab(v, parts, unit, estimated, onEdit = onEdit)
                 CarSection.DOCUMENTS -> DocumentsTab(documents, onAdd = { onOpenDocument(null) }) { onOpenDocument(it) }
                 CarSection.TIRES -> TiresTab(
                     tires, estimated, unit,
@@ -314,7 +315,6 @@ fun VehicleDetailScreen(
                 HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 MenuHeader("Действия")
                 MenuRow(Icons.Filled.Speed, "Обновить пробег") { menu = false; showOdometer = true }
-                MenuRow(Icons.Filled.Edit, "Изменить автомобиль") { menu = false; onEdit() }
                 MenuRow(Icons.Filled.Dashboard, "Настроить нижнюю панель", accent = true) { menu = false; onNavSettings() }
                 MenuRow(Icons.Filled.Delete, "Удалить автомобиль", danger = true) { menu = false; confirmDelete = true }
             }

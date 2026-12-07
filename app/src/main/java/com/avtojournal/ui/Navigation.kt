@@ -20,12 +20,13 @@ object Routes {
     const val NAV_SETTINGS = "nav_settings"
     const val DIRECTORIES = "directories"
     const val VEHICLE = "vehicle/{id}"
-    const val VEHICLE_EDIT = "vehicle_edit?id={id}"
+    const val VEHICLE_EDIT = "vehicle_edit?id={id}&focus={focus}"
     const val RECORD_EDIT = "record_edit/{vehicleId}?id={id}&copy={copy}&type={type}&voice={voice}&scan={scan}"
     const val DOCUMENT_EDIT = "document_edit/{vehicleId}?id={id}"
 
     fun vehicle(id: String) = "vehicle/$id"
-    fun vehicleEdit(id: String? = null) = if (id == null) "vehicle_edit" else "vehicle_edit?id=$id"
+    fun vehicleEdit(id: String? = null, focus: String? = null) =
+        if (id == null) "vehicle_edit" else "vehicle_edit?id=$id" + (focus?.let { "&focus=$it" } ?: "")
     fun recordEdit(vehicleId: String, id: String? = null, copyFrom: String? = null, type: String? = null, voice: String? = null, scan: String? = null) = buildString {
         append("record_edit/$vehicleId")
         val params = listOfNotNull(id?.let { "id=$it" }, copyFrom?.let { "copy=$it" }, type?.let { "type=$it" }, voice?.let { "voice=" + android.net.Uri.encode(it) }, scan?.let { "scan=$it" })
@@ -78,9 +79,10 @@ fun AppNavHost(
                 onSettings = { nav.navigate(Routes.SETTINGS) },
             )
         }
-        composable(Routes.VEHICLE_EDIT, arguments = listOf(optional("id"))) { entry ->
+        composable(Routes.VEHICLE_EDIT, arguments = listOf(optional("id"), optional("focus"))) { entry ->
             VehicleEditScreen(
                 vehicleId = entry.arguments?.getString("id"),
+                focus = entry.arguments?.getString("focus"),
                 onDone = { nav.popBackStack() },
             )
         }
@@ -89,7 +91,7 @@ fun AppNavHost(
             VehicleDetailScreen(
                 vehicleId = id,
                 onBack = { nav.popBackStack() },
-                onEdit = { nav.navigate(Routes.vehicleEdit(id)) },
+                onEdit = { f -> nav.navigate(Routes.vehicleEdit(id, f)) },
                 onAddRecord = { t, voice, scan -> nav.navigate(Routes.recordEdit(id, type = t, voice = voice, scan = scan)) },
                 onOpenRecord = { nav.navigate(Routes.recordEdit(id, it)) },
                 onOpenDocument = { nav.navigate(Routes.documentEdit(id, it)) },
@@ -110,6 +112,7 @@ fun AppNavHost(
                     nav.popBackStack()
                     nav.navigate(Routes.recordEdit(vehicleId, copyFrom = fromId))
                 },
+                onTank = { nav.navigate(Routes.vehicleEdit(vehicleId, com.avtojournal.ui.vehicle.PassportFocus.TANK)) },
             )
         }
         composable(Routes.DOCUMENT_EDIT, arguments = listOf(optional("id"))) { entry ->

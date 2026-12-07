@@ -63,7 +63,7 @@ enum class CarSection(val title: String, val icon: ImageVector, val group: Strin
     JOURNAL("Журнал", Icons.Filled.FormatListBulleted, "Машина"),
     MAINTENANCE("План", Icons.Filled.CalendarMonth, "Машина"),
     DOCUMENTS("Документы", Icons.Filled.Description, "Машина"),
-    PASSPORT("Паспорт", Icons.Filled.DirectionsCar, "Машина"),
+    PASSPORT("Паспорт", Icons.Filled.DirectionsCar, "Машина", "Паспорт автомобиля"),
     TIRES("Шины", Icons.Filled.TireRepair, "Машина"),
     PARTS("Запчасти", Icons.Filled.Inventory2, "Машина"),
     STATS("Статистика", Icons.Filled.BarChart, "Анализ"),

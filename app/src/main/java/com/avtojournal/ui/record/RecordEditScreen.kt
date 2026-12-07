@@ -130,6 +130,7 @@ fun RecordEditScreen(
     initialScan: String? = null,
     onDone: () -> Unit,
     onRepeat: (String) -> Unit,
+    onTank: () -> Unit = {},
 ) {
     val container = LocalAppContainer.current
     val ctx = LocalContext.current
@@ -372,6 +373,9 @@ fun RecordEditScreen(
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { vm.form = vm.form.copy(fullTank = !vm.form.fullTank) }) {
                         Checkbox(checked = f.fullTank, onCheckedChange = { vm.form = vm.form.copy(fullTank = it) })
                         Text("Заправил до полного бака")
+                    }
+                    if (vehicle != null && vehicle.tankVolume == null) {
+                        TextButton(onClick = onTank) { Text("+ Укажите объём бака — посчитаю запас хода") }
                     }
                     TextButton(onClick = { scan("fuel") }) {
                         Icon(Icons.Filled.CameraAlt, null, Modifier.size(18.dp)); Text("  Колонка или чек — по фото")

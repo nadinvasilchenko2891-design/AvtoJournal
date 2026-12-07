@@ -1,95 +1,146 @@
 package com.avtojournal.ui.vehicle
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.avtojournal.data.Installed
 import com.avtojournal.data.Passport
-import com.avtojournal.data.PassportField
 import com.avtojournal.data.PartWithRecord
 import com.avtojournal.data.Vehicle
 import com.avtojournal.data.now
 import com.avtojournal.ui.Fmt
+import com.avtojournal.ui.LocalAppContainer
+
+/** Куда сразу поставить курсор при «Изменить». */
+object PassportFocus {
+    const val TANK = "tank"
+    const val SPECS = "specs"
+}
 
 /**
- * Паспорт машины: постоянные данные (VIN, объём масла, размер шин…) +
- * «Стоит сейчас» — последняя установленная запчасть каждого вида, обновляется само по записям.
+ * «Паспорт автомобиля» — всё о машине в одном месте, только для просмотра.
+ * Подпись сверху, значение под ней; «Изменить» открывает ту же раскладку с полями.
  */
 @Composable
-fun PassportTab(vehicle: Vehicle, parts: List<PartWithRecord>, unit: String, onSave: (Vehicle) -> Unit) {
-    var edit by remember { mutableStateOf(false) }
+fun PassportTab(vehicle: Vehicle, parts: List<PartWithRecord>, unit: String, estimated: Int, onEdit: (focus: String?) -> Unit) {
+    val ctx = LocalContext.current
+    val container = LocalAppContainer.current
     val fields = Passport.decode(vehicle.passportJson)
     val installed = remember(parts) { Installed.compute(parts) }
     val t = now()
 
-    LazyColumn(contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
-        item {
-            Row(Modifier.fillMaxWidth()) {
-                Text("Постоянное", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f).padding(top = 12.dp))
-                TextButton(onClick = { edit = true }) { Text("Изменить") }
+    LazyColumn(contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
+        item(key = "head") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                VehiclePhoto(vehicle, container.photos, 64.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(vehicle.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    val sub = listOf("${vehicle.brand} ${vehicle.model}".trim(), vehicle.year?.toString().orEmpty()).filter { it.isNotBlank() }.joinToString(" · ")
+                    if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                FilledTonalButton(onClick = { onEdit(null) }) {
+                    Icon(Icons.Filled.Edit, null, Modifier.size(18.dp)); Text("  Изменить")
+                }
             }
         }
-        item {
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 12.dp, vertical = 6.dp)
-            ) {
-                val rows = listOfNotNull(
-                    vehicle.vin.ifBlank { null }?.let { PassportField("VIN", it) },
-                    listOf(vehicle.brand, vehicle.model, vehicle.year?.toString().orEmpty()).filter { it.isNotBlank() }.joinToString(" ").ifBlank { null }
-                        ?.let { PassportField("Машина", it) },
-                    vehicle.fuelType.ifBlank { null }?.let { PassportField("Топливо", it + (if (vehicle.isBiFuel) " + ${vehicle.secondFuel}" else "")) },
-                ) + fields
-                if (rows.isEmpty()) {
-                    Text(
-                        "Нажмите «Изменить» и впишите то, что нужно знать под рукой: объём и допуск масла, размер и давление шин, артикулы ламп…",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 8.dp),
-                    )
+
+        item(key = "main") {
+            Block("Основное") {
+                Cells(Cell("Марка", vehicle.brand), Cell("Модель", vehicle.model))
+                Cells(Cell("Год", vehicle.year?.toString().orEmpty()), Cell("Гос. номер", vehicle.plate))
+                InfoCell(
+                    "VIN", vehicle.vin, mono = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = vehicle.vin.takeIf { it.isNotBlank() }?.let { vin -> { copy(ctx, vin); Toast.makeText(ctx, "VIN скопирован", Toast.LENGTH_SHORT).show() } },
+                )
+            }
+        }
+
+        item(key = "fuel") {
+            Block("Топливо и бак") {
+                Cells(
+                    Cell("Топливо", vehicle.fuelType),
+                    Cell("ГБО", if (vehicle.isBiFuel) vehicle.secondFuel.ifBlank { "есть" } else "нет"),
+                )
+                if (vehicle.isBiFuel && vehicle.baseConsumption != null) {
+                    InfoCell("Расход без ГБО", "${Fmt.decimal(vehicle.baseConsumption)} л/100", modifier = Modifier.fillMaxWidth())
                 }
-                rows.forEach { f ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(f.label, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                        Text(f.value, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End, modifier = Modifier.weight(1.3f))
+                val tank = vehicle.tankVolume
+                if (tank != null) {
+                    InfoCell("Объём бака", "${Fmt.decimal(tank)} л", modifier = Modifier.fillMaxWidth())
+                } else {
+                    AddCell("Объём бака", "+ Укажите — появится запас хода") { onEdit(PassportFocus.TANK) }
+                }
+            }
+        }
+
+        item(key = "odo") {
+            Block("Пробег") {
+                Cells(
+                    Cell("Сейчас", if (estimated > 0) "~${Fmt.number(estimated)} $unit" else ""),
+                    Cell("При добавлении", vehicle.initialOdometer?.let { "${Fmt.number(it)} $unit" }.orEmpty()),
+                )
+            }
+        }
+
+        item(key = "specs") {
+            Block("Характеристики") {
+                if (fields.isEmpty()) {
+                    AddCell("Масло, шины, код краски…", "+ Добавить характеристики") { onEdit(PassportFocus.SPECS) }
+                } else {
+                    fields.chunked(2).forEach { pair ->
+                        Cells(*pair.map { Cell(it.label, it.value) }.toTypedArray())
                     }
                 }
             }
         }
-        item {
+
+        item(key = "inst_t") {
             Text(
                 "Стоит сейчас — обновляется само",
                 style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(top = 12.dp),
+                modifier = Modifier.padding(top = 6.dp),
             )
         }
         if (installed.isEmpty()) {
-            item {
+            item(key = "inst_e") {
                 EmptyHint("Здесь появятся запчасти из записей журнала: какое масло, фильтр, колодки стоят сейчас и что было до них.")
             }
         }
@@ -98,11 +149,8 @@ fun PassportTab(vehicle: Vehicle, parts: List<PartWithRecord>, unit: String, onS
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp)
             ) {
-                Text(p.name, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    listOf(p.brand, p.partNumber).filter { it.isNotBlank() }.joinToString(" ").ifBlank { p.name },
-                    fontWeight = FontWeight.SemiBold,
-                )
+                Text(p.name, fontWeight = FontWeight.SemiBold)
+                partDetails(p.name, p.brand, p.partNumber)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                 Text(
                     listOfNotNull(
                         "с ${Fmt.date(ip.current.recordDate)}",
@@ -114,7 +162,7 @@ fun PassportTab(vehicle: Vehicle, parts: List<PartWithRecord>, unit: String, onS
                 ip.previous?.let { prev ->
                     val pp = prev.part
                     Text(
-                        "было: " + listOf(pp.brand, pp.partNumber).filter { it.isNotBlank() }.joinToString(" ").ifBlank { pp.name } +
+                        "было: " + (partDetails(pp.name, pp.brand, pp.partNumber) ?: pp.name) +
                             " (с ${Fmt.date(prev.recordDate)} до ${Fmt.date(ip.current.recordDate)})",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -128,41 +176,76 @@ fun PassportTab(vehicle: Vehicle, parts: List<PartWithRecord>, unit: String, onS
                 }
             }
         }
-    }
 
-    if (edit) {
-        PassportDialog(fields, onSave = { onSave(vehicle.copy(passportJson = Passport.encode(it))); edit = false }, onDismiss = { edit = false })
+        if (vehicle.notes.isNotBlank()) {
+            item(key = "notes") {
+                Block("Заметки") { Text(vehicle.notes, modifier = Modifier.padding(4.dp)) }
+            }
+        }
+    }
+}
+
+/** Вторая строка запчасти: производитель и артикул — только если это не повтор названия («MAHLE / MAHLE»). */
+fun partDetails(name: String, brand: String, number: String): String? {
+    val n = name.trim().lowercase()
+    val b = brand.trim().takeIf { it.isNotEmpty() && it.lowercase() != n && !n.contains(it.lowercase()) }
+    val s = listOfNotNull(b, number.trim().ifBlank { null }).joinToString(" ")
+    return s.ifBlank { null }
+}
+
+private fun copy(ctx: Context, text: String) {
+    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    cm.setPrimaryClip(ClipData.newPlainText("VIN", text))
+}
+
+private data class Cell(val label: String, val value: String)
+
+@Composable
+private fun Block(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 6.dp, vertical = 8.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 10.dp, bottom = 2.dp))
+        content()
     }
 }
 
 @Composable
-private fun PassportDialog(initial: List<PassportField>, onSave: (List<PassportField>) -> Unit, onDismiss: () -> Unit) {
-    val rows = remember {
-        mutableStateListOf<PassportField>().apply {
-            addAll(initial)
-            Passport.suggestedLabels.filter { l -> initial.none { it.label == l } }.forEach { add(PassportField(it, "")) }
-        }
+private fun Cells(vararg cells: Cell) {
+    Row(Modifier.fillMaxWidth()) {
+        cells.forEach { c -> InfoCell(c.label, c.value, modifier = Modifier.weight(1f)) }
+        if (cells.size == 1) Spacer(Modifier.weight(1f))
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Паспорт машины") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    "Заполните нужное, пустые поля не показываются. VIN и марка берутся из данных автомобиля.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                rows.forEachIndexed { i, f ->
-                    OutlinedTextField(f.value, { rows[i] = f.copy(value = it) }, label = { Text(f.label) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                }
-                var newLabel by remember { mutableStateOf("") }
-                Row {
-                    OutlinedTextField(newLabel, { newLabel = it }, label = { Text("Своё поле") }, singleLine = true, modifier = Modifier.weight(1f))
-                    TextButton(enabled = newLabel.isNotBlank(), onClick = { rows.add(PassportField(newLabel.trim(), "")); newLabel = "" }) { Text("Добавить") }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { onSave(rows.toList()) }) { Text("Сохранить") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
-    )
+}
+
+@Composable
+private fun InfoCell(label: String, value: String, modifier: Modifier = Modifier, mono: Boolean = false, onClick: (() -> Unit)? = null) {
+    Row(
+        modifier.clip(RoundedCornerShape(10.dp)).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                value.ifBlank { "—" },
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (value.isBlank()) FontWeight.Normal else FontWeight.SemiBold,
+                fontFamily = if (mono) FontFamily.Monospace else null,
+                color = if (value.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        if (onClick != null) Icon(
+            Icons.Filled.ContentCopy, null, Modifier.size(18.dp).semantics { contentDescription = "Скопировать $label" },
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun AddCell(label: String, action: String, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(action, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
+    }
 }

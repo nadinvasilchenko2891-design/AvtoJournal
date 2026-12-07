@@ -116,6 +116,7 @@ fun HomeTab(
     unit: String,
     onPhoto: () -> Unit,
     onOdometer: () -> Unit,
+    onTank: () -> Unit,
     onSoon: (CarSection) -> Unit,
     onComplaints: () -> Unit,
 ) {
@@ -150,9 +151,16 @@ fun HomeTab(
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-                    Text(
-                        range.nextFillDate?.let { "Заправка понадобится ${whenText(it)}" }
-                            ?: if (vehicle.tankVolume == null) "Укажите объём бака в карточке — появится запас хода" else vehicle.plate,
+                    val fill = range.nextFillDate
+                    if (fill == null && vehicle.tankVolume == null) {
+                        Text(
+                            "+ Укажите объём бака — покажу запас хода",
+                            style = MaterialTheme.typography.bodySmall, color = on, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp).clip(RoundedCornerShape(10.dp))
+                                .background(on.copy(alpha = 0.16f)).clickable(onClick = onTank).padding(horizontal = 10.dp, vertical = 10.dp),
+                        )
+                    } else Text(
+                        fill?.let { "Заправка понадобится ${whenText(it)}" } ?: vehicle.plate,
                         style = MaterialTheme.typography.bodySmall, color = on.copy(alpha = 0.9f),
                         modifier = Modifier.weight(1f),
                     )

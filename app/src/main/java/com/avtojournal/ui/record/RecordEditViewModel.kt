@@ -133,6 +133,8 @@ class RecordEditViewModel(
     init {
         viewModelScope.launch {
             vehicle = repo.getVehicle(vehicleId)
+            // объём бака могли указать в паспорте прямо из формы — подхватываем
+            viewModelScope.launch { repo.observeVehicle(vehicleId).collect { v -> if (v != null) vehicle = v } }
             maintenanceItems = repo.getMaintenance(vehicleId)
             history = repo.getRecords(vehicleId).filter { it.id != recordId }
             partHistory = repo.getPartsByVehicle(vehicleId).filter { it.part.recordId != recordId }
