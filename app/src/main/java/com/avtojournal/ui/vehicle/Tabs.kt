@@ -540,11 +540,21 @@ fun PartsTab(parts: List<PartWithRecord>, currency: String, unit: String, onOpen
         item {
             OutlinedTextField(
                 value = query, onValueChange = { query = it },
-                placeholder = { Text("Название, артикул, магазин…") },
+                label = { Text("Поиск запчасти") },
+                placeholder = { Text("Артикул или название") },
                 leadingIcon = { Icon(Icons.Filled.Search, null) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
+            if (query.isNotBlank()) {
+                Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    com.avtojournal.ui.PartSearchButton("", "", query.trim())
+                    Text(
+                        if (filtered.isEmpty()) "в вашей истории не найдено" else "в вашей истории: ${filtered.size}",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
         if (parts.isEmpty()) {
             item { EmptyHint("История запчастей пуста. Добавляйте запчасти в записях журнала (блок «Запчасти») — здесь будет видно, что, где и почём покупали, и до какого числа действует гарантия.") }

@@ -149,8 +149,13 @@ fun PassportTab(vehicle: Vehicle, parts: List<PartWithRecord>, unit: String, est
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp)
             ) {
-                Text(p.name, fontWeight = FontWeight.SemiBold)
-                partDetails(p.name, p.brand, p.partNumber)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(p.name, fontWeight = FontWeight.SemiBold)
+                        partDetails(p.name, p.brand, p.partNumber)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    }
+                    com.avtojournal.ui.PartSearchButton(p.name, p.brand, p.partNumber, compact = true)
+                }
                 Text(
                     listOfNotNull(
                         "с ${Fmt.date(ip.current.recordDate)}",

@@ -393,6 +393,10 @@ class UiFlowTest {
         fromMenu("Запчасти")
         waitFor("Масляный фильтр")
         shot("parts")
+        type("Поиск запчасти", "W 712")
+        waitFor("в вашей истории: 1")
+        waitFor("Найти в магазинах", substring = true)
+        shot("parts_search")
 
         // 11a. Паспорт: «стоит сейчас» из запчастей
         fromMenu("Паспорт автомобиля")
