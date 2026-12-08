@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TireSet::class, OdometerReading::class,
         Place::class, Attachment::class, RecordCode::class, CodeNote::class, Complaint::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -36,7 +36,7 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "avtojournal.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .build()
 
         /**
@@ -199,6 +199,15 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `records` ADD COLUMN `paymentMethod` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /** Версия 6 → 7: мои места связываются с точками общей карты. */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `places` ADD COLUMN `mapId` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `places` ADD COLUMN `lat` REAL")
+                db.execSQL("ALTER TABLE `places` ADD COLUMN `lon` REAL")
             }
         }
     }

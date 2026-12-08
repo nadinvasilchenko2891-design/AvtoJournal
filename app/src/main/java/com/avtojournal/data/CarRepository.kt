@@ -323,6 +323,28 @@ class CarRepository(
         }
     }
 
+    /**
+     * «В мои места» с общей карты: связать точку с уже моим местом или создать новое.
+     * Связь нужна, чтобы на карте показывать мои цены и визиты.
+     */
+    suspend fun linkMapPlace(mp: MapPlace, existing: Place?): Place {
+        val p = if (existing != null) {
+            existing.copy(
+                mapId = mp.id, lat = mp.lat, lon = mp.lon,
+                phone = existing.phone.ifBlank { mp.phone },
+                address = existing.address.ifBlank { mp.address },
+            )
+        } else {
+            Place(
+                name = MapLogic.title(mp) + if (MapLogic.unnamed(mp) && mp.address.isNotBlank()) ", ${mp.address}" else "",
+                kind = MapKinds.toLocalKind(mp.kind), phone = mp.phone, address = mp.address,
+                mapId = mp.id, lat = mp.lat, lon = mp.lon,
+            )
+        }
+        savePlace(p)
+        return p
+    }
+
     suspend fun deletePlace(id: String) = placeDao.delete(id)
 
     /** Объединить дубликаты: старые записи переписываются на название [keep]. */

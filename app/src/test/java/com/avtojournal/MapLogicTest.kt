@@ -1,0 +1,90 @@
+package com.avtojournal
+
+import com.avtojournal.data.CarRecord
+import com.avtojournal.data.MapKinds
+import com.avtojournal.data.MapLogic
+import com.avtojournal.data.MapPlace
+import com.avtojournal.data.MapPlacesResponse
+import com.avtojournal.data.Place
+import com.avtojournal.data.PlaceKind
+import com.avtojournal.data.RecordType
+import com.avtojournal.data.Vehicle
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MapLogicTest {
+    private val okko = MapPlace("osm:node/1", "fuel", name = "OKKO", openingHours = "24/7", fuels = listOf("ДТ", "А-95"), lat = 45.3556, lon = 28.8408)
+    private val noName = MapPlace("osm:node/2", "fuel", fuels = listOf("А-95"), lat = 45.3511, lon = 28.8371)
+    private val wog = MapPlace("osm:node/3", "fuel", brand = "WOG", fuels = listOf("ДТ"), lat = 45.3866, lon = 28.8527)
+    private val sto = MapPlace("osm:way/4", "car_repair", name = "Мотор", services = listOf("дизель"), lat = 45.36, lon = 28.83)
+
+    @Test
+    fun parsesServerJson() {
+        val text = """{"items":[{"id":"osm:node/7","kind":"fuel","name":"OKKO","brand":"OKKO","phone":"","website":"x",
+            "opening_hours":"24/7","address":"","services":["круглосуточно"],"fuels":["ДТ","Газ"],"lat":45.35,"lon":28.84,"distance_m":629,"extra":1}]}"""
+        val r = Json { ignoreUnknownKeys = true }.decodeFromString(MapPlacesResponse.serializer(), text).items.single()
+        assertEquals("24/7", r.openingHours)
+        assertEquals(629, r.distanceM)
+        assertEquals(listOf("ДТ", "Газ"), r.fuels)
+    }
+
+    @Test
+    fun titlesAndHours() {
+        assertEquals("OKKO", MapLogic.title(okko))
+        assertEquals("АЗС", MapLogic.title(noName))
+        assertTrue(MapLogic.unnamed(noName))
+        assertEquals("WOG", MapLogic.title(wog))
+        assertEquals("круглосуточно", MapLogic.hours(okko))
+        assertEquals("Пункт пропуска", MapKinds.single("border"))
+        assertEquals(PlaceKind.SHOP, MapKinds.toLocalKind("car_parts"))
+    }
+
+    @Test
+    fun distances() {
+        val d = MapLogic.distanceM(45.3516, 28.8370, 45.3556, 28.8408)
+        assertTrue(d in 500.0..600.0)
+        assertEquals("520 м", MapLogic.distanceText(527.0))
+        assertEquals("4,2 км", MapLogic.distanceText(4187.0))
+        assertEquals("15 км", MapLogic.distanceText(15400.0))
+    }
+
+    @Test
+    fun dieselFirstThenNearest() {
+        val diesel = Vehicle(name = "T", fuelType = "Дизель")
+        val sorted = MapLogic.sortForVehicle(listOf(noName, wog, okko), diesel, 45.3516, 28.8370)
+        assertEquals(listOf("osm:node/1", "osm:node/3", "osm:node/2"), sorted.map { it.id })
+        // бензин: без приоритета дизеля — по расстоянию, но А-95 вперёд
+        val petrol = Vehicle(name = "P", fuelType = "Бензин")
+        assertEquals("osm:node/2", MapLogic.sortForVehicle(listOf(wog, okko, noName), petrol, 45.3516, 28.8370).first().id)
+        assertEquals("ДТ", MapLogic.myFuel(diesel))
+    }
+
+    @Test
+    fun filters() {
+        assertTrue(MapLogic.matches(okko, "24/7", null))
+        assertTrue(!MapLogic.matches(wog, "24/7", null))
+        assertTrue(MapLogic.matches(sto, null, "дизель"))
+        assertTrue(!MapLogic.matches(sto, null, "кузовной ремонт"))
+    }
+
+    @Test
+    fun myPriceAndVisits() {
+        val mine = Place(name = "OKKO Измаил", kind = PlaceKind.FUEL, mapId = "osm:node/1")
+        val recs = listOf(
+            CarRecord(vehicleId = "v", type = RecordType.FUEL, title = "", date = 1000, cost = 2224.0, liters = 40.0, place = "OKKO Измаил"),
+            CarRecord(vehicleId = "v", type = RecordType.FUEL, title = "", date = 2000, cost = 2335.2, liters = 42.0, place = "okko измаил"),
+            CarRecord(vehicleId = "v", type = RecordType.FUEL, title = "", date = 3000, cost = 1000.0, liters = 20.0, place = "WOG"),
+        )
+        val linked = MapLogic.linkedPlace(okko, listOf(mine))
+        assertEquals(mine, linked)
+        assertNull(MapLogic.linkedPlace(wog, listOf(mine)))
+        val (price, date) = MapLogic.myFuelPrice(linked, recs)!!
+        assertEquals(55.6, price, 0.001)
+        assertEquals(2000L, date)
+        assertEquals("55,60", MapLogic.priceLabel(price))
+        assertEquals(2, MapLogic.myVisits(linked, recs).first)
+    }
+}

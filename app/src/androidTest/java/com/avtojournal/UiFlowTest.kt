@@ -41,7 +41,12 @@ import java.io.FileOutputStream
 @RunWith(AndroidJUnit4::class)
 class UiFlowTest {
 
-    @get:Rule
+    @get:Rule(order = 0)
+    val perms: androidx.test.rule.GrantPermissionRule = androidx.test.rule.GrantPermissionRule.grant(
+        android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION,
+    )
+
+    @get:Rule(order = 1)
     val rule = createAndroidComposeRule<MainActivity>()
 
     private val ctx = InstrumentationRegistry.getInstrumentation().targetContext
@@ -503,6 +508,16 @@ class UiFlowTest {
         click("Загранпаспорт")
         waitFor("Готово 1 из 10")
         shot("border")
+
+        // 14e. Общая карта: фильтр АЗС, список с фильтрами топлива, обратно на карту
+        fromMenu("Карта: всё для машины рядом")
+        waitFor("Список")
+        click("АЗС")
+        click("Список")
+        waitFor("AdBlue")
+        shot("map_list")
+        click("Карта")
+        waitFor("Список")
 
         // записи этапа 4 в журнале, замечание — в жалобах
         tab("Журнал")

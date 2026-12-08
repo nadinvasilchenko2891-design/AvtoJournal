@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material.icons.filled.Public
@@ -68,6 +69,7 @@ enum class CarSection(val title: String, val icon: ImageVector, val group: Strin
     PARTS("Запчасти", Icons.Filled.Inventory2, "Машина"),
     STATS("Статистика", Icons.Filled.BarChart, "Анализ"),
     MONTH("Итоги месяца", Icons.Filled.Insights, "Анализ"),
+    MAP("Карта", Icons.Filled.Map, "Карта", "Карта: всё для машины рядом"),
     INSPECTION("Осмотр", Icons.Filled.Checklist, "Ситуации", "Осмотр перед дорогой"),
     ACCIDENT("ДТП", Icons.Filled.ReportProblem, "Ситуации", "Помощник при ДТП"),
     BORDER("Граница", Icons.Filled.Public, "Ситуации", "Подготовка к границе"),

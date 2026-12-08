@@ -370,6 +370,10 @@ data class Place(
     val notes: String = "",
     val createdAt: Long = now(),
     val updatedAt: Long = now(),
+    /** Связь с точкой на общей карте (id с сервера, напр. «osm:node/123») и её координаты. */
+    val mapId: String = "",
+    val lat: Double? = null,
+    val lon: Double? = null,
 )
 
 object PlaceKind {

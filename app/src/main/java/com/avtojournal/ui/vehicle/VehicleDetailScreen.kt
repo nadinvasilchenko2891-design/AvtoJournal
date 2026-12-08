@@ -127,6 +127,7 @@ fun VehicleDetailScreen(
     val parts by vm.parts.collectAsStateWithLifecycle()
     val odo by vm.odometer.collectAsStateWithLifecycle()
     val currency by container.settings.currency.collectAsStateWithLifecycle()
+    val myPlaces by remember { container.repository.observePlaces() }.collectAsStateWithLifecycle(initialValue = emptyList())
     val unit by container.settings.distanceUnit.collectAsStateWithLifecycle()
     val slotNames by container.settings.navSlots.collectAsStateWithLifecycle()
     val slots = CarSection.slots(slotNames)
@@ -279,6 +280,7 @@ fun VehicleDetailScreen(
                     build = { off -> com.avtojournal.data.MonthSummaries.build(records, readings, off) },
                     vehicle = v, currency = currency, unit = unit,
                 )
+                CarSection.MAP -> com.avtojournal.ui.map.MapTab(v, records, myPlaces, currency)
                 CarSection.INSPECTION -> InspectionTab(records) { checked, problems, comment, toC ->
                     vm.saveInspection(checked, problems, comment, toC, estimated.takeIf { it > 0 })
                 }
