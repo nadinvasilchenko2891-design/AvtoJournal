@@ -348,6 +348,10 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
 private fun MapLibreBox(dark: Boolean, onReady: (MapLibreMap) -> Unit, onGone: () -> Unit, onCamera: (Double, Double, Double, Double, Double, Double) -> Unit, onPick: (String) -> Unit) {
     val ctx = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // карта создаётся один раз, а список мест меняется — поэтому берём всегда свежие обработчики
+    val pick by androidx.compose.runtime.rememberUpdatedState(onPick)
+    val camera by androidx.compose.runtime.rememberUpdatedState(onCamera)
+    val ready by androidx.compose.runtime.rememberUpdatedState(onReady)
     val view = remember(dark) {
         MapLibre.getInstance(ctx)
         MapView(ctx).apply {
@@ -359,11 +363,11 @@ private fun MapLibreBox(dark: Boolean, onReady: (MapLibreMap) -> Unit, onGone: (
                 m.setStyle(Style.Builder().fromUri(if (dark) MAP_STYLE_DARK else MAP_STYLE)) { style ->
                     MapIcons.all(ctx).forEach { (id, b) -> style.addImage(id, b) }
                     addLayers(style, dark)
-                    onReady(m)
+                    ready(m)
                     fun report() {
                         val b = m.projection.visibleRegion.latLngBounds
                         val t = m.cameraPosition.target ?: return
-                        onCamera(b.latitudeSouth, b.longitudeWest, b.latitudeNorth, b.longitudeEast, t.latitude, t.longitude)
+                        camera(b.latitudeSouth, b.longitudeWest, b.latitudeNorth, b.longitudeEast, t.latitude, t.longitude)
                     }
                     m.addOnCameraIdleListener { report() }
                     report()
@@ -381,7 +385,7 @@ private fun MapLibreBox(dark: Boolean, onReady: (MapLibreMap) -> Unit, onGone: (
                     val f = m.queryRenderedFeatures(box, LAYER_ICONS).firstOrNull()
                     val id = f?.getStringProperty("id")
                     if (id != null) {
-                        onPick(id)
+                        pick(id)
                         true
                     } else false
                 }
