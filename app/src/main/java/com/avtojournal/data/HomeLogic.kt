@@ -132,4 +132,54 @@ object HomeLogic {
     private fun fmt(n: Int): String = String.format("%,d", n).replace(',', ' ').replace(' ', ' ')
 
     private fun date(t: Long): String = java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.ROOT).format(java.util.Date(t))
+
+    // ---------- регламент: дубли ----------
+
+    private val stop = setOf("и", "в", "на", "с", "замена", "замены", "проверка", "заменить", "моторное", "моторного", "двигателя", "двигатель")
+
+    private fun stems(title: String): Set<String> =
+        title.lowercase().split(Regex("[^a-zа-яёіїє0-9]+")).filter { it.length >= 2 && it !in stop }.map { it.take(4) }.toSet()
+
+    /**
+     * Пункты регламента, которые похожи на одно и то же («Замена масла и фильтра» и «Моторное масло и масляный фильтр»).
+     * Возвращает пары (оставить, лишний): лишним считаем тот, где меньше данных (не отмечено, когда делали), иначе более новый.
+     */
+    fun duplicates(items: List<MaintenanceItem>): List<Pair<MaintenanceItem, MaintenanceItem>> {
+        val list = items.filter { it.enabled && !it.oneTime }
+        val out = ArrayList<Pair<MaintenanceItem, MaintenanceItem>>()
+        val used = HashSet<String>()
+        for (a in list.indices) for (b in a + 1 until list.size) {
+            val x = list[a]
+            val y = list[b]
+            if (x.id in used || y.id in used) continue
+            val sx = stems(x.title)
+            val sy = stems(y.title)
+            val small = if (sx.size <= sy.size) sx else sy
+            val big = if (sx.size <= sy.size) sy else sx
+            if (small.isEmpty()) continue
+            val same = sx == sy || (small.size >= 2 && big.containsAll(small))
+            if (!same) continue
+            fun known(m: MaintenanceItem) = m.lastDoneDate != null || m.lastDoneOdometer != null
+            val (keep, extra) = when {
+                known(x) && !known(y) -> x to y
+                known(y) && !known(x) -> y to x
+                x.createdAt <= y.createdAt -> x to y
+                else -> y to x
+            }
+            out += keep to extra
+            used += extra.id
+        }
+        return out
+    }
+
+    // ---------- документы ----------
+
+    /** Какая часть срока прошла (0..1). Без даты выдачи считаем срок годовым. null — бессрочный. */
+    fun docProgress(d: CarDocument, nowMs: Long = now()): Float? {
+        val exp = d.expiryDate ?: return null
+        val start = d.issueDate?.takeIf { it < exp } ?: (exp - 365L * DAY_MS)
+        val total = (exp - start).toFloat()
+        if (total <= 0f) return 1f
+        return ((nowMs - start) / total).coerceIn(0f, 1f)
+    }
 }

@@ -60,4 +60,23 @@ class HomeLogicTest {
         assertEquals("3 дня", HomeLogic.daysText(3))
         assertEquals("11 дней", HomeLogic.daysText(11))
     }
+
+    @Test
+    fun duplicatesAndProgress() {
+        val a = MaintenanceItem(vehicleId = "v", title = "Замена масла и фильтра", intervalKm = 8000, createdAt = 1)
+        val b = MaintenanceItem(vehicleId = "v", title = "Моторное масло и масляный фильтр", intervalKm = 10000, createdAt = 2)
+        val c = MaintenanceItem(vehicleId = "v", title = "Масло в КПП", intervalKm = 60000)
+        val d = MaintenanceItem(vehicleId = "v", title = "Воздушный фильтр", intervalKm = 20000)
+        val dup = HomeLogic.duplicates(listOf(a, b, c, d))
+        assertEquals(1, dup.size)
+        assertEquals("Замена масла и фильтра", dup[0].first.title)
+        // если у второго отмечено, когда делали, — оставляем его
+        val b2 = b.copy(lastDoneOdometer = 200_000)
+        assertEquals("Моторное масло и масляный фильтр", HomeLogic.duplicates(listOf(a, b2)).single().first.title)
+        assertTrue(HomeLogic.duplicates(listOf(c, d)).isEmpty())
+
+        val doc = CarDocument(vehicleId = "v", type = "Страховка", issueDate = t - 100 * DAY_MS, expiryDate = t + 100 * DAY_MS)
+        assertEquals(0.5f, HomeLogic.docProgress(doc, t)!!, 0.01f)
+        assertEquals(null, HomeLogic.docProgress(CarDocument(vehicleId = "v", type = "Техпаспорт"), t))
+    }
 }

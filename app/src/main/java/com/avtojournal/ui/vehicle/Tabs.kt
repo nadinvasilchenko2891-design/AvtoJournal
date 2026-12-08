@@ -58,6 +58,15 @@ import com.avtojournal.data.TireSet
 import com.avtojournal.data.now
 import com.avtojournal.ui.DateTimeRow
 import com.avtojournal.ui.Fmt
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import com.avtojournal.ui.StatusChip
+import com.avtojournal.ui.StatusColors
 import com.avtojournal.ui.asInput
 import com.avtojournal.ui.parseDouble
 import com.avtojournal.ui.parseInt
@@ -114,33 +123,108 @@ fun MaintenanceTab(
                 )
             }
         }
-        if (regular.isNotEmpty()) item { GroupTitle("Регулярно") }
-        items(regular, key = { it.first.id }) { (item, due) ->
-            Row(
-                Modifier.fillMaxWidth().clickable { onEdit(item) }.padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        val active = regular.filter { it.first.enabled }
+        val off = regular.filter { !it.first.enabled }
+        // ---------- сводка: сколько пунктов приложение может считать ----------
+        if (active.isNotEmpty()) item(key = "summary") {
+            val marked = active.count { it.second.status != DueStatus.UNKNOWN }
+            val all = marked == active.size
+            val lv = if (all) com.avtojournal.data.Health.OK else com.avtojournal.data.Health.EMPTY
+            Column(
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .background(if (all) StatusColors.bg(lv) else StatusColors.info.copy(alpha = 0.10f)).padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text(item.title, style = MaterialTheme.typography.bodyLarge)
-                    val interval = listOfNotNull(
-                        item.intervalKm?.let { "${Fmt.number(it)} $unit" },
-                        item.intervalMonths?.let { "$it мес." },
-                    ).joinToString(" или ")
-                    if (interval.isNotBlank()) {
-                        Text("Каждые $interval", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Text(dueText(item, due, approx, unit), style = MaterialTheme.typography.bodySmall, color = statusColor(due.status))
-                    val kit = Kits.decode(item.kitJson)
-                    if (kit.isNotEmpty()) {
-                        Text(
-                            "Набор: " + kit.joinToString(" · ") { listOf(it.name, it.brand, it.partNumber).filter { s -> s.isNotBlank() }.joinToString(" ") },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 2,
-                        )
+                Text(
+                    if (all) "Все сроки считаются" else "Отмечено $marked из ${active.size}",
+                    fontWeight = FontWeight.Bold, color = if (all) StatusColors.fg(lv) else StatusColors.info,
+                )
+                Text(
+                    if (all) "Отмечайте работы в журнале — следующий срок посчитается сам."
+                    else "Укажите, когда делали в последний раз, — и я начну считать сроки и напоминать.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (!all) androidx.compose.material3.LinearProgressIndicator(
+                    progress = { marked.toFloat() / active.size }, color = StatusColors.info,
+                    trackColor = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.padding(top = 8.dp).fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+                )
+            }
+        }
+        // ---------- похоже на дубль ----------
+        val dups = com.avtojournal.data.HomeLogic.duplicates(items)
+        items(dups, key = { "dup-" + it.second.id }) { (keep, extra) ->
+            Column(
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .background(StatusColors.bg(com.avtojournal.data.Health.SOON)).padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 2.dp)
+            ) {
+                Text("Похоже на дубль", fontWeight = FontWeight.Bold, color = StatusColors.fg(com.avtojournal.data.Health.SOON))
+                Text("«${extra.title}» и «${keep.title}» — одно и то же?", style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { onToggle(extra) }) { Text("Оставить «${keep.title}»", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+        }
+        if (active.isNotEmpty()) item(key = "reg_t") { GroupTitle("Регулярно") }
+        if (active.isNotEmpty()) item(key = "reg") {
+            Column(
+                Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+            ) {
+                active.forEach { (item, due) ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onEdit(item) }.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(item.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                            val interval = listOfNotNull(
+                                item.intervalKm?.let { "${Fmt.number(it)} $unit" },
+                                item.intervalMonths?.let { "$it мес." },
+                            ).joinToString(" или ")
+                            if (interval.isNotBlank()) {
+                                Text("каждые $interval", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (due.status != DueStatus.UNKNOWN) {
+                                Text(dueText(item, due, approx, unit), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            val kit = Kits.decode(item.kitJson)
+                            if (kit.isNotEmpty()) {
+                                Text(
+                                    "Набор: " + kit.joinToString(" · ") { listOf(it.name, it.brand, it.partNumber).filter { s -> s.isNotBlank() }.joinToString(" ") },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 2,
+                                )
+                            }
+                        }
+                        Box(Modifier.padding(start = 8.dp)) {
+                            when (due.status) {
+                                DueStatus.UNKNOWN -> StatusChipBlue("Когда делали? →")
+                                DueStatus.OVERDUE -> StatusChip("просрочено", com.avtojournal.data.Health.OVERDUE)
+                                DueStatus.SOON -> StatusChip(shortDue(due, approx, unit), com.avtojournal.data.Health.SOON)
+                                else -> StatusChip(shortDue(due, approx, unit), com.avtojournal.data.Health.OK)
+                            }
+                        }
                     }
                 }
-                Switch(checked = item.enabled, onCheckedChange = { onToggle(item) })
+            }
+        }
+        if (off.isNotEmpty()) item(key = "off") {
+            var show by remember { mutableStateOf(false) }
+            Column {
+                Row(
+                    Modifier.fillMaxWidth().clickable { show = !show }.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp),
+                ) {
+                    Text("Выключено (${off.size})", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    Text(if (show) "скрыть" else "показать", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (show) off.forEach { (item, _) ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onEdit(item) }.padding(horizontal = 20.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(item.title, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { onToggle(item) }) { Text("Включить") }
+                    }
+                }
             }
         }
         if (once.isNotEmpty()) item { GroupTitle("Один раз") }
@@ -181,6 +265,26 @@ private fun GroupTitle(text: String) {
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 2.dp),
+    )
+}
+
+/** Короткий статус для метки справа: «через 6 200 км», «через 12 дн.». */
+private fun shortDue(due: com.avtojournal.data.DueInfo, approx: Boolean, unit: String): String {
+    val a = if (approx) "~" else ""
+    val km = due.kmLeft
+    val days = due.daysLeft
+    return when {
+        km != null && (days == null || km / 40 <= days) -> "через $a${Fmt.number(km)} $unit"
+        days != null -> "через ${com.avtojournal.data.HomeLogic.daysText(days)}"
+        else -> "в порядке"
+    }
+}
+
+@Composable
+private fun StatusChipBlue(text: String) {
+    Text(
+        text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = StatusColors.info,
+        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(StatusColors.info.copy(alpha = 0.11f)).padding(horizontal = 8.dp, vertical = 4.dp),
     )
 }
 
@@ -358,49 +462,96 @@ fun MaintenanceDialog(
 @Composable
 fun DocumentsTab(documents: List<CarDocument>, onAdd: () -> Unit, onOpen: (String) -> Unit) {
     val t = now()
+    val dated = documents.filter { it.expiryDate != null }.sortedBy { it.expiryDate }
+    val forever = documents.filter { it.expiryDate == null }
+    val sum = com.avtojournal.data.HomeLogic.documents(documents, t)
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
-        item { AddRowButton("Добавить документ", onAdd, Modifier.padding(16.dp)) }
         if (documents.isEmpty()) {
+            item { AddRowButton("Добавить документ", onAdd, Modifier.padding(16.dp)) }
             item {
                 EmptyHint(
                     "Храните здесь страховку, техпаспорт, права, «зелёную карту» — с фото и сроком действия. " +
                         "Приложение напомнит заранее, когда срок подходит к концу."
                 )
             }
-        }
-        items(documents, key = { it.id }) { d ->
-            val exp = d.expiryDate
-            val days = exp?.let { Math.floorDiv(it - t, DAY_MS).toInt() }
-            val status = when {
-                days == null -> DueStatus.UNKNOWN
-                days < 0 -> DueStatus.OVERDUE
-                days <= d.notifyDays -> DueStatus.SOON
-                else -> DueStatus.OK
-            }
-            Row(
-                Modifier.fillMaxWidth().clickable { onOpen(d.id) }.padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Filled.Description, null, tint = statusColor(status), modifier = Modifier.size(32.dp))
-                Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    Text(d.title.ifBlank { d.type }, style = MaterialTheme.typography.bodyLarge)
-                    if (d.title.isNotBlank() && d.title != d.type) {
-                        Text(d.type, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            // ---------- общий статус ----------
+            item(key = "sum") {
+                val lv = sum.level
+                val title = when (lv) {
+                    com.avtojournal.data.Health.OVERDUE -> "Истёк срок: ${dated.count { it.expiryDate!! < t }}"
+                    com.avtojournal.data.Health.SOON -> "Скоро истекает: ${sum.title.substringAfter(": ")}"
+                    else -> if (dated.isEmpty()) "Документы без сроков" else "Все документы действуют"
+                }
+                val sub = when (lv) {
+                    com.avtojournal.data.Health.OK -> dated.firstOrNull()?.let { "Ближайший срок: ${(it.title.ifBlank { it.type })} — ${Fmt.date(it.expiryDate!!)}" } ?: "Напоминать нечего"
+                    else -> sum.sub
+                }
+                Row(
+                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                        .background(StatusColors.bg(lv)).padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(28.dp).clip(CircleShape).background(StatusColors.solid(lv)), contentAlignment = Alignment.Center) {
+                        Text(if (lv == com.avtojournal.data.Health.OK || lv == com.avtojournal.data.Health.EMPTY) "✓" else "!", color = Color.White, fontWeight = FontWeight.ExtraBold)
                     }
-                    if (d.number.isNotBlank()) Text("№ ${d.number}", style = MaterialTheme.typography.bodySmall)
-                    if (exp != null && days != null) {
-                        Text(
-                            "Действует до ${Fmt.date(exp)} — " +
-                                if (days >= 0) "осталось $days дн." else "истёк ${-days} дн. назад",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = statusColor(status),
-                        )
-                    } else {
-                        Text("Бессрочный", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(Modifier.padding(start = 10.dp)) {
+                        Text(title, fontWeight = FontWeight.Bold, color = StatusColors.fg(lv))
+                        Text(sub, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
+            if (dated.isNotEmpty()) item(key = "d_t") { GroupTitle("Со сроком") }
+            items(dated, key = { it.id }) { d -> DocCard(d, t, onOpen) }
+            if (forever.isNotEmpty()) item(key = "f_t") { GroupTitle("Бессрочные") }
+            items(forever, key = { it.id }) { d -> DocCard(d, t, onOpen) }
+            item { AddRowButton("Добавить документ", onAdd, Modifier.padding(16.dp)) }
         }
+    }
+}
+
+@Composable
+private fun DocCard(d: CarDocument, t: Long, onOpen: (String) -> Unit) {
+    val exp = d.expiryDate
+    val days = exp?.let { Math.floorDiv(it - t, DAY_MS).toInt() }
+    val lv = when {
+        days == null -> com.avtojournal.data.Health.EMPTY
+        days < 0 -> com.avtojournal.data.Health.OVERDUE
+        days <= d.notifyDays -> com.avtojournal.data.Health.SOON
+        else -> com.avtojournal.data.Health.OK
+    }
+    Row(
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer).clickable { onOpen(d.id) }.padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)).background(StatusColors.info.copy(alpha = 0.10f)),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Filled.Description, null, tint = if (lv == com.avtojournal.data.Health.EMPTY) MaterialTheme.colorScheme.onSurfaceVariant else StatusColors.solid(lv), modifier = Modifier.size(22.dp)) }
+        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+            Text(d.title.ifBlank { d.type }, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val sub = listOfNotNull(
+                d.type.takeIf { d.title.isNotBlank() && d.title != d.type },
+                d.number.takeIf { it.isNotBlank() }?.let { "№ $it" },
+                exp?.let { "до ${Fmt.date(it)}" },
+            ).joinToString(" · ")
+            if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+            com.avtojournal.data.HomeLogic.docProgress(d, t)?.let { p ->
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { p }, color = StatusColors.solid(lv), trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    modifier = Modifier.padding(top = 6.dp).fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+                )
+            }
+        }
+        StatusChip(
+            when {
+                days == null -> "бессрочный"
+                days < 0 -> "истёк"
+                else -> "${Fmt.number(days)} дн."
+            },
+            lv,
+        )
     }
 }
 
