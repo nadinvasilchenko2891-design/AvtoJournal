@@ -4,6 +4,7 @@ import com.avtojournal.data.CarRecord
 import com.avtojournal.data.MapKinds
 import com.avtojournal.data.MapLogic
 import com.avtojournal.data.MapPlace
+import com.avtojournal.data.PlaceEdit
 import com.avtojournal.data.MapPlacesResponse
 import com.avtojournal.data.Place
 import com.avtojournal.data.PlaceKind
@@ -110,5 +111,36 @@ class MapLogicTest {
         assertEquals("", MapLogic.mapLabel(noName, null))
         assertEquals("Окко", MapLogic.mapLabel(okko, null))
         assertEquals("52,90", MapLogic.mapLabel(noName, 52.9))
+    }
+
+    @Test
+    fun buildEditSendsOnlyChanges() {
+        val p = MapPlace(id = "osm:node/5", kind = "car_repair", phone = "+380 1", services = listOf("ходовая"), lat = 45.0, lon = 28.0)
+        val none = MapLogic.buildEdit(p, "", "+380 1", "", setOf("ходовая"), emptySet(), null, 1L)
+        assertTrue(none.isEmpty)
+        val e = MapLogic.buildEdit(p, " Эталон ", "+380 1", "Пн–Сб 8–19", setOf("ходовая", "электрика", "диагностика"), setOf("ДТ"), null, 1L)
+        assertEquals("Эталон", e.name)
+        assertEquals(null, e.phone)
+        assertEquals("Пн–Сб 8–19", e.openingHours)
+        assertEquals(listOf("диагностика", "ходовая", "электрика"), e.services)
+        assertEquals(null, e.fuels) // у СТО топлива нет
+        val closed = MapLogic.buildEdit(p, "", "+380 1", "", setOf("ходовая"), emptySet(), "closed", 1L)
+        assertEquals("closed", closed.report)
+        assertFalse(closed.isEmpty)
+    }
+
+    @Test
+    fun pendingOverlayAndFixedText() {
+        val p = MapPlace(id = "a", kind = "fuel", lat = 45.0, lon = 28.0)
+        val other = MapPlace(id = "b", kind = "fuel", name = "WOG", lat = 45.0, lon = 28.0)
+        val out = MapLogic.applyPending(listOf(p, other), listOf(PlaceEdit(id = 1, placeId = "a", name = "Окко", fuels = listOf("ДТ"), at = 5)))
+        assertEquals("Окко", out[0].name)
+        assertEquals(listOf("ДТ"), out[0].fuels)
+        assertEquals("WOG", out[1].name)
+        val day = 86_400_000L
+        assertEquals("Уточнил водитель · сегодня", MapLogic.fixedText(10 * day, 10 * day + 5))
+        assertEquals("Уточнил водитель · 3 дня назад", MapLogic.fixedText(0, 3 * day))
+        assertEquals("Уточнил водитель · 5 дней назад", MapLogic.fixedText(0, 5 * day))
+        assertEquals(null, MapLogic.fixedText(null, 5))
     }
 }

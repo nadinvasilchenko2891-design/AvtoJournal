@@ -30,7 +30,35 @@ data class MapPlace(
     val lat: Double,
     val lon: Double,
     @SerialName("distance_m") val distanceM: Int? = null,
+    /** Когда водитель уточнил место (правка принята), мс; null — данные только из OSM. */
+    @SerialName("fixed_at") val fixedAt: Long? = null,
 )
+
+/** Правка места от водителя («Исправить»). Хранится на телефоне, пока проверяется. */
+@Serializable
+data class PlaceEdit(
+    val id: Long = 0,
+    @SerialName("place_id") val placeId: String,
+    val name: String? = null,
+    val phone: String? = null,
+    @SerialName("opening_hours") val openingHours: String? = null,
+    val services: List<String>? = null,
+    val fuels: List<String>? = null,
+    val report: String? = null,
+    val at: Long = 0,
+) {
+    val isEmpty get() = name.isNullOrBlank() && phone.isNullOrBlank() && openingHours.isNullOrBlank() &&
+        services == null && fuels == null && report == null
+}
+
+@Serializable
+data class EditState(val id: Long, @SerialName("place_id") val placeId: String = "", val state: String)
+
+@Serializable
+private data class EditStates(val items: List<EditState> = emptyList())
+
+@Serializable
+private data class EditCreated(val id: Long, val state: String = "pending")
 
 @Serializable
 data class MapPlacesResponse(val items: List<MapPlace> = emptyList())
@@ -122,6 +150,75 @@ object MapLogic {
         else -> title(p)
     }
 
+    // ---------- правки водителей ----------
+
+    /** Что можно отметить у места: работы СТО (как на сервере) и топливо АЗС. */
+    val editServices = listOf(
+        "ходовая", "двигатель", "дизель", "автоэлектрик", "диагностика", "коробки передач", "тормоза",
+        "развал-схождение", "кузовной ремонт", "покраска", "кондиционеры", "замена масла", "аккумуляторы", "стёкла", "шины",
+    )
+    val editFuels = listOf("ДТ", "А-92", "А-95", "А-98", "Газ", "Метан", "AdBlue")
+    val reports = listOf("closed" to "Закрыто навсегда", "moved" to "Не на том месте", "wrong_kind" to "Это другое место")
+
+    /**
+     * Правка из формы: только то, что водитель реально поменял. Пустые поля и без изменений — не отправляем.
+     */
+    fun buildEdit(p: MapPlace, name: String, phone: String, hours: String, services: Set<String>, fuels: Set<String>, report: String?, now: Long): PlaceEdit {
+        fun changed(new: String, old: String) = new.trim().takeIf { it.isNotEmpty() && it != old.trim() }
+        val showServices = p.kind != "fuel" && p.kind != "charging" && p.kind != "border"
+        return PlaceEdit(
+            placeId = p.id,
+            name = changed(name, p.name.ifBlank { p.brand }),
+            phone = changed(phone, p.phone),
+            openingHours = changed(hours, p.openingHours),
+            services = services.toList().sorted().takeIf { showServices && it.isNotEmpty() && it.toSet() != p.services.toSet() },
+            fuels = fuels.toList().sorted().takeIf { p.kind == "fuel" && it.isNotEmpty() && it.toSet() != p.fuels.toSet() },
+            report = report,
+            at = now,
+        )
+    }
+
+    /** Мои правки на проверке — сразу видны мне самому (остальные увидят после проверки). */
+    fun applyPending(items: List<MapPlace>, pending: List<PlaceEdit>): List<MapPlace> {
+        if (pending.isEmpty()) return items
+        val byPlace = pending.sortedBy { it.at }.groupBy { it.placeId }
+        return items.map { p ->
+            byPlace[p.id]?.fold(p) { acc, e ->
+                acc.copy(
+                    name = e.name ?: acc.name,
+                    phone = e.phone ?: acc.phone,
+                    openingHours = e.openingHours ?: acc.openingHours,
+                    services = e.services ?: acc.services,
+                    fuels = e.fuels ?: acc.fuels,
+                )
+            } ?: p
+        }
+    }
+
+    /** «уточнил водитель · 3 дня назад» */
+    fun fixedText(fixedAt: Long?, now: Long): String? {
+        fixedAt ?: return null
+        val days = ((now - fixedAt) / 86_400_000L).coerceAtLeast(0)
+        val ago = when {
+            days == 0L -> "сегодня"
+            days == 1L -> "вчера"
+            days < 30 -> "$days ${plural(days, "день", "дня", "дней")} назад"
+            else -> "${days / 30} мес. назад"
+        }
+        return "Уточнил водитель · $ago"
+    }
+
+    private fun plural(n: Long, one: String, few: String, many: String): String {
+        val a = n % 100
+        val b = n % 10
+        return when {
+            a in 11..14 -> many
+            b == 1L -> one
+            b in 2..4 -> few
+            else -> many
+        }
+    }
+
     fun isDiesel(v: Vehicle?) = v?.fuelType?.lowercase()?.contains("дизел") == true
     fun isGas(v: Vehicle?) = v?.isBiFuel == true || v?.fuelType?.lowercase()?.let { it.contains("газ") } == true
 
@@ -210,6 +307,47 @@ class MapApi(private val base: String = "https://api.avtojournal.shop") {
             c.disconnect()
         }
     }
+
+    private fun call(method: String, path: String, deviceId: String, secret: String, body: String?): String {
+        val c = URL("$base$path").openConnection() as HttpURLConnection
+        c.requestMethod = method
+        c.connectTimeout = 8000
+        c.readTimeout = 15000
+        c.setRequestProperty("User-Agent", "AvtoJournal-Android")
+        c.setRequestProperty("X-Device-Id", deviceId)
+        c.setRequestProperty("X-Device-Secret", secret)
+        try {
+            if (body != null) {
+                c.doOutput = true
+                c.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                c.outputStream.use { it.write(body.toByteArray()) }
+            }
+            val code = c.responseCode
+            if (code !in 200..299) {
+                val err = runCatching { c.errorStream?.bufferedReader()?.use { it.readText() } }.getOrNull().orEmpty()
+                val detail = Regex("\"detail\"\\s*:\\s*\"([^\"]*)\"").find(err)?.groupValues?.get(1)
+                throw MapException(detail ?: "Сервер не принял правку ($code)")
+            }
+            return c.inputStream.bufferedReader().use { it.readText() }
+        } catch (e: MapException) {
+            throw e
+        } catch (e: Exception) {
+            throw MapException("Нет связи с сервером. Проверьте интернет")
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    /** Отправить правку на проверку. Возвращает её номер. */
+    fun submitEdit(e: PlaceEdit, deviceId: String, secret: String): Long {
+        val out = Json { explicitNulls = false; encodeDefaults = false }
+        val body = out.encodeToString(PlaceEdit.serializer(), e.copy(id = 0, at = 0))
+        return json.decodeFromString(EditCreated.serializer(), call("POST", "/v1/edits", deviceId, secret, body)).id
+    }
+
+    /** Состояние моих правок на сервере. */
+    fun myEdits(deviceId: String, secret: String): List<EditState> =
+        json.decodeFromString(EditStates.serializer(), call("GET", "/v1/edits/mine", deviceId, secret, null)).items
 
     fun bbox(s: Double, w: Double, n: Double, e: Double, kinds: List<String>?): List<MapPlace> =
         get("/v1/places/bbox", mapOf("s" to s, "w" to w, "n" to n, "e" to e, "kinds" to kinds?.joinToString(","), "limit" to 1000))

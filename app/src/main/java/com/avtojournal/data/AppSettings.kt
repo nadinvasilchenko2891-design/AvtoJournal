@@ -71,6 +71,19 @@ class AppSettings(context: Context) {
     val tgLastSent: StateFlow<Long> = _tgLastSent.asStateFlow()
     fun setTgLastSent(v: Long) { prefs.edit().putLong("tg.last", v).apply(); _tgLastSent.value = v }
 
+    // ---------- мои правки мест на проверке ----------
+    private val editsJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+    private val _mapEdits = MutableStateFlow(
+        runCatching { editsJson.decodeFromString(kotlinx.serialization.builtins.ListSerializer(PlaceEdit.serializer()), prefs.getString("map.edits", "[]")!!) }
+            .getOrDefault(emptyList())
+    )
+    val mapEdits: StateFlow<List<PlaceEdit>> = _mapEdits.asStateFlow()
+    fun setMapEdits(v: List<PlaceEdit>) {
+        val keep = v.takeLast(100)
+        prefs.edit().putString("map.edits", editsJson.encodeToString(kotlinx.serialization.builtins.ListSerializer(PlaceEdit.serializer()), keep)).apply()
+        _mapEdits.value = keep
+    }
+
     private fun randomKey(n: Int): String {
         val abc = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
         val r = java.security.SecureRandom()
