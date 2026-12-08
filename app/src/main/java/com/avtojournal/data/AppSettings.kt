@@ -48,6 +48,35 @@ class AppSettings(context: Context) {
         e.apply()
     }
 
+    // ---------- Копия в Telegram ----------
+    /** Ключ этого телефона для сервера (создаётся один раз, никому не показывается). */
+    val tgDeviceId: String get() = prefs.getString("tg.device", null) ?: randomKey(24).also { prefs.edit().putString("tg.device", it).apply() }
+    val tgSecret: String get() = prefs.getString("tg.secret", null) ?: randomKey(32).also { prefs.edit().putString("tg.secret", it).apply() }
+
+    private val _tgName = MutableStateFlow(prefs.getString("tg.name", null))
+    /** null — не подключено; иначе имя в Telegram (@ivan). */
+    val tgName: StateFlow<String?> = _tgName.asStateFlow()
+    fun setTgName(v: String?) { prefs.edit().putString("tg.name", v).apply(); _tgName.value = v }
+
+    private val _tgEveryDays = int("tg.every", 7)
+    /** 0 — только вручную; 1 — каждый день; 7 — раз в неделю; 30 — раз в месяц. */
+    val tgEveryDays: StateFlow<Int> = _tgEveryDays.asStateFlow()
+    fun setTgEveryDays(v: Int) { prefs.edit().putInt("tg.every", v).apply(); _tgEveryDays.value = v }
+
+    private val _tgWithPhotos = bool("tg.photos", true)
+    val tgWithPhotos: StateFlow<Boolean> = _tgWithPhotos.asStateFlow()
+    fun setTgWithPhotos(v: Boolean) { prefs.edit().putBoolean("tg.photos", v).apply(); _tgWithPhotos.value = v }
+
+    private val _tgLastSent = MutableStateFlow(prefs.getLong("tg.last", 0L))
+    val tgLastSent: StateFlow<Long> = _tgLastSent.asStateFlow()
+    fun setTgLastSent(v: Long) { prefs.edit().putLong("tg.last", v).apply(); _tgLastSent.value = v }
+
+    private fun randomKey(n: Int): String {
+        val abc = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+        val r = java.security.SecureRandom()
+        return (1..n).map { abc[r.nextInt(abc.length)] }.joinToString("")
+    }
+
     // ---------- Нижняя панель карточки машины ----------
     private val _navSlots = MutableStateFlow(parseSlots(prefs.getString(KEY_NAV, null)))
     /** 4 раздела на нижней панели (имена CarSection). Остальные — в меню ☰. */

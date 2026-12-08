@@ -572,6 +572,13 @@ class UiFlowTest {
         shot("directories_pay_search")
         clickDesc("Назад")
         waitFor("Резервная копия в файл")
+        // копия в Telegram: экран подключения (саму ссылку не открываем — это уйдёт в Telegram)
+        click("Копия в Telegram — подключить")
+        waitFor("Подключить Telegram")
+        waitFor("Я уже нажал «Старт» — проверить")
+        shot("telegram")
+        clickDesc("Назад")
+        waitFor("Резервная копия в файл")
         rule.onNodeWithText("Защита входа").scrollSafe()
         shot("settings_bottom")
     }

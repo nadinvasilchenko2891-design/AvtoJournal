@@ -36,6 +36,10 @@ class MainActivity : FragmentActivity() {
     private var openAction by mutableStateOf<String?>(null)
 
     private fun readAction(i: Intent?) {
+        if (i?.action == Intent.ACTION_VIEW && i.data != null && i.data?.scheme in setOf("content", "file")) {
+            container.pendingImport.value = i.data
+            return
+        }
         openAction = when (i?.action) {
             ACTION_FUEL -> "FUEL"
             ACTION_ADD -> "ADD"

@@ -198,7 +198,7 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onDirectories: () -> Unit = {}) {
+fun SettingsScreen(onBack: () -> Unit, onDirectories: () -> Unit = {}, onTelegram: () -> Unit = {}) {
     val vm = appViewModel { SettingsViewModel(it) }
     val c = com.avtojournal.ui.LocalAppContainer.current
     val context = LocalContext.current
@@ -216,6 +216,11 @@ fun SettingsScreen(onBack: () -> Unit, onDirectories: () -> Unit = {}) {
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) pending = PendingImport.FromFile(uri)
+    }
+    // файл копии открыли из Telegram или «Файлов»
+    val opened by c.pendingImport.collectAsStateWithLifecycle()
+    LaunchedEffect(opened) {
+        opened?.let { pending = PendingImport.FromFile(it); c.pendingImport.value = null }
     }
 
     val notifEnabled by c.settings.notificationsEnabled.collectAsStateWithLifecycle()
@@ -261,6 +266,18 @@ fun SettingsScreen(onBack: () -> Unit, onDirectories: () -> Unit = {}) {
                 Text(it, style = MaterialTheme.typography.bodySmall)
             }
             val enabled = vm.busy == null
+
+            // ---------- Telegram ----------
+            SectionTitle("Копия в Telegram")
+            val tgName by c.settings.tgName.collectAsStateWithLifecycle()
+            androidx.compose.material3.OutlinedButton(onClick = onTelegram, modifier = Modifier.fillMaxWidth()) {
+                Text(if (tgName == null) "Копия в Telegram — подключить" else "Копия в Telegram: $tgName")
+            }
+            Text(
+                "Бот @AvtoJournal_bot присылает вам файл копии. Потеряли телефон — открыли файл, и всё вернулось.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
 
             // ---------- Справочники ----------
             SectionTitle("Справочники")

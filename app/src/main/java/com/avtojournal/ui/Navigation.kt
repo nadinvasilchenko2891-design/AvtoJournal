@@ -2,6 +2,8 @@ package com.avtojournal.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -17,6 +19,7 @@ import com.avtojournal.ui.vehicle.VehicleListScreen
 object Routes {
     const val VEHICLES = "vehicles"
     const val SETTINGS = "settings"
+    const val TELEGRAM = "telegram"
     const val NAV_SETTINGS = "nav_settings"
     const val DIRECTORIES = "directories"
     const val VEHICLE = "vehicle/{id}"
@@ -48,6 +51,10 @@ fun AppNavHost(
 
     // Быстрое действие из виджета / ярлыка на иконке
     val container = LocalAppContainer.current
+    val pendingImport by container.pendingImport.collectAsState()
+    LaunchedEffect(pendingImport) {
+        if (pendingImport != null && nav.currentDestination?.route != Routes.SETTINGS) nav.navigate(Routes.SETTINGS)
+    }
     LaunchedEffect(openAction) {
         val action = openAction ?: return@LaunchedEffect
         val vid = openVehicleId
@@ -126,7 +133,14 @@ fun AppNavHost(
             com.avtojournal.ui.vehicle.NavSettingsScreen(onDone = { nav.popBackStack() })
         }
         composable(Routes.SETTINGS) {
-            SettingsScreen(onBack = { nav.popBackStack() }, onDirectories = { nav.navigate(Routes.DIRECTORIES) })
+            SettingsScreen(
+                onBack = { nav.popBackStack() },
+                onDirectories = { nav.navigate(Routes.DIRECTORIES) },
+                onTelegram = { nav.navigate(Routes.TELEGRAM) },
+            )
+        }
+        composable(Routes.TELEGRAM) {
+            com.avtojournal.ui.settings.TelegramScreen(onBack = { nav.popBackStack() })
         }
         composable(Routes.DIRECTORIES) {
             com.avtojournal.ui.settings.DirectoriesScreen(onBack = { nav.popBackStack() })

@@ -27,6 +27,9 @@ class AppContainer(context: Context) {
     val backup = BackupManager(context, db, photos, files)
     val autoBackup = AutoBackup(context, backup, settings)
     val cloud = CloudSyncManager(context, backup, settings)
+    val telegram = com.avtojournal.backup.TelegramBackup(context, backup, settings)
+    /** Файл копии, открытый из Telegram/файлов: настройки покажут «Объединить или заменить». */
+    val pendingImport = kotlinx.coroutines.flow.MutableStateFlow<android.net.Uri?>(null)
 }
 
 class AvtoApp : Application() {

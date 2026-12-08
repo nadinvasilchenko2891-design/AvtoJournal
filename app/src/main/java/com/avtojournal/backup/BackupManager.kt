@@ -77,6 +77,8 @@ enum class ImportMode {
     REPLACE,
 }
 
+data class BackupSummary(val vehicles: Int, val records: Int, val photos: Int, val recentRecords: Int, val recentCost: Double)
+
 data class ImportResult(
     val vehicles: Int,
     val records: Int,
@@ -104,6 +106,16 @@ class BackupManager(
     }
 
     suspend fun export(out: OutputStream): ImportResult = withContext(Dispatchers.IO) { write(allData(), out) }
+
+    /** Копия без фото и файлов — лёгкая, для Telegram при медленном интернете. */
+    suspend fun exportLight(out: OutputStream): ImportResult = withContext(Dispatchers.IO) { write(allData(), out, withFiles = false) }
+
+    /** Короткая сводка для подписи к копии. */
+    suspend fun summary(sinceMs: Long): BackupSummary = withContext(Dispatchers.IO) {
+        val d = allData()
+        val recent = d.records.filter { it.date >= sinceMs }
+        BackupSummary(d.vehicles.size, d.records.size, d.photos.size + d.documentPhotos.size, recent.size, recent.sumOf { it.cost })
+    }
 
     /**
      * «Передать историю»: только одна машина — для нового владельца.
@@ -160,8 +172,8 @@ class BackupManager(
         )
     }
 
-    private fun write(data: BackupData, out: OutputStream): ImportResult {
-        val fileNames = (data.photos.map { it.fileName } + data.documentPhotos.map { it.fileName } +
+    private fun write(data: BackupData, out: OutputStream, withFiles: Boolean = true): ImportResult {
+        val fileNames = if (!withFiles) emptySet() else (data.photos.map { it.fileName } + data.documentPhotos.map { it.fileName } +
             data.vehicles.mapNotNull { it.photoFile }).toSet()
         var photoCount = 0
         ZipOutputStream(out.buffered()).use { zip ->
@@ -176,7 +188,7 @@ class BackupManager(
                 zip.closeEntry()
                 photoCount++
             }
-            for (a in data.attachments) {
+            for (a in if (withFiles) data.attachments else emptyList()) {
                 val f = files.file(a.fileName)
                 if (!f.exists()) continue
                 zip.putNextEntry(ZipEntry(FILES_DIR + f.name))

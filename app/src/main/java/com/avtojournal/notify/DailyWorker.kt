@@ -29,6 +29,7 @@ class DailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         val force = inputData.getBoolean(KEY_FORCE, false)
 
         runCatching { c.autoBackup.runIfDue() }
+        runCatching { c.telegram.runIfDue() }
         runCatching { com.avtojournal.widget.CarWidget.updateAll(applicationContext) }
 
         if (!c.settings.notificationsEnabled.value) return Result.success()
