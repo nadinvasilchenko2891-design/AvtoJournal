@@ -713,11 +713,13 @@ fun PartsTab(parts: List<PartWithRecord>, currency: String, unit: String, onOpen
         items(filtered, key = { it.part.id }) { p ->
             val part = p.part
             Column(
-                Modifier.fillMaxWidth().clickable { onOpenRecord(part.recordId) }.padding(horizontal = 16.dp, vertical = 8.dp)
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .clickable { onOpenRecord(part.recordId) }.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 10.dp)
             ) {
-                Row {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(part.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    part.price?.let { Text(Fmt.money(it, currency), style = MaterialTheme.typography.bodyLarge) }
+                    part.price?.let { Text(Fmt.money(it, currency), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold) }
                     com.avtojournal.ui.PartSearchButton(part.name, part.brand, part.partNumber, compact = true)
                 }
                 val line1 = listOfNotNull(
@@ -740,7 +742,7 @@ fun PartsTab(parts: List<PartWithRecord>, currency: String, unit: String, onOpen
                     Text(
                         "Гарантия до ${Fmt.date(w)}" + if (ok) " — действует" else " — истекла",
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (ok) Color(0xFF2E7D32) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (ok) StatusColors.fg(com.avtojournal.data.Health.OK) else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }

@@ -726,7 +726,8 @@ fun MonthTab(build: (Int) -> MonthSummary, vehicle: Vehicle, currency: String, u
                 Text("Пробег", style = MaterialTheme.typography.titleSmall)
                 val days = ((m.end - m.start) / DAY_MS).toInt().coerceAtLeast(1)
                 Text("${Fmt.number(m.km)} $unit · ~${Fmt.number(m.km / days)} $unit в день")
-                m.costPerKm?.let { Text("Каждый $unit обошёлся в ${Fmt.money2(it, currency)}", style = MaterialTheme.typography.bodySmall) }
+                // при маленьком пробеге цена километра получается пугающей и неверной — не показываем
+                m.costPerKm?.takeIf { m.km >= 300 }?.let { Text("Каждый $unit обошёлся в ${Fmt.money2(it, currency)}", style = MaterialTheme.typography.bodySmall) }
             }
         }
         if (m.prices.isNotEmpty()) {

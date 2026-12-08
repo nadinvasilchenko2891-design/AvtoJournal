@@ -110,8 +110,8 @@ fun InspectionTab(records: List<CarRecord>, onSave: (checked: Int, problems: Lis
                 Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
                     .background(
                         when (m) {
-                            false -> MaterialTheme.colorScheme.errorContainer
-                            true -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
+                            false -> com.avtojournal.ui.StatusColors.bg(com.avtojournal.data.Health.OVERDUE)
+                            true -> com.avtojournal.ui.StatusColors.bg(com.avtojournal.data.Health.OK)
                             null -> MaterialTheme.colorScheme.surfaceContainer
                         }
                     ).padding(12.dp)
@@ -119,8 +119,16 @@ fun InspectionTab(records: List<CarRecord>, onSave: (checked: Int, problems: Lis
                 Text(item.title, fontWeight = FontWeight.SemiBold)
                 if (item.hint.isNotBlank()) Text(item.hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-                    FilterChip(selected = m == true, onClick = { marks = marks + (item.key to true) }, label = { Text("Норма") })
-                    FilterChip(selected = m == false, onClick = { marks = marks + (item.key to false) }, label = { Text("Проблема") })
+                    val okC = com.avtojournal.ui.StatusColors.solid(com.avtojournal.data.Health.OK)
+                    val badC = com.avtojournal.ui.StatusColors.solid(com.avtojournal.data.Health.OVERDUE)
+                    FilterChip(
+                        selected = m == true, onClick = { marks = marks + (item.key to true) }, label = { Text("Норма") },
+                        colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(selectedContainerColor = okC, selectedLabelColor = Color.White),
+                    )
+                    FilterChip(
+                        selected = m == false, onClick = { marks = marks + (item.key to false) }, label = { Text("Проблема") },
+                        colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(selectedContainerColor = badC, selectedLabelColor = Color.White),
+                    )
                 }
             }
         }
@@ -179,12 +187,14 @@ fun AccidentTab(documents: List<CarDocument>, onSave: (AccidentForm, List<String
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
                 listOf("112" to "Единый", "103" to "Скорая", "102" to "Полиция").forEach { (n, t) ->
                     Button(
-                        onClick = { dial(n) }, modifier = Modifier.weight(1f),
+                        onClick = { dial(n) }, modifier = Modifier.weight(1f).height(60.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 4.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(n, fontWeight = FontWeight.Bold)
-                            Text(t, style = MaterialTheme.typography.labelSmall)
+                            Text(t, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
                         }
                     }
                 }

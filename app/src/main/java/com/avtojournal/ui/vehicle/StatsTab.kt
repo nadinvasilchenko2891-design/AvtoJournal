@@ -128,7 +128,12 @@ fun StatsTab(
             Text("Расходы за 12 месяцев", style = MaterialTheme.typography.titleSmall)
             Spacer(Modifier.height(8.dp))
             val fmt = remember { SimpleDateFormat("LLL", Locale("ru")) }
-            BarChart(
+            if (monthly.count { it.second > 0 } < 2) {
+                Text(
+                    "График появится, когда наберутся расходы хотя бы за 2 месяца.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else BarChart(
                 values = monthly.map { (start, sum) -> fmt.format(Date(start)).take(3) to sum },
                 barColor = MaterialTheme.colorScheme.primary,
                 currency = currency,
@@ -336,7 +341,7 @@ private fun PlaceBars(list: List<com.avtojournal.data.PlaceSpend>, currency: Str
 private fun StatCard(content: @Composable () -> Unit) {
     Card(
         Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
         Column(Modifier.padding(16.dp)) { content() }
     }
