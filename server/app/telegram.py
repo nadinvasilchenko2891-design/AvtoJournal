@@ -87,7 +87,22 @@ class TelegramApi:
             return r.json()
 
     async def set_webhook(self, url: str, secret: str) -> dict:
-        return await self.call("setWebhook", url=url, secret_token=secret, allowed_updates=["message"], drop_pending_updates=False)
+        return await self.call(
+            "setWebhook", url=url, secret_token=secret, allowed_updates=["message", "callback_query"], drop_pending_updates=False,
+        )
+
+    async def send_buttons(self, chat_id: int, text: str, buttons: list) -> dict:
+        return await self.call(
+            "sendMessage", chat_id=chat_id, text=text, parse_mode="HTML", disable_web_page_preview=True,
+            reply_markup={"inline_keyboard": buttons},
+        )
+
+    async def edit_text(self, chat_id: int, message_id: int, text: str) -> dict:
+        return await self.call("editMessageText", chat_id=chat_id, message_id=message_id, text=text, parse_mode="HTML",
+                               disable_web_page_preview=True)
+
+    async def answer_callback(self, callback_id: str, text: str) -> dict:
+        return await self.call("answerCallbackQuery", callback_query_id=callback_id, text=text)
 
 
 _api: TelegramApi | None = None

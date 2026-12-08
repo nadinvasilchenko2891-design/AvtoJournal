@@ -15,10 +15,10 @@ import os
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from pydantic import BaseModel
 
-from . import db, telegram
+from . import db, edits, telegram
 from .osm import FUELS, KINDS, SERVICES
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 log = logging.getLogger("avtojournal")
 
 
@@ -30,6 +30,7 @@ async def lifespan(app: FastAPI):
         async with c.transaction():
             await c.execute("SELECT pg_advisory_xact_lock(4207001)")
             await c.execute(telegram.SCHEMA)
+            await c.execute(edits.SCHEMA)
     if telegram.token() and os.environ.get("TG_SET_WEBHOOK", "1") != "0":
         try:
             res = await telegram.api().set_webhook(telegram.public_url() + "/tg/webhook", telegram.webhook_secret())
@@ -213,7 +214,47 @@ async def tg_webhook(request: Request, x_telegram_bot_api_secret_token: str | No
     upd = await request.json()
     async with app.state.pool.acquire() as c:
         try:
-            await telegram.handle_update(c, upd)
+            if upd.get("callback_query"):
+                await edits.handle_callback(c, upd["callback_query"])
+            else:
+                await telegram.handle_update(c, upd)
         except Exception as e:
             log.warning("Ошибка обработки сообщения бота: %s", e)
     return {"ok": True}
+
+
+# ======================= Правки мест от водителей =======================
+
+class EditIn(BaseModel):
+    place_id: str
+    name: str | None = None
+    phone: str | None = None
+    opening_hours: str | None = None
+    services: list[str] | None = None
+    fuels: list[str] | None = None
+    report: str | None = None
+
+
+@app.post("/v1/edits")
+async def edit_place(body: EditIn, x_device_id: str | None = Header(None), x_device_secret: str | None = Header(None)):
+    """«Исправить»: правка попадает на проверку, на карте — только после «Принять»."""
+    async with app.state.pool.acquire() as c:
+        try:
+            await edits.check_device(c, x_device_id or "", x_device_secret or "")
+            place = await db.get_place(c, body.place_id)
+            if not place:
+                raise edits.EditError(404, "Место не найдено")
+            return await edits.submit(c, place, x_device_id, body.model_dump())
+        except edits.EditError as e:
+            raise HTTPException(e.status, e.message)
+
+
+@app.get("/v1/edits/mine")
+async def my_edits(x_device_id: str | None = Header(None), x_device_secret: str | None = Header(None)):
+    """Состояние моих правок: pending / accepted / rejected."""
+    async with app.state.pool.acquire() as c:
+        try:
+            await edits.check_device(c, x_device_id or "", x_device_secret or "")
+        except edits.EditError as e:
+            raise HTTPException(e.status, e.message)
+        return {"items": await edits.mine(c, x_device_id)}

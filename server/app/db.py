@@ -31,6 +31,18 @@ CREATE TABLE IF NOT EXISTS places (
 CREATE INDEX IF NOT EXISTS places_geom_idx ON places USING gist (geom);
 CREATE INDEX IF NOT EXISTS places_kind_idx ON places (kind);
 
+-- Принятые правки водителей. Лежат отдельно от данных OSM, поэтому еженедельный импорт их не затирает.
+CREATE TABLE IF NOT EXISTS place_fixes (
+    place_id      text PRIMARY KEY,
+    name          text,
+    phone         text,
+    opening_hours text,
+    services      text[],
+    fuels         text[],
+    closed        boolean NOT NULL DEFAULT false,
+    fixed_at      timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS imports (
     id          bigserial PRIMARY KEY,
     source      text NOT NULL,
@@ -52,7 +64,10 @@ def database_url() -> str:
 async def connect() -> asyncpg.Pool:
     pool = await asyncpg.create_pool(database_url(), min_size=1, max_size=5)
     async with pool.acquire() as c:
-        await c.execute(SCHEMA)
+        # два процесса сервера стартуют одновременно — создаём таблицы по очереди
+        async with c.transaction():
+            await c.execute("SELECT pg_advisory_xact_lock(4207001)")
+            await c.execute(SCHEMA)
     return pool
 
 
@@ -96,23 +111,33 @@ async def remove_unseen(c: asyncpg.Connection, source: str, bbox: tuple[float, f
     return int(res.split()[-1])
 
 
-FIELDS = """id, kind, name, brand, phone, website, opening_hours, address, services, fuels,
-            ST_Y(geom::geometry) AS lat, ST_X(geom::geometry) AS lon"""
+# Данные OSM + поверх принятые правки водителей; закрытые места не показываем.
+FIELDS = """p.id, p.kind, COALESCE(f.name, p.name) AS name, p.brand, COALESCE(f.phone, p.phone) AS phone, p.website,
+            COALESCE(f.opening_hours, p.opening_hours) AS opening_hours, p.address,
+            COALESCE(f.services, p.services) AS services, COALESCE(f.fuels, p.fuels) AS fuels,
+            ST_Y(p.geom::geometry) AS lat, ST_X(p.geom::geometry) AS lon, f.fixed_at"""
+JOIN = "places p LEFT JOIN place_fixes f ON f.place_id = p.id"
+OPEN = "COALESCE(f.closed, false) = false"
 
 
 def row_to_dict(r: asyncpg.Record) -> dict:
     d = dict(r)
     if "distance_m" in d and d["distance_m"] is not None:
         d["distance_m"] = round(d["distance_m"])
+    # время правки — в миллисекундах (так удобнее телефону); нет правки — поля нет
+    fx = d.pop("fixed_at", None)
+    if fx is not None:
+        d["fixed_at"] = int(fx.timestamp() * 1000)
+    d.pop("updated_at", None)
     return d
 
 
 async def nearby(c: asyncpg.Connection, lat: float, lon: float, radius_m: float, kinds: list[str] | None, limit: int):
     rows = await c.fetch(
         f"""
-        SELECT {FIELDS}, ST_Distance(geom, pt) AS distance_m
-        FROM places, (SELECT ST_SetSRID(ST_MakePoint($2,$1),4326)::geography AS pt) q
-        WHERE ST_DWithin(geom, pt, $3) AND ($4::text[] IS NULL OR kind = ANY($4))
+        SELECT {FIELDS}, ST_Distance(p.geom, pt) AS distance_m
+        FROM {JOIN}, (SELECT ST_SetSRID(ST_MakePoint($2,$1),4326)::geography AS pt) q
+        WHERE ST_DWithin(p.geom, pt, $3) AND ($4::text[] IS NULL OR p.kind = ANY($4)) AND {OPEN}
         ORDER BY distance_m
         LIMIT $5
         """,
@@ -125,9 +150,9 @@ async def in_bbox(c: asyncpg.Connection, s: float, w: float, n: float, e: float,
     rows = await c.fetch(
         f"""
         SELECT {FIELDS}
-        FROM places
-        WHERE ST_Intersects(geom::geometry, ST_MakeEnvelope($2,$1,$4,$3,4326))
-          AND ($5::text[] IS NULL OR kind = ANY($5))
+        FROM {JOIN}
+        WHERE ST_Intersects(p.geom::geometry, ST_MakeEnvelope($2,$1,$4,$3,4326))
+          AND ($5::text[] IS NULL OR p.kind = ANY($5)) AND {OPEN}
         LIMIT $6
         """,
         s, w, n, e, kinds, limit,
@@ -136,5 +161,5 @@ async def in_bbox(c: asyncpg.Connection, s: float, w: float, n: float, e: float,
 
 
 async def get_place(c: asyncpg.Connection, place_id: str):
-    r = await c.fetchrow(f"SELECT {FIELDS}, updated_at FROM places WHERE id=$1", place_id)
+    r = await c.fetchrow(f"SELECT {FIELDS} FROM {JOIN} WHERE p.id=$1", place_id)
     return row_to_dict(r) if r else None
