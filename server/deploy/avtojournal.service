@@ -1,0 +1,22 @@
+[Unit]
+Description=AvtoJournal API (FastAPI)
+After=network-online.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+User=avtojournal
+Group=avtojournal
+WorkingDirectory=/home/avtojournal/app/server
+EnvironmentFile=/home/avtojournal/.env
+ExecStart=/home/avtojournal/venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8200 --workers 2 --proxy-headers
+Restart=always
+RestartSec=3
+# не мешать соседям по серверу
+MemoryMax=600M
+CPUQuota=150%
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

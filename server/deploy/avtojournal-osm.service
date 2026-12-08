@@ -1,0 +1,13 @@
+[Unit]
+Description=AvtoJournal: загрузка мест из OpenStreetMap
+After=network-online.target postgresql.service
+
+[Service]
+Type=oneshot
+User=avtojournal
+Group=avtojournal
+WorkingDirectory=/home/avtojournal/app/server
+EnvironmentFile=/home/avtojournal/.env
+ExecStart=/home/avtojournal/venv/bin/python -m app.import_osm
+Nice=10
+MemoryMax=400M

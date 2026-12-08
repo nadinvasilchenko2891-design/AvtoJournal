@@ -1,0 +1,37 @@
+name: Сервер (API)
+
+on:
+  push:
+    paths: ["server/**", ".github/workflows/server.yml"]
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Тесты сервера на PostGIS
+    runs-on: ubuntu-24.04
+    services:
+      db:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: avtojournal
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - name: Тесты
+        env:
+          DATABASE_URL: postgresql://postgres:test@127.0.0.1:5432/avtojournal
+        run: python -m pytest -v
+      - name: Пробная загрузка из OpenStreetMap (Измаил)
+        env:
+          DATABASE_URL: postgresql://postgres:test@127.0.0.1:5432/avtojournal
+        run: python -m app.import_osm || echo "Overpass недоступен — не ошибка сервера"

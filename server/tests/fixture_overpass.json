@@ -1,0 +1,11 @@
+{"elements":[
+ {"type":"node","id":1,"lat":45.3500,"lon":28.8400,"tags":{"amenity":"fuel","name":"OKKO","brand":"OKKO","fuel:diesel":"yes","fuel:lpg":"yes","opening_hours":"24/7","addr:street":"вулиця Клушина","addr:housenumber":"10","addr:city":"Ізмаїл"}},
+ {"type":"way","id":2,"center":{"lat":45.3550,"lon":28.8300},"tags":{"shop":"car_repair","name":"Мотор","phone":"+380671234567","service:vehicle:diesel":"yes","service:vehicle:electrical":"yes"}},
+ {"type":"node","id":3,"lat":45.3600,"lon":28.8500,"tags":{"shop":"car_repair","name":"Колесо","service:vehicle:tyres":"yes"}},
+ {"type":"node","id":4,"lat":45.3400,"lon":28.8600,"tags":{"amenity":"car_wash","name":"Блеск","self_service":"yes"}},
+ {"type":"node","id":5,"lat":45.3700,"lon":28.8200,"tags":{"shop":"car_parts","name:uk":"Деталь"}},
+ {"type":"node","id":6,"lat":45.2000,"lon":28.4000,"tags":{"amenity":"fuel","name":"WOG Рені"}},
+ {"type":"node","id":7,"lat":45.3500,"lon":28.8400,"tags":{"amenity":"bench"}},
+ {"type":"relation","id":8,"tags":{"amenity":"fuel"}},
+ {"type":"node","id":9,"lat":45.4300,"lon":28.2900,"tags":{"barrier":"border_control","name":"Орлівка"}}
+]}

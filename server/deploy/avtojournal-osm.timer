@@ -1,0 +1,10 @@
+[Unit]
+Description=AvtoJournal: обновлять места из OpenStreetMap раз в неделю
+
+[Timer]
+OnCalendar=Mon *-*-* 04:20:00
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
