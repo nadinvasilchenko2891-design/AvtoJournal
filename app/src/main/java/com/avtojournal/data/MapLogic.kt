@@ -46,6 +46,11 @@ data class PlaceEdit(
     val fuels: List<String>? = null,
     val report: String? = null,
     val at: Long = 0,
+    /** Новое место (а не правка): что это и где. */
+    val kind: String? = null,
+    val lat: Double? = null,
+    val lon: Double? = null,
+    @SerialName("new") val newPlace: Boolean = false,
 ) {
     val isEmpty get() = name.isNullOrBlank() && phone.isNullOrBlank() && openingHours.isNullOrBlank() &&
         services == null && fuels == null && report == null
@@ -58,7 +63,16 @@ data class EditState(val id: Long, @SerialName("place_id") val placeId: String =
 private data class EditStates(val items: List<EditState> = emptyList())
 
 @Serializable
-private data class EditCreated(val id: Long, val state: String = "pending")
+private data class EditCreated(val id: Long, @SerialName("place_id") val placeId: String = "", val state: String = "pending")
+
+@Serializable
+private data class NewPlaceBody(
+    val kind: String, val lat: Double, val lon: Double,
+    @SerialName("my_lat") val myLat: Double, @SerialName("my_lon") val myLon: Double,
+    val name: String? = null, val phone: String? = null,
+    @SerialName("opening_hours") val openingHours: String? = null,
+    val services: List<String>? = null, val fuels: List<String>? = null,
+)
 
 @Serializable
 data class MapPlacesResponse(val items: List<MapPlace> = emptyList())
@@ -181,8 +195,17 @@ object MapLogic {
     /** Мои правки на проверке — сразу видны мне самому (остальные увидят после проверки). */
     fun applyPending(items: List<MapPlace>, pending: List<PlaceEdit>): List<MapPlace> {
         if (pending.isEmpty()) return items
-        val byPlace = pending.sortedBy { it.at }.groupBy { it.placeId }
-        return items.map { p ->
+        val byPlace = pending.filter { !it.newPlace }.sortedBy { it.at }.groupBy { it.placeId }
+        // мои новые места на проверке — показываем мне самому
+        val known = items.mapTo(HashSet()) { it.id }
+        val added = pending.filter { it.newPlace && it.lat != null && it.lon != null && it.kind != null && it.placeId !in known }.map {
+            MapPlace(
+                id = it.placeId, kind = it.kind!!, name = it.name.orEmpty(), phone = it.phone.orEmpty(),
+                openingHours = it.openingHours.orEmpty(), services = it.services.orEmpty(), fuels = it.fuels.orEmpty(),
+                lat = it.lat!!, lon = it.lon!!,
+            )
+        }
+        return added + items.map { p ->
             byPlace[p.id]?.fold(p) { acc, e ->
                 acc.copy(
                     name = e.name ?: acc.name,
@@ -196,7 +219,7 @@ object MapLogic {
     }
 
     /** «уточнил водитель · 3 дня назад» */
-    fun fixedText(fixedAt: Long?, now: Long): String? {
+    fun fixedText(fixedAt: Long?, now: Long, added: Boolean = false): String? {
         fixedAt ?: return null
         val days = ((now - fixedAt) / 86_400_000L).coerceAtLeast(0)
         val ago = when {
@@ -205,7 +228,7 @@ object MapLogic {
             days < 30 -> "$days ${plural(days, "день", "дня", "дней")} назад"
             else -> "${days / 30} мес. назад"
         }
-        return "Уточнил водитель · $ago"
+        return (if (added) "Добавил водитель · " else "Уточнил водитель · ") + ago
     }
 
     private fun plural(n: Long, one: String, few: String, many: String): String {
@@ -218,6 +241,20 @@ object MapLogic {
             else -> many
         }
     }
+
+    /** Место от водителя (не из OpenStreetMap). */
+    fun byDriver(p: MapPlace) = p.id.startsWith("drv:")
+
+    /** Такое же место рядом (до [radiusM] м) — чтобы не плодить дубли. */
+    fun duplicateNear(items: List<MapPlace>, kind: String, lat: Double, lon: Double, radiusM: Double = 50.0): Pair<MapPlace, Int>? =
+        items.filter { it.kind == kind }
+            .map { it to distanceM(lat, lon, it.lat, it.lon) }
+            .filter { it.second <= radiusM }
+            .minByOrNull { it.second }
+            ?.let { it.first to it.second.toInt() }
+
+    /** Адрес без букв («22» — только номер дома) ничего не говорит. */
+    fun addressText(p: MapPlace) = p.address.takeIf { a -> a.count { it.isLetter() } >= 3 }.orEmpty()
 
     fun isDiesel(v: Vehicle?) = v?.fuelType?.lowercase()?.contains("дизел") == true
     fun isGas(v: Vehicle?) = v?.isBiFuel == true || v?.fuelType?.lowercase()?.let { it.contains("газ") } == true
@@ -343,6 +380,17 @@ class MapApi(private val base: String = "https://api.avtojournal.shop") {
         val out = Json { explicitNulls = false; encodeDefaults = false }
         val body = out.encodeToString(PlaceEdit.serializer(), e.copy(id = 0, at = 0))
         return json.decodeFromString(EditCreated.serializer(), call("POST", "/v1/edits", deviceId, secret, body)).id
+    }
+
+    /** Новое место на проверку. Возвращает (номер правки, id места). */
+    fun submitNew(e: PlaceEdit, myLat: Double, myLon: Double, deviceId: String, secret: String): Pair<Long, String> {
+        val out = Json { explicitNulls = false; encodeDefaults = false }
+        val body = out.encodeToString(
+            NewPlaceBody.serializer(),
+            NewPlaceBody(e.kind!!, e.lat!!, e.lon!!, myLat, myLon, e.name, e.phone, e.openingHours, e.services, e.fuels),
+        )
+        val r = json.decodeFromString(EditCreated.serializer(), call("POST", "/v1/places/new", deviceId, secret, body))
+        return r.id to r.placeId
     }
 
     /** Состояние моих правок на сервере. */

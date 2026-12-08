@@ -143,4 +143,21 @@ class MapLogicTest {
         assertEquals("Уточнил водитель · 5 дней назад", MapLogic.fixedText(0, 5 * day))
         assertEquals(null, MapLogic.fixedText(null, 5))
     }
+
+    @Test
+    fun newPlacesPendingDuplicatesAndAddress() {
+        val okko = MapPlace(id = "osm:node/1", kind = "fuel", name = "OKKO", lat = 45.35, lon = 28.84, address = "22")
+        val mine = PlaceEdit(id = 7, placeId = "drv:7", name = "Моя СТО", kind = "car_repair", lat = 45.36, lon = 28.85, newPlace = true, at = 1)
+        val out = MapLogic.applyPending(listOf(okko), listOf(mine))
+        assertEquals(listOf("drv:7", "osm:node/1"), out.map { it.id })
+        assertTrue(MapLogic.byDriver(out[0]))
+        // когда сервер уже вернул принятое место — не дублируем
+        assertEquals(1, MapLogic.applyPending(listOf(okko.copy(id = "drv:7")), listOf(mine)).size)
+        val d = MapLogic.duplicateNear(listOf(okko), "fuel", 45.3502, 28.84)
+        assertEquals("OKKO", d?.first?.name)
+        assertEquals(null, MapLogic.duplicateNear(listOf(okko), "car_repair", 45.3502, 28.84))
+        assertEquals(null, MapLogic.duplicateNear(listOf(okko), "fuel", 45.36, 28.84))
+        assertEquals("", MapLogic.addressText(okko))
+        assertEquals("Добавил водитель · вчера", MapLogic.fixedText(0, 86_400_000L, added = true))
+    }
 }

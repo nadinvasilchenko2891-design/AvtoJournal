@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -208,6 +209,16 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
     val all = remember(items, pending) { MapLogic.applyPending(items, pending) }
     val shown = remember(all, kind) { if (kind == null) all else all.filter { it.kind == kind } }
     var editing by remember { mutableStateOf<MapPlace?>(null) }
+    var adding by remember { mutableStateOf<Pair<Double, Double>?>(null) }   // точка нового места
+    fun startAdding(lat: Double, lon: Double) {
+        if (!hasLocation(ctx)) {
+            askLocation.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+            Toast.makeText(ctx, "Добавлять можно только места рядом с вами — разрешите геолокацию", Toast.LENGTH_LONG).show()
+            return
+        }
+        lastLocation(ctx)?.let { me = it.latitude to it.longitude }
+        adding = lat to lon
+    }
 
     // что с моими правками: принятые теперь приходят с сервера, отклонённые — убираем
     LaunchedEffect(Unit) {
@@ -262,6 +273,7 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
                     dark = dark,
                     onReady = { m -> map = m },
                     onGone = { map = null; loaded = null },
+                    onLong = { la, lo -> startAdding(la, lo) },
                     onCamera = { s, w, n, e, la, lo -> bounds = doubleArrayOf(s, w, n, e); center = la to lo },
                     onPick = { id -> selected = all.firstOrNull { it.id == id } },
                 )
@@ -279,12 +291,25 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
                     },
                     modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
                 ) { Icon(Icons.Filled.MyLocation, "Я здесь") }
+                // добавить место там, где я стою (точнее — долгим нажатием на карту)
+                SmallFloatingActionButton(
+                    onClick = {
+                        val here = if (hasLocation(ctx)) lastLocation(ctx)?.let { it.latitude to it.longitude } ?: me else null
+                        when {
+                            here != null -> startAdding(here.first, here.second)
+                            !hasLocation(ctx) -> startAdding(0.0, 0.0) // попросит разрешение и ничего не откроет
+                            else -> Toast.makeText(ctx, "Местоположение пока неизвестно — подержите палец на нужной точке карты", Toast.LENGTH_LONG).show()
+                        }
+                    },
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 68.dp),
+                ) { Icon(Icons.Filled.Add, "Добавить место") }
                 Surface(
                     Modifier.align(Alignment.BottomStart).padding(12.dp), shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surface, shadowElevation = 3.dp,
                 ) {
                     Text(
-                        if (shown.isEmpty()) "Мест не найдено" else "Мест: ${shown.size} · OpenStreetMap",
+                        if (shown.isEmpty()) "Мест не найдено · подержите палец на карте, чтобы добавить"
+                        else "Мест: ${shown.size} · подержите палец — добавить место",
                         Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium,
                     )
                 }
@@ -328,6 +353,25 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
         }
     }
 
+    adding?.let { (la, lo) ->
+        AddPlaceDialog(
+            lat = la, lon = lo, kind0 = kind, items = all,
+            onDismiss = { adding = null },
+            onEditExisting = { p -> adding = null; editing = p },
+            onSend = { edit ->
+                val here = me ?: throw MapException("Не удалось определить, где вы. Включите геолокацию")
+                if (MapLogic.distanceM(here.first, here.second, la, lo) > 2000)
+                    throw MapException("Добавлять можно только места рядом с вами (до 2 км)")
+                val (id, placeId) = withContext(Dispatchers.IO) {
+                    api.submitNew(edit, here.first, here.second, container.settings.tgDeviceId, container.settings.tgSecret)
+                }
+                container.settings.setMapEdits(container.settings.mapEdits.value + edit.copy(id = id, placeId = placeId))
+                adding = null
+                Toast.makeText(ctx, "Спасибо! Место на проверке — вы его уже видите на карте", Toast.LENGTH_LONG).show()
+            },
+        )
+    }
+
     editing?.let { p ->
         EditPlaceDialog(
             p = items.firstOrNull { it.id == p.id } ?: p,
@@ -345,13 +389,14 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
 // ======================= Карта (MapLibre) =======================
 
 @Composable
-private fun MapLibreBox(dark: Boolean, onReady: (MapLibreMap) -> Unit, onGone: () -> Unit, onCamera: (Double, Double, Double, Double, Double, Double) -> Unit, onPick: (String) -> Unit) {
+private fun MapLibreBox(dark: Boolean, onReady: (MapLibreMap) -> Unit, onGone: () -> Unit, onLong: (Double, Double) -> Unit, onCamera: (Double, Double, Double, Double, Double, Double) -> Unit, onPick: (String) -> Unit) {
     val ctx = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     // карта создаётся один раз, а список мест меняется — поэтому берём всегда свежие обработчики
     val pick by androidx.compose.runtime.rememberUpdatedState(onPick)
     val camera by androidx.compose.runtime.rememberUpdatedState(onCamera)
     val ready by androidx.compose.runtime.rememberUpdatedState(onReady)
+    val long by androidx.compose.runtime.rememberUpdatedState(onLong)
     val view = remember(dark) {
         MapLibre.getInstance(ctx)
         MapView(ctx).apply {
@@ -362,6 +407,10 @@ private fun MapLibreBox(dark: Boolean, onReady: (MapLibreMap) -> Unit, onGone: (
                 m.cameraPosition = CameraPosition.Builder().target(LatLng(DEFAULT_MAP_LAT, DEFAULT_MAP_LON)).zoom(12.5).build()
                 m.setStyle(Style.Builder().fromUri(if (dark) MAP_STYLE_DARK else MAP_STYLE)) { style ->
                     MapIcons.all(ctx).forEach { (id, b) -> style.addImage(id, b) }
+                    // значки самой подложки (АЗС, магазины…) не нажимаются и дублируют наши — прячем; остановки оставляем
+                    style.layers.filter { it.id.startsWith("poi") && !it.id.contains("transit") }.forEach {
+                        it.setProperties(PropertyFactory.visibility(Property.NONE))
+                    }
                     addLayers(style, dark)
                     ready(m)
                     fun report() {
@@ -372,6 +421,7 @@ private fun MapLibreBox(dark: Boolean, onReady: (MapLibreMap) -> Unit, onGone: (
                     m.addOnCameraIdleListener { report() }
                     report()
                 }
+                m.addOnMapLongClickListener { ll -> long(ll.latitude, ll.longitude); true }
                 m.addOnMapClickListener { ll ->
                     val pt = m.projection.toScreenLocation(ll)
                     val box = android.graphics.RectF(pt.x - 28, pt.y - 28, pt.x + 28, pt.y + 28)
@@ -606,16 +656,17 @@ private fun PlaceCard(
                 )
             }
         }
-        if (p.address.isNotBlank()) Text(p.address, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+        MapLogic.addressText(p).takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp)) }
         if (pending.isNotEmpty()) {
             val rep = pending.lastOrNull { it.report != null }?.report
             Text(
-                if (rep != null) "Вы сообщили: ${MapLogic.reports.firstOrNull { it.first == rep }?.second?.lowercase()} — на проверке"
+                if (pending.any { it.newPlace }) "Вы добавили это место — остальные увидят его после проверки"
+                else if (rep != null) "Вы сообщили: ${MapLogic.reports.firstOrNull { it.first == rep }?.second?.lowercase()} — на проверке"
                 else "Ваша правка на проверке — остальные увидят её после проверки",
                 style = MaterialTheme.typography.bodySmall, color = Color(0xFFB45309), fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(top = 6.dp),
             )
-        } else MapLogic.fixedText(p.fixedAt, System.currentTimeMillis())?.let {
+        } else MapLogic.fixedText(p.fixedAt, System.currentTimeMillis(), MapLogic.byDriver(p))?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
         }
         Tags(p.fuels + p.services.filter { it != "круглосуточно" })
@@ -644,7 +695,7 @@ private fun PlaceCard(
             if (local == null) TextButton(onClick = { chooseLink = true }) { Text("+ В мои места") }
             else Text("В моих местах: «${local.name}»", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 12.dp))
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = onEdit) { Text("Исправить") }
+            if (pending.none { it.newPlace }) TextButton(onClick = onEdit) { Text("Исправить") }
         }
         Text("Данные © участники OpenStreetMap", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -780,6 +831,127 @@ private fun EditPlaceDialog(p: MapPlace, onDismiss: () -> Unit, onSend: suspend 
                     },
                     modifier = Modifier.fillMaxWidth().padding(16.dp).height(50.dp),
                 ) { Text(if (sending) "Отправляю…" else if (edit.isEmpty) "Ничего не изменено" else "Отправить") }
+            }
+        }
+    }
+}
+
+
+// ======================= «Добавить место» =======================
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AddPlaceDialog(
+    lat: Double, lon: Double, kind0: String?, items: List<MapPlace>,
+    onDismiss: () -> Unit, onEditExisting: (MapPlace) -> Unit, onSend: suspend (PlaceEdit) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val kinds = MapKinds.all.filter { it.id != "border" }
+    var kind by remember { mutableStateOf(kind0?.takeIf { k -> kinds.any { it.id == k } }) }
+    var name by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var hours by remember { mutableStateOf("") }
+    var services by remember { mutableStateOf(emptySet<String>()) }
+    var fuels by remember { mutableStateOf(emptySet<String>()) }
+    var sending by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val dup = kind?.let { MapLogic.duplicateNear(items, it, lat, lon) }
+    val showServices = kind != null && kind != "fuel" && kind != "charging"
+    val ready = kind != null && name.trim().count { it.isLetter() } >= 2
+
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
+                Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.IconButton(onClick = onDismiss) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") }
+                    Column {
+                        Text("Новое место", style = MaterialTheme.typography.titleLarge)
+                        Text("в отмеченной точке на карте", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                    Text(
+                        "Нет места на карте? Добавьте — после проверки его увидят все водители. Вы увидите его сразу.",
+                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 10.dp),
+                    )
+                    Text("Что это", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 4.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        kinds.forEach { k -> FilterChip(selected = kind == k.id, onClick = { kind = k.id }, label = { Text(MapKinds.single(k.id)) }) }
+                    }
+                    dup?.let { (d, m) ->
+                        Surface(
+                            Modifier.padding(top = 10.dp).fillMaxWidth(), shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                        ) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text("Рядом уже есть «${MapLogic.title(d)}» — $m м", fontWeight = FontWeight.SemiBold)
+                                Text("Если это оно — лучше исправьте его, чтобы не было двух одинаковых точек.", style = MaterialTheme.typography.bodySmall)
+                                TextButton(onClick = { onEditExisting(d) }) { Text("Исправить его") }
+                            }
+                        }
+                    }
+                    OutlinedTextField(name, { name = it }, label = { Text("Название") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                        placeholder = { Text("например: Шиномонтаж на Болградской") })
+                    OutlinedTextField(phone, { phone = it }, label = { Text("Телефон (если знаете)") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Phone))
+                    OutlinedTextField(hours, { hours = it }, label = { Text("Часы работы (если знаете)") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+                        listOf("Круглосуточно", "Пн–Пт 9:00–18:00", "Пн–Сб 8:00–19:00").forEach { h ->
+                            androidx.compose.material3.SuggestionChip(onClick = { hours = h }, label = { Text(h) })
+                        }
+                    }
+                    if (showServices) {
+                        Text("Что делают", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            MapLogic.editServices.forEach { sv ->
+                                FilterChip(selected = sv in services, onClick = { services = if (sv in services) services - sv else services + sv }, label = { Text(sv) })
+                            }
+                        }
+                    }
+                    if (kind == "fuel") {
+                        Text("Какое топливо есть", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            MapLogic.editFuels.forEach { f ->
+                                FilterChip(selected = f in fuels, onClick = { fuels = if (f in fuels) fuels - f else fuels + f }, label = { Text(f) })
+                            }
+                        }
+                    }
+                    error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 12.dp)) }
+                    Spacer(Modifier.size(16.dp))
+                }
+                Button(
+                    enabled = ready && !sending,
+                    onClick = {
+                        sending = true
+                        error = null
+                        val k = kind ?: return@Button
+                        val edit = PlaceEdit(
+                            placeId = "", name = name.trim(), phone = phone.trim().ifBlank { null }, openingHours = hours.trim().ifBlank { null },
+                            services = services.toList().sorted().takeIf { showServices && it.isNotEmpty() },
+                            fuels = fuels.toList().sorted().takeIf { k == "fuel" && it.isNotEmpty() },
+                            at = System.currentTimeMillis(), kind = k, lat = lat, lon = lon, newPlace = true,
+                        )
+                        scope.launch {
+                            try { onSend(edit) } catch (e: MapException) { error = e.message } finally { sending = false }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().padding(16.dp).height(50.dp),
+                ) {
+                    Text(
+                        when {
+                            sending -> "Отправляю…"
+                            kind == null -> "Выберите, что это"
+                            !ready -> "Впишите название"
+                            else -> "Добавить на проверку"
+                        }
+                    )
+                }
             }
         }
     }
