@@ -167,6 +167,31 @@ class UiFlowTest {
     }
 
     /** Прокрутить ленивый список до текста (элемент мог быть ещё не показан). */
+    /**
+     * Прокрутить список до строки и дождаться её. После «Сохранить» экран ещё переключается
+     * (форма уходит, список приходит и обновляется из базы) — поэтому пробуем несколько раз
+     * и во всех прокручиваемых контейнерах, а не в первом попавшемся.
+     */
+    private fun scrollTo(text: String, substring: Boolean = false, timeout: Long = 15_000) {
+        val target = hasText(text, substring = substring)
+        val end = System.currentTimeMillis() + timeout
+        var last: Throwable? = null
+        while (System.currentTimeMillis() < end) {
+            rule.waitForIdle()
+            val n = rule.onAllNodes(hasScrollToNodeAction()).fetchSemanticsNodes().size
+            for (i in 0 until n) {
+                try {
+                    rule.onAllNodes(hasScrollToNodeAction())[i].performScrollToNode(target)
+                    rule.waitForIdle()
+                    if (rule.onAllNodes(target).fetchSemanticsNodes().isNotEmpty()) return
+                } catch (e: Throwable) { last = e }
+            }
+            if (n == 0 && rule.onAllNodes(target).fetchSemanticsNodes().isNotEmpty()) return
+            Thread.sleep(500)
+        }
+        throw AssertionError("Не дождался строки «$text» в списке", last)
+    }
+
     private fun lazyScroll(text: String) {
         rule.waitForIdle()
         runCatching { rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text, substring = true)) }
@@ -322,10 +347,9 @@ class UiFlowTest {
         click("Один раз")
         type("Что сделать", "Купить щётки")
         save()
-        rule.waitForIdle()
-        // разовые пункты — ниже регулярных: прокручиваем список
-        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Купить щётки"))
-        waitFor("Купить щётки")
+        // разовые пункты — ниже регулярных: прокручиваем список (с повторами — список ещё обновляется)
+        waitFor("Один раз")
+        scrollTo("Купить щётки")
         shot("maintenance_one_time")
 
         // 8a. Диагностика: код ошибки, валюта, место
