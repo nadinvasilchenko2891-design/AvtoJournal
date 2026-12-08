@@ -37,6 +37,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.BatteryAlert
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -267,183 +278,137 @@ fun SettingsScreen(onBack: () -> Unit, onDirectories: () -> Unit = {}, onTelegra
             }
             val enabled = vm.busy == null
 
-            // ---------- Telegram ----------
-            SectionTitle("Копия в Telegram")
-            val tgName by c.settings.tgName.collectAsStateWithLifecycle()
-            androidx.compose.material3.OutlinedButton(onClick = onTelegram, modifier = Modifier.fillMaxWidth()) {
-                Text(if (tgName == null) "Копия в Telegram — подключить" else "Копия в Telegram: $tgName")
-            }
-            Text(
-                "Бот @AvtoJournal_bot присылает вам файл копии. Потеряли телефон — открыли файл, и всё вернулось.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            // ---------- Справочники ----------
-            SectionTitle("Справочники")
-            androidx.compose.material3.OutlinedButton(
-                onClick = onDirectories,
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Места, коды ошибок, валюты") }
-            Text(
-                "СТО, мастера, магазины и АЗС: телефоны, объединение дубликатов. Описания кодов ошибок. Валюты и курсы.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            // ---------- Файл ----------
-            SectionTitle("Резервная копия в файл")
-            Text(
-                "Все автомобили, записи, фото, файлы и справочники сохраняются в один .zip-файл. " +
-                    "Перенесите его на другой телефон и нажмите «Загрузить из файла».",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(8.dp))
-            Button(
-                onClick = { exportLauncher.launch(SettingsViewModel.backupFileName()) },
-                enabled = enabled, modifier = Modifier.fillMaxWidth(),
-            ) { Icon(Icons.Filled.FileDownload, null); Text("  Выгрузить в файл") }
-            OutlinedButton(onClick = { vm.share(context) }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Filled.Share, null); Text("  Отправить файл (Telegram, почта…)")
-            }
-            OutlinedButton(
-                onClick = { importLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
-                enabled = enabled, modifier = Modifier.fillMaxWidth(),
-            ) { Icon(Icons.Filled.FileUpload, null); Text("  Загрузить из файла") }
-
-            HorizontalDivider(Modifier.padding(top = 16.dp))
-
-            // ---------- Облако ----------
-            SectionTitle("Облако")
-            ProviderOption(title = "Отключено", subtitle = "Данные хранятся только на телефоне", selected = providerId == null) {
-                vm.selectProvider(null)
-            }
-            c.cloud.providers.forEach { p ->
-                ProviderOption(
-                    title = p.title,
-                    subtitle = p.description,
-                    selected = providerId == p.id,
-                    enabledOption = true,
-                ) { vm.selectProvider(p) }
-            }
-            val active = c.cloud.providers.firstOrNull { it.id == providerId }
-            if (active != null) {
-                Spacer(Modifier.height(8.dp))
-                CloudConfigCard(active, vm, enabled, onDownload = { pending = PendingImport.FromCloud })
-                if (lastSync > 0) {
+            // ======= Копии данных =======
+            GroupHeader("Копии данных")
+            GroupCard {
+                val tgName by c.settings.tgName.collectAsStateWithLifecycle()
+                SettingRow(
+                    Icons.Filled.Send, "Копия в Telegram",
+                    if (tgName == null) "не подключено — подключить" else "подключено · $tgName",
+                    ok = tgName != null, onClick = onTelegram,
+                )
+                SettingFold(Icons.Filled.FileDownload, "Файл копии", "выгрузить, отправить, загрузить") {
                     Text(
-                        "Последняя синхронизация: ${Fmt.dateTime(lastSync)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(top = 4.dp),
+                        "Все автомобили, записи, фото, файлы и справочники — в один .zip-файл. " +
+                            "Перенесите его на другой телефон и нажмите «Загрузить из файла».",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                }
-            }
-
-            HorizontalDivider(Modifier.padding(top = 16.dp))
-
-            HorizontalDivider(Modifier.padding(top = 16.dp))
-
-            // ---------- Автобэкап ----------
-            SectionTitle("Автоматическая резервная копия")
-            Text(
-                "Приложение само сохраняет копию в выбранную папку (например, «Загрузки» или папку Google Диска). " +
-                    "Если телефон сломается или потеряется — данные останутся.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            val folder = backupUri
-            if (folder == null) {
-                OutlinedButton(onClick = { folderLauncher.launch(null) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                    Icon(Icons.Filled.FolderOpen, null); Text("  Выбрать папку и включить")
-                }
-            } else {
-                Text(
-                    "Папка: " + (Uri.parse(folder).lastPathSegment ?: folder),
-                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-                    NumberField("Каждые, дней", backupDays, Modifier.weight(1f)) { c.settings.setAutoBackupDays(it.coerceIn(1, 365)) }
-                    NumberField("Хранить копий", backupKeep, Modifier.weight(1f)) { c.settings.setAutoBackupKeep(it.coerceIn(1, 100)) }
-                }
-                if (lastAuto > 0) Text("Последняя автокопия: ${Fmt.dateTime(lastAuto)}", style = MaterialTheme.typography.bodySmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { vm.autoBackupNow() }, enabled = enabled, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Filled.Backup, null); Text(" Сейчас")
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = { exportLauncher.launch(SettingsViewModel.backupFileName()) },
+                        enabled = enabled, modifier = Modifier.fillMaxWidth(),
+                    ) { Icon(Icons.Filled.FileDownload, null); Text("  Выгрузить в файл") }
+                    OutlinedButton(onClick = { vm.share(context) }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Filled.Share, null); Text("  Отправить файл (Telegram, почта…)")
                     }
-                    OutlinedButton(onClick = { folderLauncher.launch(null) }, modifier = Modifier.weight(1f)) { Text("Другая папка") }
+                    OutlinedButton(
+                        onClick = { importLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
+                        enabled = enabled, modifier = Modifier.fillMaxWidth(),
+                    ) { Icon(Icons.Filled.FileUpload, null); Text("  Загрузить из файла") }
                 }
-                TextButton(onClick = { vm.disableAutoBackup(context) }) { Text("Выключить автокопии", color = MaterialTheme.colorScheme.error) }
-            }
-
-            HorizontalDivider(Modifier.padding(top = 16.dp))
-
-            // ---------- Уведомления ----------
-            SectionTitle("Уведомления")
-            SwitchRow("Напоминать о ТО, документах и пробеге", notifEnabled) { c.settings.setNotificationsEnabled(it) }
-            if (notifEnabled) {
-                NumberField("Час уведомлений (0–23)", notifHour, Modifier.fillMaxWidth()) { vm.setHour(context, it.coerceIn(0, 23)) }
-                Text(
-                    "Раз в день в это время приложение проверяет сроки. Интервал вопроса о пробеге настраивается для каждой машины в её карточке.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-                    OutlinedButton(onClick = { vm.checkNow(context) }, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Filled.NotificationsActive, null); Text(" Проверить")
+                val folder = backupUri
+                SettingFold(
+                    Icons.Filled.FolderOpen, "Автокопия в папку",
+                    if (folder == null) "выключена" else "каждые $backupDays дн." + (if (lastAuto > 0) " · последняя ${Fmt.date(lastAuto)}" else ""),
+                ) {
+                    Text(
+                        "Приложение само сохраняет копию в выбранную папку (например, «Загрузки» или папку Google Диска).",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (folder == null) {
+                        OutlinedButton(onClick = { folderLauncher.launch(null) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                            Icon(Icons.Filled.FolderOpen, null); Text("  Выбрать папку и включить")
+                        }
+                    } else {
+                        Text("Папка: " + (Uri.parse(folder).lastPathSegment ?: folder), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                            NumberField("Каждые, дней", backupDays, Modifier.weight(1f)) { c.settings.setAutoBackupDays(it.coerceIn(1, 365)) }
+                            NumberField("Хранить копий", backupKeep, Modifier.weight(1f)) { c.settings.setAutoBackupKeep(it.coerceIn(1, 100)) }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { vm.autoBackupNow() }, enabled = enabled, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Filled.Backup, null); Text(" Сейчас")
+                            }
+                            OutlinedButton(onClick = { folderLauncher.launch(null) }, modifier = Modifier.weight(1f)) { Text("Другая папка") }
+                        }
+                        TextButton(onClick = { vm.disableAutoBackup(context) }) { Text("Выключить автокопии", color = MaterialTheme.colorScheme.error) }
                     }
-                    OutlinedButton(onClick = {
-                        runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
-                    }, modifier = Modifier.weight(1f)) { Text("Батарея") }
                 }
-                Text(
-                    "Если уведомления не приходят (часто на Xiaomi, Huawei, Samsung): «Батарея» → найдите АвтоЖурнал → «Не оптимизировать».",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                val active = c.cloud.providers.firstOrNull { it.id == providerId }
+                SettingFold(Icons.Filled.CloudUpload, "Облако", active?.title ?: "отключено") {
+                    ProviderOption(title = "Отключено", subtitle = "Данные хранятся только на телефоне", selected = providerId == null) {
+                        vm.selectProvider(null)
+                    }
+                    c.cloud.providers.forEach { p ->
+                        ProviderOption(title = p.title, subtitle = p.description, selected = providerId == p.id, enabledOption = true) { vm.selectProvider(p) }
+                    }
+                    if (active != null) {
+                        Spacer(Modifier.height(8.dp))
+                        CloudConfigCard(active, vm, enabled, onDownload = { pending = PendingImport.FromCloud })
+                        if (lastSync > 0) Text("Последняя синхронизация: ${Fmt.dateTime(lastSync)}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
+                SettingFold(Icons.Filled.TableChart, "Excel / CSV", "экспорт и импорт из Drivvo, Fuelio") {
+                    OutlinedButton(
+                        onClick = { csvLauncher.launch("avtojournal_${Fmt.fileStamp(now())}.csv") },
+                        enabled = enabled, modifier = Modifier.fillMaxWidth(),
+                    ) { Icon(Icons.Filled.TableChart, null); Text("  Экспорт в Excel (CSV)") }
+                    Text(
+                        "Все записи всех машин одной таблицей. PDF-отчёт для продажи — в меню карточки автомобиля (⋮).",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    CsvImportSection(enabled)
+                }
             }
 
-            HorizontalDivider(Modifier.padding(top = 16.dp))
-
-            // ---------- Безопасность ----------
-            SectionTitle("Защита входа")
-            SwitchRow("Вход по PIN-коду", pinEnabled) { on -> if (on) showPinSetup = true else showPinOff = true }
-            val canBio = remember {
-                BiometricManager.from(context).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
-                    BiometricManager.BIOMETRIC_SUCCESS
+            // ======= Напоминания =======
+            GroupHeader("Напоминания")
+            GroupCard {
+                Box(Modifier.padding(horizontal = 12.dp)) {
+                    SwitchRow("Напоминать о ТО, документах и пробеге", notifEnabled) { c.settings.setNotificationsEnabled(it) }
+                }
+                if (notifEnabled) {
+                    SettingFold(Icons.Filled.Schedule, "Время проверки", "каждый день в ${"%02d".format(notifHour)}:00") {
+                        NumberField("Час уведомлений (0–23)", notifHour, Modifier.fillMaxWidth()) { vm.setHour(context, it.coerceIn(0, 23)) }
+                        Text(
+                            "Раз в день в это время приложение проверяет сроки. Интервал вопроса о пробеге — в карточке каждой машины.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    SettingRow(Icons.Filled.NotificationsActive, "Проверить сейчас", "покажет, есть ли что напомнить") { vm.checkNow(context) }
+                    SettingRow(
+                        Icons.Filled.BatteryAlert, "Не приходят уведомления?",
+                        "Xiaomi, Huawei, Samsung: найдите АвтоЖурнал → «Не оптимизировать»",
+                    ) { runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } }
+                }
             }
-            if (pinEnabled && canBio) {
-                SwitchRow("Входить по отпечатку / лицу", bioEnabled) { c.settings.setBiometricEnabled(it) }
-            }
 
-            HorizontalDivider(Modifier.padding(top = 16.dp))
-
-            // ---------- Экспорт ----------
-            SectionTitle("Экспорт в таблицу")
-            OutlinedButton(
-                onClick = { csvLauncher.launch("avtojournal_${Fmt.fileStamp(now())}.csv") },
-                enabled = enabled, modifier = Modifier.fillMaxWidth(),
-            ) { Icon(Icons.Filled.TableChart, null); Text("  Экспорт в Excel (CSV)") }
-            Text(
-                "Все записи всех машин одной таблицей. PDF-отчёт для продажи — в меню карточки автомобиля (⋮).",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            CsvImportSection(enabled)
-
-            HorizontalDivider(Modifier.padding(top = 16.dp))
-
-            // ---------- Общие ----------
-            SectionTitle("Общие")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = currency, onValueChange = { c.settings.setCurrency(it.take(5)) },
-                    label = { Text("Валюта") }, singleLine = true, modifier = Modifier.weight(1f),
-                )
-                OutlinedTextField(
-                    value = unit, onValueChange = { c.settings.setDistanceUnit(it.take(5)) },
-                    label = { Text("Единица пробега") }, singleLine = true, modifier = Modifier.weight(1f),
-                )
+            // ======= Защита и общие =======
+            GroupHeader("Защита и общие")
+            GroupCard {
+                Column(Modifier.padding(horizontal = 12.dp)) {
+                    SwitchRow("Вход по PIN-коду", pinEnabled) { on -> if (on) showPinSetup = true else showPinOff = true }
+                    val canBio = remember {
+                        BiometricManager.from(context).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
+                            BiometricManager.BIOMETRIC_SUCCESS
+                    }
+                    if (pinEnabled && canBio) {
+                        SwitchRow("Входить по отпечатку / лицу", bioEnabled) { c.settings.setBiometricEnabled(it) }
+                    }
+                }
+                SettingFold(Icons.Filled.Tune, "Валюта и пробег", "$currency · $unit") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = currency, onValueChange = { c.settings.setCurrency(it.take(5)) },
+                            label = { Text("Валюта") }, singleLine = true, modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = unit, onValueChange = { c.settings.setDistanceUnit(it.take(5)) },
+                            label = { Text("Единица пробега") }, singleLine = true, modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                SettingRow(Icons.Filled.MenuBook, "Справочники", "Места, коды ошибок, валюты", onClick = onDirectories)
             }
             Text(
                 "АвтоЖурнал ${BuildConfig.VERSION_NAME}",
@@ -498,6 +463,57 @@ fun SettingsScreen(onBack: () -> Unit, onDirectories: () -> Unit = {}, onTelegra
             },
         )
     }
+}
+
+@Composable
+private fun GroupHeader(text: String) {
+    Text(
+        text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 18.dp, bottom = 6.dp),
+    )
+}
+
+@Composable
+private fun GroupCard(content: @Composable () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(vertical = 2.dp)
+    ) { content() }
+}
+
+/** Строка настроек: иконка, название, короткая подпись, стрелка. */
+@Composable
+private fun SettingRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String,
+    ok: Boolean = false, trailing: String = "›", onClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+            Text(
+                subtitle, style = MaterialTheme.typography.bodySmall,
+                color = if (ok) com.avtojournal.ui.StatusColors.fg(com.avtojournal.data.Health.OK) else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Text(if (ok) "✓" else trailing, color = if (ok) com.avtojournal.ui.StatusColors.fg(com.avtojournal.data.Health.OK) else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+/** Строка, которая раскрывается по нажатию (подробности — внутри, а не абзацами на экране). */
+@Composable
+private fun SettingFold(
+    icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String,
+    content: @Composable () -> Unit,
+) {
+    var open by rememberSaveable(title) { mutableStateOf(false) }
+    SettingRow(icon, title, subtitle, trailing = if (open) "▴" else "›") { open = !open }
+    if (open) Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) { content() }
 }
 
 @Composable
