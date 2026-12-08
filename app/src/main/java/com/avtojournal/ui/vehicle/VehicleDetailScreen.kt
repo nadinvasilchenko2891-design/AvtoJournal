@@ -70,6 +70,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.height
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -247,6 +248,7 @@ fun VehicleDetailScreen(
                     records = records, photoCounts = photoCounts, parts = parts, query = query,
                     currency = currency, unit = unit, symbolOf = foreignSymbol,
                     onOpenRecord = onOpenRecord,
+                    onMonth = { select(CarSection.MONTH) },
                 )
                 CarSection.MAINTENANCE -> Column {
                     val page = PlanPage.valueOf(planPageName)
@@ -500,6 +502,7 @@ private fun JournalTab(
     unit: String,
     symbolOf: (String) -> String,
     onOpenRecord: (String) -> Unit,
+    onMonth: () -> Unit = {},
 ) {
     var filter by rememberSaveable { mutableStateOf<RecordType?>(null) }
     var periodName by rememberSaveable { mutableStateOf(Period.ALL.name) }
@@ -560,23 +563,53 @@ private fun JournalTab(
                 )
             }
         }
-        var lastMonth = ""
-        filtered.forEach { r ->
-            val month = Fmt.month(r.date)
-            if (month != lastMonth) {
-                lastMonth = month
-                val sum = filtered.filter { Fmt.month(it.date) == month }.sumOf { it.cost }
-                item(key = "m_$month") {
-                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 6.dp)) {
-                        Text(month, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                        Text(Fmt.money(sum, currency), style = MaterialTheme.typography.titleSmall)
+        // записи по месяцам: заголовок с числом записей и суммой, записи одной карточкой
+        val thisMonth = Fmt.month(now())
+        val groups = filtered.groupBy { Fmt.month(it.date) }
+        groups.forEach { (month, list) ->
+            item(key = "m_$month") {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    Text(month, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text(
+                        "${list.size} ${recordsWord(list.size)} · ",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(Fmt.money(list.sumOf { it.cost }, currency), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                }
+            }
+            item(key = "g_$month") {
+                Column(
+                    Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                ) {
+                    list.forEachIndexed { i, r ->
+                        if (i > 0) Box(Modifier.padding(start = 58.dp).fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)))
+                        RecordRow(r, photoCounts[r.id] ?: 0, partsByRecord[r.id]?.size ?: 0, currency, unit, symbolOf) { onOpenRecord(r.id) }
                     }
                 }
             }
-            item(key = r.id) {
-                RecordRow(r, photoCounts[r.id] ?: 0, partsByRecord[r.id]?.size ?: 0, currency, unit, symbolOf) { onOpenRecord(r.id) }
+            if (month == thisMonth && list.isNotEmpty()) item(key = "mlink_$month") {
+                Text(
+                    "Итоги месяца →", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(start = 16.dp, top = 2.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onMonth).padding(horizontal = 6.dp, vertical = 6.dp),
+                )
             }
         }
+    }
+}
+
+private fun recordsWord(n: Int): String {
+    val a = n % 100
+    val b = n % 10
+    return when {
+        a in 11..14 -> "записей"
+        b == 1 -> "запись"
+        b in 2..4 -> "записи"
+        else -> "записей"
     }
 }
 
@@ -600,28 +633,26 @@ private fun SoonCard(s: SoonItem, modifier: Modifier, onClick: () -> Unit) {
 private fun RecordRow(r: CarRecord, photos: Int, parts: Int, currency: String, unit: String, symbolOf: (String) -> String, onClick: () -> Unit) {
     Row(
         Modifier
-            .padding(horizontal = 16.dp, vertical = 4.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
             .clickable(onClick = onClick)
-            .padding(12.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(40.dp).background(r.type.color.copy(alpha = 0.15f), RoundedCornerShape(12.dp)),
+            Modifier.size(36.dp).background(r.type.color.copy(alpha = 0.15f), RoundedCornerShape(10.dp)),
             contentAlignment = Alignment.Center,
-        ) { Icon(r.type.icon, null, tint = r.type.color, modifier = Modifier.size(22.dp)) }
-        Spacer(Modifier.width(12.dp))
+        ) { Icon(r.type.icon, null, tint = r.type.color, modifier = Modifier.size(20.dp)) }
+        Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(r.title.ifBlank { r.type.title }, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(r.title.ifBlank { r.type.title }, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
+                // месяц уже в заголовке — здесь только число; время и год не нужны
                 buildString {
-                    append(Fmt.dateTime(r.date))
-                    r.odometer?.let { append(" · ${Fmt.number(it)} $unit") }
-                    if (r.place.isNotBlank()) append(" · ${r.place}")
+                    append(java.text.SimpleDateFormat("dd.MM", java.util.Locale.ROOT).format(java.util.Date(r.date)))
                     val l = r.liters
                     if (r.type == RecordType.FUEL && l != null) append(" · ${Fmt.decimal(l)} л")
+                    r.odometer?.let { append(" · ${Fmt.number(it)} $unit") }
+                    if (r.place.isNotBlank()) append(" · ${r.place}")
                     if (parts > 0) append(" · запчастей: $parts")
                 },
                 style = MaterialTheme.typography.bodySmall,
@@ -629,13 +660,13 @@ private fun RecordRow(r: CarRecord, photos: Int, parts: Int, currency: String, u
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-        Column(horizontalAlignment = Alignment.End) {
-            Text(recordMoney(r, currency, symbolOf), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+        Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(start = 8.dp)) {
+            Text(recordMoney(r, currency, symbolOf), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
             if (r.isForeign) Text(Fmt.money(r.cost, currency), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (photos > 0) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Photo, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(" $photos", style = MaterialTheme.typography.bodySmall)
+                    Icon(Icons.Filled.Photo, null, Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(" $photos", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
