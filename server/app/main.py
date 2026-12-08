@@ -26,7 +26,10 @@ log = logging.getLogger("avtojournal")
 async def lifespan(app: FastAPI):
     app.state.pool = await db.connect()
     async with app.state.pool.acquire() as c:
-        await c.execute(telegram.SCHEMA)
+        # два процесса стартуют одновременно — создаём таблицы по очереди
+        async with c.transaction():
+            await c.execute("SELECT pg_advisory_xact_lock(4207001)")
+            await c.execute(telegram.SCHEMA)
     if telegram.token() and os.environ.get("TG_SET_WEBHOOK", "1") != "0":
         try:
             res = await telegram.api().set_webhook(telegram.public_url() + "/tg/webhook", telegram.webhook_secret())

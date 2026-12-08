@@ -8,5 +8,11 @@ sudo -u avtojournal /home/avtojournal/venv/bin/pip install -q -r "$APP/server/re
 cp "$APP/server/deploy/"avtojournal*.service "$APP/server/deploy/"avtojournal*.timer /etc/systemd/system/
 systemctl daemon-reload
 systemctl restart avtojournal.service
-sleep 2
-curl -s https://api.avtojournal.shop/health; echo
+# ждём запуска до 30 секунд
+for i in $(seq 1 15); do
+  if curl -sf -m 5 https://api.avtojournal.shop/health; then echo; echo "OK: server is up"; exit 0; fi
+  sleep 2
+done
+echo "FAIL: server did not start. Last log lines:"
+journalctl -u avtojournal.service -n 30 --no-pager
+exit 1
