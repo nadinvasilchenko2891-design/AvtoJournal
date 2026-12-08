@@ -20,8 +20,11 @@ from .osm import DEFAULT_BBOX, overpass_query, parse
 
 OVERPASS_URLS = [
     "https://overpass-api.de/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
 ]
+ROUNDS = 3          # публичные серверы иногда перегружены — пробуем несколько кругов
+PAUSE_SECONDS = 30
 USER_AGENT = "AvtoJournal/1.0 (+https://avtojournal.shop)"
 
 
@@ -37,14 +40,21 @@ async def fetch(bbox) -> dict:
     query = overpass_query(bbox)
     last: Exception | None = None
     async with httpx.AsyncClient(timeout=240, headers={"User-Agent": USER_AGENT}) as client:
-        for url in OVERPASS_URLS:
-            try:
-                r = await client.post(url, data={"data": query})
-                r.raise_for_status()
-                return r.json()
-            except Exception as e:  # пробуем следующий сервер
-                last = e
-                print(f"Overpass {url}: {e}", file=sys.stderr)
+        for rnd in range(ROUNDS):
+            for url in OVERPASS_URLS:
+                try:
+                    r = await client.post(url, data={"data": query})
+                    r.raise_for_status()
+                    data = r.json()
+                    if "elements" not in data:
+                        raise ValueError("ответ без списка мест")
+                    print(f"Ответил {url}")
+                    return data
+                except Exception as e:  # пробуем следующий сервер
+                    last = e
+                    print(f"Overpass {url}: {str(e)[:150]}", file=sys.stderr)
+            if rnd < ROUNDS - 1:
+                await asyncio.sleep(PAUSE_SECONDS)
     raise RuntimeError(f"OpenStreetMap недоступен: {last}")
 
 
