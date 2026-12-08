@@ -737,6 +737,10 @@ private fun hasLocation(ctx: Context) =
     ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
         ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
+/** Для других экранов (форма заправки). */
+fun hasLocationOf(ctx: Context) = hasLocation(ctx)
+fun lastLocationOf(ctx: Context): Location? = lastLocation(ctx)
+
 @SuppressLint("MissingPermission")
 private fun lastLocation(ctx: Context): Location? {
     if (!hasLocation(ctx)) return null

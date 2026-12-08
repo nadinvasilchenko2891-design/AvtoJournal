@@ -348,6 +348,50 @@ class RecordEditViewModel(
         return history.filter { it.type == form.type && it.title.trim().lowercase() == t && it.cost > 0 }.take(3)
     }
 
+    /** Названия, которые уже вводили для этого типа записи. */
+    fun titleHistory(): List<String> = history.filter { it.type == form.type }.map { it.title }
+
+    /** Последняя цена такой же работы — для подсказки при наборе. */
+    fun lastCostFor(title: String): Double? =
+        history.firstOrNull { it.title.trim().equals(title.trim(), ignoreCase = true) && it.cost > 0 }?.cost
+
+    // ---------- АЗС по геолокации ----------
+    var nearStation by mutableStateOf<Pair<com.avtojournal.data.MapPlace, Int>?>(null)
+    private var stationChecked = false
+
+    /** Новая заправка: ближайшая АЗС до 300 м подставляется сама и связывается с картой (там появится ваша цена). */
+    fun detectStation(lat: Double, lon: Double) {
+        if (stationChecked || !isNew || form.type != RecordType.FUEL) return
+        stationChecked = true
+        viewModelScope.launch {
+            val found = runCatching {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.avtojournal.data.MapApi().nearby(lat, lon, 0.3, listOf("fuel"))
+                }
+            }.getOrNull().orEmpty()
+            val best = found.map { it to com.avtojournal.data.MapLogic.distanceM(lat, lon, it.lat, it.lon).toInt() }
+                .filter { it.second <= 300 }.minByOrNull { it.second } ?: return@launch
+            nearStation = best
+            if (form.place.isBlank()) useStation(best.first)
+        }
+    }
+
+    fun useStation(mp: com.avtojournal.data.MapPlace) {
+        viewModelScope.launch {
+            val existing = com.avtojournal.data.MapLogic.linkedPlace(mp, places)
+                ?: places.firstOrNull { it.name.equals(com.avtojournal.data.MapLogic.title(mp), ignoreCase = true) }
+            val p = if (existing?.mapId == mp.id) existing else repo.linkMapPlace(mp, existing)
+            places = places.filter { it.id != p.id } + p
+            form = form.copy(place = p.name)
+        }
+    }
+
+    fun dropStation() {
+        val st = nearStation ?: return
+        nearStation = null
+        if (form.place.isNotBlank() && places.any { it.mapId == st.first.id && it.name == form.place }) form = form.copy(place = "")
+    }
+
     fun lastFuelPrice(): Double? {
         val f = history.firstOrNull { it.type == RecordType.FUEL && it.fuelKind == form.fuelKind && (it.liters ?: 0.0) > 0 && it.cost > 0 }
             ?: return null

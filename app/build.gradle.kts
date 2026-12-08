@@ -14,8 +14,8 @@ android {
         applicationId = "com.avtojournal.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "4.12.0"
+        versionCode = 22
+        versionName = "4.13.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

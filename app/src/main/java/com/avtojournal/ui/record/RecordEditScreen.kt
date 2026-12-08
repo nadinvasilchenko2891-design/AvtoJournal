@@ -10,6 +10,15 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.LocalGasStation
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -247,43 +256,93 @@ fun RecordEditScreen(
                     }
                 }
             }
-            // ---------- Тип: одна строка с прокруткой ----------
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                RecordType.entries.filter { it != RecordType.INSPECTION || f.type == it }.forEach { t ->
-                    FilterChip(
-                        selected = f.type == t,
-                        onClick = { vm.form = vm.form.copy(type = t) },
-                        label = { Text(t.title) },
-                        leadingIcon = { Icon(t.icon, null, Modifier.size(18.dp)) },
-                    )
+            // ---------- Тип: одна строка «Заправка ▾» (выбран в меню «+», менять нужно редко) ----------
+            var typeMenu by remember { mutableStateOf(false) }
+            Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                Row(
+                    Modifier.clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.primaryContainer)
+                        .clickable { typeMenu = true }.semantics { contentDescription = "Тип записи" }
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(f.type.icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Text("  ${f.type.title} ▾", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                }
+                DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
+                    RecordType.entries.filter { it != RecordType.INSPECTION || f.type == it }.forEach { t ->
+                        DropdownMenuItem(
+                            text = { Text(t.title) }, leadingIcon = { Icon(t.icon, null, Modifier.size(20.dp)) },
+                            onClick = { vm.form = vm.form.copy(type = t); typeMenu = false },
+                        )
+                    }
                 }
             }
 
             Column(Modifier.padding(horizontal = 16.dp)) {
-                // ---------- Сумма и пробег — сразу наверху ----------
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                // ---------- Что сделано (у заправки не нужно — название подставится само) ----------
+                if (!isFuel) {
                     OutlinedTextField(
-                        value = f.amount, onValueChange = { vm.form = vm.form.copy(amount = it.decimalInput()) },
-                        label = { Text(if (hasParts) "Работа" else "Сумма") }, suffix = { Text(cur) },
-                        colors = fieldColors("amount"),
-                        singleLine = true, modifier = Modifier.weight(1f),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        value = f.title, onValueChange = { vm.form = vm.form.copy(title = it) },
+                        label = { Text("Название работ / покупки") }, placeholder = { Text(f.type.title) },
+                        colors = fieldColors("title"),
+                        maxLines = 2, modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     )
-                    Box {
-                        OutlinedButton(
-                            onClick = { currencyMenu = true },
-                            modifier = Modifier.semantics { contentDescription = "Валюта" },
-                            shape = RoundedCornerShape(12.dp),
-                        ) { Text("$cur ▾") }
-                        DropdownMenu(expanded = currencyMenu, onDismissRequest = { currencyMenu = false }) {
-                            DropdownMenuItem(text = { Text("$main — основная") }, onClick = { vm.setCurrency(""); currencyMenu = false })
-                            foreignList.forEach { c ->
-                                DropdownMenuItem(text = { Text("${c.symbol} (${c.code})") }, onClick = { vm.setCurrency(c.code); currencyMenu = false })
+                    // подсказки при наборе: сначала ваше, потом типовые; пустое поле — ваши частые работы
+                    val tips = com.avtojournal.data.HomeLogic.titleSuggestions(f.title, vm.titleHistory(), suggestions[f.type].orEmpty(), if (f.title.isBlank()) 5 else 4)
+                    if (tips.isNotEmpty() && f.title.isBlank()) {
+                        FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            tips.forEach { t -> SuggestionChip(onClick = { vm.form = vm.form.copy(title = t) }, label = { Text(t) }) }
+                        }
+                    } else if (tips.isNotEmpty() && f.title.trim().length >= 2) {
+                        Column(
+                            Modifier.padding(top = 2.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        ) {
+                            tips.forEach { t ->
+                                Row(
+                                    Modifier.fillMaxWidth().clickable { vm.form = vm.form.copy(title = t) }.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(t, modifier = Modifier.weight(1f))
+                                    vm.lastCostFor(t)?.let { Text("было ${Fmt.money(it, main)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                }
                             }
                         }
+                    }
+                }
+
+                // ---------- Сумма (+ литры у заправки) ----------
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                    OutlinedTextField(
+                        value = f.amount, onValueChange = { vm.form = vm.form.copy(amount = it.decimalInput()) },
+                        label = { Text(if (hasParts) "Работа" else "Сумма") },
+                        colors = fieldColors("amount"),
+                        trailingIcon = {
+                            Box {
+                                TextButton(
+                                    onClick = { currencyMenu = true },
+                                    modifier = Modifier.semantics { contentDescription = "Валюта" },
+                                ) { Text("$cur ▾") }
+                                DropdownMenu(expanded = currencyMenu, onDismissRequest = { currencyMenu = false }) {
+                                    DropdownMenuItem(text = { Text("$main — основная") }, onClick = { vm.setCurrency(""); currencyMenu = false })
+                                    foreignList.forEach { c ->
+                                        DropdownMenuItem(text = { Text("${c.symbol} (${c.code})") }, onClick = { vm.setCurrency(c.code); currencyMenu = false })
+                                    }
+                                }
+                            }
+                        },
+                        singleLine = true, modifier = Modifier.weight(1.25f),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    )
+                    if (isFuel) {
+                        OutlinedTextField(
+                            value = f.liters, onValueChange = { vm.form = vm.form.copy(liters = it.decimalInput()) },
+                            label = { Text("Литры") }, suffix = { Text("л") },
+                            colors = fieldColors("liters"),
+                            singleLine = true, modifier = Modifier.weight(1f),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        )
                     }
                 }
                 if (f.currency.isNotBlank()) {
@@ -301,6 +360,30 @@ fun RecordEditScreen(
                         },
                     )
                 }
+                if (isFuel) {
+                    // цена за литр считается сама
+                    val liters = parseDouble(f.liters)
+                    val cost = parseDouble(f.amount)
+                    val info = ArrayList<String>()
+                    if (liters != null && liters > 0 && cost != null) info += "= ${Fmt.money2(cost / liters, cur)}/л"
+                    vm.lastFuelPrice()?.let { info += "в прошлый раз ${Fmt.money2(it, main)}" }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (info.isNotEmpty()) Text(info.joinToString(" · "), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                        else Spacer(Modifier.weight(1f))
+                        TextButton(onClick = { scan("fuel") }) {
+                            Icon(Icons.Filled.CameraAlt, null, Modifier.size(16.dp)); Text(" Колонка или чек — по фото", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    if (vehicle != null && vehicle.isBiFuel) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(0, 1).forEach { k ->
+                                FilterChip(selected = f.fuelKind == k, onClick = { vm.form = vm.form.copy(fuelKind = k) }, label = { Text(vehicle.fuelName(k)) })
+                            }
+                        }
+                    }
+                }
+
+                // ---------- Пробег ----------
                 val odo = parseInt(f.odometer)
                 val tooLow = vm.isNew && odo != null && vm.lastOdometer > 0 && odo < vm.lastOdometer
                 val untouched = vm.prefilledOdometer != null && f.odometer == vm.prefilledOdometer
@@ -315,30 +398,15 @@ fun RecordEditScreen(
                     supportingText = {
                         when {
                             tooLow -> Text("Меньше последнего известного (${Fmt.number(vm.lastOdometer)} $unit) — проверьте")
-                            untouched && isFuel -> Text("Подставлен примерный пробег. Для точного расхода впишите пробег с приборки")
-                            untouched -> Text("Подставлен примерный пробег (последний ${Fmt.number(vm.lastOdometer)}) — поправьте, если нужно")
+                            untouched && isFuel -> Text("Примерный — для точного расхода впишите с приборки")
+                            untouched -> Text("Примерный (последний ${Fmt.number(vm.lastOdometer)}) — поправьте, если нужно")
                         }
                     },
                 )
-                DateTimeRow(f.date, { vm.form = vm.form.copy(date = it) })
 
-                // ---------- Что сделано ----------
-                SectionTitle("Что сделано")
-                OutlinedTextField(
-                    value = f.title, onValueChange = { vm.form = vm.form.copy(title = it) },
-                    label = { Text("Название работ / покупки") }, placeholder = { Text(f.type.title) },
-                    colors = fieldColors("title"),
-                    singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                )
-                suggestions[f.type]?.let { list ->
-                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        list.forEach { s -> FilterChip(selected = f.title == s, onClick = { vm.form = vm.form.copy(title = s) }, label = { Text(s) }) }
-                    }
-                }
                 val prev = vm.priceHistory()
                 if (prev.isNotEmpty()) {
-                    Card(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    Card(Modifier.fillMaxWidth().padding(top = 4.dp)) {
                         Column(Modifier.padding(12.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Filled.History, null, Modifier.size(16.dp))
@@ -354,47 +422,6 @@ fun RecordEditScreen(
                     }
                 }
 
-                // ---------- Заправка ----------
-                if (isFuel) {
-                    if (vehicle != null && vehicle.isBiFuel) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                            listOf(0, 1).forEach { k ->
-                                FilterChip(selected = f.fuelKind == k, onClick = { vm.form = vm.form.copy(fuelKind = k) }, label = { Text(vehicle.fuelName(k)) })
-                            }
-                        }
-                    }
-                    OutlinedTextField(
-                        value = f.liters, onValueChange = { vm.form = vm.form.copy(liters = it.decimalInput()) },
-                        label = { Text("Литры") }, suffix = { Text("л") },
-                        colors = fieldColors("liters"),
-                        singleLine = true, modifier = Modifier.fillMaxWidth(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { vm.form = vm.form.copy(fullTank = !vm.form.fullTank) }) {
-                        Checkbox(checked = f.fullTank, onCheckedChange = { vm.form = vm.form.copy(fullTank = it) })
-                        Text("Заправил до полного бака")
-                    }
-                    if (vehicle != null && vehicle.tankVolume == null) {
-                        TextButton(onClick = onTank) { Text("+ Укажите объём бака — посчитаю запас хода") }
-                    }
-                    TextButton(onClick = { scan("fuel") }) {
-                        Icon(Icons.Filled.CameraAlt, null, Modifier.size(18.dp)); Text("  Колонка или чек — по фото")
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { vm.form = vm.form.copy(missedPrevious = !vm.form.missedPrevious) }) {
-                        Checkbox(checked = f.missedPrevious, onCheckedChange = { vm.form = vm.form.copy(missedPrevious = it) })
-                        Column {
-                            Text("Пропустил прошлую заправку")
-                            Text("расход за этот участок не посчитается", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    val liters = parseDouble(f.liters)
-                    val cost = parseDouble(f.amount)
-                    val info = ArrayList<String>()
-                    if (liters != null && liters > 0 && cost != null) info += "Цена за литр: ${Fmt.money2(cost / liters, cur)}"
-                    vm.lastFuelPrice()?.let { info += "в прошлый раз ${Fmt.money2(it, main)}" }
-                    if (info.isNotEmpty()) Text(info.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
-                }
-
                 if (f.type == RecordType.OIL) {
                     OutlinedTextField(
                         value = f.liters, onValueChange = { vm.form = vm.form.copy(liters = it.decimalInput()) },
@@ -404,33 +431,81 @@ fun RecordEditScreen(
                     )
                 }
 
-                // ---------- Место ----------
+                // ---------- АЗС: по геолокации или из списка ----------
                 val kind = Places.kindFor(f.type)
-                PlaceField(
-                    label = if (isFuel) "АЗС" else if (f.type == RecordType.PARTS) "Магазин" else "СТО / мастер",
-                    value = f.place, kind = kind, places = vm.places, usage = vm.placeUsage,
-                    onChange = { vm.form = vm.form.copy(place = it) },
-                    modifier = Modifier.padding(top = 8.dp),
-                    highlight = "place" in vm.filled,
-                )
-                // ---------- Способ оплаты ----------
+                if (isFuel) {
+                    val askGeo = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
+                        if (res.values.any { it }) com.avtojournal.ui.map.lastLocationOf(ctx)?.let { vm.detectStation(it.latitude, it.longitude) }
+                    }
+                    LaunchedEffect(vm.loaded) {
+                        if (vm.isNew) com.avtojournal.ui.map.lastLocationOf(ctx)?.let { vm.detectStation(it.latitude, it.longitude) }
+                    }
+                    vm.nearStation?.let { (mp, d) ->
+                        Row(
+                            Modifier.padding(top = 4.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                                .background(com.avtojournal.ui.StatusColors.bg(com.avtojournal.data.Health.OK)).padding(start = 12.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.size(32.dp).clip(CircleShape).background(Color(0xFFF97316)), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Filled.LocalGasStation, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            }
+                            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                Text("Вы на «${com.avtojournal.data.MapLogic.title(mp)}» · $d м", fontWeight = FontWeight.Bold, color = com.avtojournal.ui.StatusColors.fg(com.avtojournal.data.Health.OK))
+                                Text("определено по геолокации — цена появится на карте", style = MaterialTheme.typography.bodySmall)
+                            }
+                            TextButton(onClick = { vm.dropStation() }) { Text("Другая") }
+                        }
+                    }
+                    if (vm.nearStation == null && vm.isNew && !com.avtojournal.ui.map.hasLocationOf(ctx)) {
+                        TextButton(onClick = {
+                            askGeo.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
+                        }) { Icon(Icons.Filled.MyLocation, null, Modifier.size(16.dp)); Text("  Определить АЗС по геолокации") }
+                    }
+                    PlaceField(
+                        label = "АЗС", value = f.place, kind = kind, places = vm.places, usage = vm.placeUsage,
+                        onChange = { vm.form = vm.form.copy(place = it) },
+                        modifier = Modifier.padding(top = 4.dp), highlight = "place" in vm.filled,
+                    )
+                }
+
+                // ---------- редкое и второстепенное — свёрнутыми строками ----------
                 val pays = container.settings.payMethods.value
-                if (pays.isNotEmpty()) {
-                    FlowRow(
-                        Modifier.padding(top = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.Center,
+                if (isFuel) {
+                    FoldRow("Бак", if (f.fullTank) "✓ до полного" + (if (f.missedPrevious) " · пропущена прошлая" else "") else "не до полного") {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { vm.form = vm.form.copy(fullTank = !vm.form.fullTank) }) {
+                            Checkbox(checked = f.fullTank, onCheckedChange = { vm.form = vm.form.copy(fullTank = it) })
+                            Text("Заправил до полного бака")
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { vm.form = vm.form.copy(missedPrevious = !vm.form.missedPrevious) }) {
+                            Checkbox(checked = f.missedPrevious, onCheckedChange = { vm.form = vm.form.copy(missedPrevious = it) })
+                            Column {
+                                Text("Пропустил прошлую заправку")
+                                Text("расход за этот участок не посчитается", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        if (vehicle != null && vehicle.tankVolume == null) {
+                            TextButton(onClick = onTank) { Text("+ Укажите объём бака — посчитаю запас хода") }
+                        }
+                    }
+                }
+                FoldRow("Когда", Fmt.dateTime(f.date)) { DateTimeRow(f.date, { vm.form = vm.form.copy(date = it) }) }
+                if (!isFuel) {
+                    FoldRow(
+                        if (f.type == RecordType.PARTS) "Где и оплата" else "Где и оплата",
+                        listOf(f.place, f.paymentMethod).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "не указано" },
+                        startOpen = "place" in vm.filled,
                     ) {
-                        Text("Оплата:", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterVertically))
-                        pays.forEach { m ->
-                            FilterChip(
-                                selected = f.paymentMethod == m,
-                                onClick = { vm.form = vm.form.copy(paymentMethod = m) },
-                                label = { Text(m) },
-                            )
-                        }
-                        if (f.paymentMethod.isNotBlank()) {
-                            TextButton(onClick = { vm.form = vm.form.copy(paymentMethod = "") }) { Text("Сбросить") }
-                        }
+                        PlaceField(
+                            label = if (f.type == RecordType.PARTS) "Магазин" else "СТО / мастер",
+                            value = f.place, kind = kind, places = vm.places, usage = vm.placeUsage,
+                            onChange = { vm.form = vm.form.copy(place = it) },
+                            highlight = "place" in vm.filled,
+                        )
+                        PayChips(pays, f.paymentMethod) { vm.form = vm.form.copy(paymentMethod = it) }
+                    }
+                } else if (pays.isNotEmpty()) {
+                    FoldRow("Оплата", f.paymentMethod.ifBlank { "не указано" }) {
+                        PayChips(pays, f.paymentMethod) { vm.form = vm.form.copy(paymentMethod = it) }
                     }
                 }
 
@@ -463,23 +538,34 @@ fun RecordEditScreen(
                     }
                 }
 
-                // ---------- Жалобы к мастеру ----------
-                if (f.type in serviceTypes && vm.complaints.isNotEmpty()) {
-                    SectionTitle("Решает жалобы")
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        vm.complaints.forEach { c ->
-                            FilterChip(selected = c.id in vm.resolved, onClick = { vm.toggleComplaint(c.id) }, label = { Text(c.text) })
-                        }
-                    }
-                }
-
-                // ---------- Регламент ----------
+                // ---------- Регламент: подсказка по названию + выбор из списка ----------
                 val itemsToShow = vm.maintenanceItems.filter { (it.enabled && !(it.oneTime && it.done)) || it.id in vm.doneItems }
                 if (f.type in serviceTypes && itemsToShow.isNotEmpty()) {
-                    SectionTitle("Выполнено по регламенту")
+                    var pick by remember { mutableStateOf(false) }
+                    val matched = com.avtojournal.data.HomeLogic.matchItems(f.title, itemsToShow.filter { it.id !in vm.doneItems })
+                    val chosen = itemsToShow.filter { it.id in vm.doneItems }
+                    SectionTitle("Регламент")
+                    if (matched.isNotEmpty()) {
+                        Text("Похоже, это:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        itemsToShow.forEach { item ->
+                        (chosen + matched).forEach { item ->
                             FilterChip(selected = item.id in vm.doneItems, onClick = { vm.toggleItem(item.id) }, label = { Text(item.title) })
+                        }
+                    }
+                    TextButton(onClick = { pick = true }) {
+                        Text(if (chosen.isEmpty()) "Выбрать из регламента (${itemsToShow.size}) ▾" else "Изменить выбор ▾")
+                    }
+                    if (pick) RegulationPicker(itemsToShow, vm.doneItems, matched.map { it.id }.toSet(), { vm.toggleItem(it) }) { pick = false }
+                }
+
+                // ---------- Жалобы к мастеру: галочками ----------
+                if (f.type in serviceTypes && vm.complaints.isNotEmpty()) {
+                    SectionTitle("Решает жалобы")
+                    vm.complaints.forEach { c ->
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { vm.toggleComplaint(c.id) }) {
+                            Checkbox(checked = c.id in vm.resolved, onCheckedChange = { vm.toggleComplaint(c.id) })
+                            Text(c.text)
                         }
                     }
                 }
@@ -497,40 +583,56 @@ fun RecordEditScreen(
                     }
                 }
 
-                // ---------- Фото и файлы ----------
-                SectionTitle("Фото и файлы (чеки, заказ-наряд, логи сканера)")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                    OutlinedButton(onClick = {
-                        val u = container.photos.newCameraUri()
-                        cameraUri = u.toString()
-                        camera.launch(u)
-                    }) { Icon(Icons.Filled.CameraAlt, null, Modifier.size(18.dp)); Text(" Камера") }
-                    OutlinedButton(onClick = {
-                        gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    }) { Icon(Icons.Filled.PhotoLibrary, null, Modifier.size(18.dp)); Text(" Галерея") }
-                    OutlinedButton(onClick = { filePicker.launch(arrayOf("*/*")) }) {
-                        Icon(Icons.Filled.AttachFile, null, Modifier.size(18.dp)); Text(" Файл")
+                // ---------- Фото и файлы: одна кнопка ----------
+                var attachMenu by remember { mutableStateOf(false) }
+                Box(Modifier.padding(top = 10.dp)) {
+                    OutlinedButton(onClick = { attachMenu = true }) {
+                        Icon(Icons.Filled.CameraAlt, null, Modifier.size(18.dp))
+                        Text(if (isFuel) "  Фото чека" else "  Фото или файл")
+                    }
+                    DropdownMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }) {
+                        DropdownMenuItem(text = { Text("Камера") }, leadingIcon = { Icon(Icons.Filled.CameraAlt, null) }, onClick = {
+                            attachMenu = false
+                            val u = container.photos.newCameraUri()
+                            cameraUri = u.toString()
+                            camera.launch(u)
+                        })
+                        DropdownMenuItem(text = { Text("Галерея") }, leadingIcon = { Icon(Icons.Filled.PhotoLibrary, null) }, onClick = {
+                            attachMenu = false
+                            gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        })
+                        DropdownMenuItem(text = { Text("Файл (заказ-наряд, лог сканера)") }, leadingIcon = { Icon(Icons.Filled.AttachFile, null) }, onClick = {
+                            attachMenu = false
+                            filePicker.launch(arrayOf("*/*"))
+                        })
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    vm.photos.forEachIndexed { i, p ->
-                        PhotoThumb(vm.file(p), 100.dp, onClick = { viewerIndex = i }, onRemove = { removePhoto = p })
-                    }
-                    repeat(vm.importing) {
-                        Box(Modifier.size(100.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                if (vm.photos.isNotEmpty() || vm.importing > 0) {
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        vm.photos.forEachIndexed { i, p ->
+                            PhotoThumb(vm.file(p), 100.dp, onClick = { viewerIndex = i }, onRemove = { removePhoto = p })
+                        }
+                        repeat(vm.importing) {
+                            Box(Modifier.size(100.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                        }
                     }
                 }
                 vm.attachments.forEach { a ->
                     AttachmentRow(a, onClick = { editFile = a }, onOpen = { openAttachment(ctx, vm.files, a) })
                 }
 
-                SectionTitle("Заметки")
-                OutlinedTextField(
-                    value = f.notes, onValueChange = { vm.form = vm.form.copy(notes = it) },
-                    label = { Text("Подробности, гарантия, что сказал мастер…") },
-                    minLines = 3, modifier = Modifier.fillMaxWidth(),
-                )
+                // ---------- Заметка: по кнопке ----------
+                var showNotes by rememberSaveable { mutableStateOf(false) }
+                if (showNotes || f.notes.isNotBlank()) {
+                    OutlinedTextField(
+                        value = f.notes, onValueChange = { vm.form = vm.form.copy(notes = it) },
+                        label = { Text("Заметка: гарантия, что сказал мастер…") },
+                        minLines = 2, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    )
+                } else {
+                    TextButton(onClick = { showNotes = true }) { Text("+ Заметка") }
+                }
                 Spacer(Modifier.height(40.dp))
             }
         }
@@ -603,6 +705,85 @@ fun RecordEditScreen(
             onDelete = { vm.removeAttachment(a); editFile = null },
             onDismiss = { editFile = null },
         )
+    }
+}
+
+/** Свёрнутая строка «Когда: Сегодня, 16:02 ▸» — по нажатию раскрывается. */
+@Composable
+private fun FoldRow(label: String, summary: String, startOpen: Boolean = false, content: @Composable () -> Unit) {
+    var open by rememberSaveable(label) { mutableStateOf(startOpen) }
+    Column(
+        Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(110.dp))
+            Text(summary, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(if (open) "▴" else "▸", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (open) Column(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 10.dp)) { content() }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PayChips(pays: List<String>, value: String, onChange: (String) -> Unit) {
+    if (pays.isEmpty()) return
+    FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        pays.forEach { m ->
+            // повторное нажатие снимает выбор — отдельная кнопка «Сбросить» не нужна
+            FilterChip(selected = value == m, onClick = { onChange(if (value == m) "" else m) }, label = { Text(m) })
+        }
+    }
+}
+
+/** Выбор пунктов регламента: список с галочками и поиском вместо стены кнопок. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RegulationPicker(
+    items: List<com.avtojournal.data.MaintenanceItem>, done: Set<String>, matched: Set<String>,
+    onToggle: (String) -> Unit, onClose: () -> Unit,
+) {
+    var q by remember { mutableStateOf("") }
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onClose) {
+        Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Что сделано по регламенту", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            TextButton(onClick = onClose) { Text("Готово") }
+        }
+        OutlinedTextField(
+            q, { q = it }, placeholder = { Text("Поиск") }, singleLine = true,
+            leadingIcon = { Icon(Icons.Filled.Search, null) },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        )
+        val shown = items.filter { q.isBlank() || it.title.contains(q.trim(), ignoreCase = true) }
+        val groups = listOf(
+            "Подходит по названию" to shown.filter { it.id in matched },
+            "Регулярные" to shown.filter { it.id !in matched && !it.oneTime },
+            "Разовые" to shown.filter { it.id !in matched && it.oneTime },
+        ).filter { it.second.isNotEmpty() }
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+            groups.forEach { (title, list) ->
+                item(key = "h_$title") {
+                    Text(title.uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 2.dp))
+                }
+                items(list, key = { it.id }) { m ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onToggle(m.id) }.padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = m.id in done, onCheckedChange = { onToggle(m.id) })
+                        Column {
+                            Text(m.title)
+                            val every = listOfNotNull(m.intervalKm?.let { "${Fmt.number(it)} км" }, m.intervalMonths?.let { "$it мес." }).joinToString(" или ")
+                            if (every.isNotBlank()) Text("каждые $every", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -137,7 +137,7 @@ object HomeLogic {
 
     private val stop = setOf("и", "в", "на", "с", "замена", "замены", "проверка", "заменить", "моторное", "моторного", "двигателя", "двигатель")
 
-    private fun stems(title: String): Set<String> =
+    fun stems(title: String): Set<String> =
         title.lowercase().split(Regex("[^a-zа-яёіїє0-9]+")).filter { it.length >= 2 && it !in stop }.map { it.take(4) }.toSet()
 
     /**
@@ -181,5 +181,30 @@ object HomeLogic {
         val total = (exp - start).toFloat()
         if (total <= 0f) return 1f
         return ((nowMs - start) / total).coerceIn(0f, 1f)
+    }
+
+    /** Пункты регламента, подходящие к названию записи («Замена масла» → «Моторное масло и масляный фильтр»). */
+    fun matchItems(title: String, items: List<MaintenanceItem>, max: Int = 2): List<MaintenanceItem> {
+        val t = stems(title)
+        if (t.isEmpty()) return emptyList()
+        return items.map { it to stems(it.title).intersect(t).size }
+            .filter { it.second > 0 }
+            .sortedWith(compareByDescending<Pair<MaintenanceItem, Int>> { it.second }.thenBy { it.first.oneTime })
+            .take(max).map { it.first }
+    }
+
+    /**
+     * Подсказки названия: сначала то, что вы уже вводили (чаще — выше), потом типовые.
+     * Пустой запрос — ваши частые работы.
+     */
+    fun titleSuggestions(query: String, history: List<String>, defaults: List<String>, max: Int = 5): List<String> {
+        val q = query.trim().lowercase()
+        val mine = history.filter { it.isNotBlank() }.groupingBy { it.trim() }.eachCount()
+            .entries.sortedByDescending { it.value }.map { it.key }
+        val all = (mine + defaults).distinctBy { it.lowercase() }
+        if (q.isEmpty()) return all.take(max)
+        return all.filter { it.lowercase().contains(q) && it.lowercase() != q }
+            .sortedBy { if (it.lowercase().startsWith(q)) 0 else 1 }
+            .take(max)
     }
 }

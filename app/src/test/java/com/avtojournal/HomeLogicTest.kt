@@ -79,4 +79,17 @@ class HomeLogicTest {
         assertEquals(0.5f, HomeLogic.docProgress(doc, t)!!, 0.01f)
         assertEquals(null, HomeLogic.docProgress(CarDocument(vehicleId = "v", type = "Техпаспорт"), t))
     }
+
+    @Test
+    fun formSuggestions() {
+        val oil = MaintenanceItem(vehicleId = "v", title = "Моторное масло и масляный фильтр", intervalKm = 10000)
+        val air = MaintenanceItem(vehicleId = "v", title = "Воздушный фильтр", intervalKm = 20000)
+        val ant = MaintenanceItem(vehicleId = "v", title = "Антифриз", intervalKm = 60000)
+        assertEquals(listOf(oil), HomeLogic.matchItems("Замена масла", listOf(air, ant, oil)))
+        assertTrue(HomeLogic.matchItems("Мойка", listOf(air, ant, oil)).isEmpty())
+        // сначала ваше частое, потом типовое; набор фильтрует
+        val hist = listOf("Аккумулятор", "Мойка", "Мойка")
+        assertEquals(listOf("Мойка", "Аккумулятор", "Масло"), HomeLogic.titleSuggestions("", hist, listOf("Масло"), 3))
+        assertEquals(listOf("Аккумулятор"), HomeLogic.titleSuggestions("акк", hist, listOf("Масло")))
+    }
 }
