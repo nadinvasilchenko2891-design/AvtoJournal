@@ -18,7 +18,7 @@ from pydantic import BaseModel
 from . import db, edits, telegram
 from .osm import FUELS, KINDS, SERVICES
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 log = logging.getLogger("avtojournal")
 
 
@@ -235,16 +235,46 @@ class EditIn(BaseModel):
     report: str | None = None
 
 
+def client_ip(request: Request) -> str:
+    """Адрес водителя: сервер стоит за Apache, настоящий адрес — в X-Forwarded-For."""
+    fwd = request.headers.get("x-forwarded-for", "")
+    return (fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else ""))[:64]
+
+
 @app.post("/v1/edits")
-async def edit_place(body: EditIn, x_device_id: str | None = Header(None), x_device_secret: str | None = Header(None)):
+async def edit_place(body: EditIn, request: Request, x_device_id: str | None = Header(None), x_device_secret: str | None = Header(None)):
     """«Исправить»: правка попадает на проверку, на карте — только после «Принять»."""
     async with app.state.pool.acquire() as c:
         try:
-            await edits.check_device(c, x_device_id or "", x_device_secret or "")
+            dev = await edits.check_device(c, x_device_id or "", x_device_secret or "")
             place = await db.get_place(c, body.place_id)
             if not place:
                 raise edits.EditError(404, "Место не найдено")
-            return await edits.submit(c, place, x_device_id, body.model_dump())
+            return await edits.submit(c, place, dev, body.model_dump(), client_ip(request))
+        except edits.EditError as e:
+            raise HTTPException(e.status, e.message)
+
+
+class NewPlaceIn(BaseModel):
+    kind: str
+    lat: float
+    lon: float
+    my_lat: float | None = None
+    my_lon: float | None = None
+    name: str | None = None
+    phone: str | None = None
+    opening_hours: str | None = None
+    services: list[str] | None = None
+    fuels: list[str] | None = None
+
+
+@app.post("/v1/places/new")
+async def new_place(body: NewPlaceIn, request: Request, x_device_id: str | None = Header(None), x_device_secret: str | None = Header(None)):
+    """«Добавить место»: только рядом с водителем, на карте — после проверки."""
+    async with app.state.pool.acquire() as c:
+        try:
+            dev = await edits.check_device(c, x_device_id or "", x_device_secret or "")
+            return await edits.submit_new(c, dev, body.model_dump(), client_ip(request))
         except edits.EditError as e:
             raise HTTPException(e.status, e.message)
 

@@ -97,9 +97,10 @@ class TelegramApi:
             reply_markup={"inline_keyboard": buttons},
         )
 
-    async def edit_text(self, chat_id: int, message_id: int, text: str) -> dict:
+    async def edit_text(self, chat_id: int, message_id: int, text: str, buttons: list | None = None) -> dict:
+        extra = {"reply_markup": {"inline_keyboard": buttons}} if buttons else {}
         return await self.call("editMessageText", chat_id=chat_id, message_id=message_id, text=text, parse_mode="HTML",
-                               disable_web_page_preview=True)
+                               disable_web_page_preview=True, **extra)
 
     async def answer_callback(self, callback_id: str, text: str) -> dict:
         return await self.call("answerCallbackQuery", callback_query_id=callback_id, text=text)

@@ -108,7 +108,8 @@ def address_of(tags: dict[str, str]) -> str:
     street = _first(tags, "addr:street", "addr:place")
     house = tags.get("addr:housenumber", "").strip()
     city = _first(tags, "addr:city")
-    parts = [p for p in [f"{street} {house}".strip(), city] if p]
+    # номер дома без улицы («22») ничего не говорит — не показываем
+    parts = [p for p in [f"{street} {house}".strip() if street else "", city] if p]
     return ", ".join(parts)
 
 

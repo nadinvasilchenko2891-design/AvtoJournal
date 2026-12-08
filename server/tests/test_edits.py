@@ -28,8 +28,8 @@ class FakeTg:
         self.answers.append(text)
         return {"ok": True}
 
-    async def edit_text(self, chat_id, message_id, text):
-        self.edited.append((chat_id, message_id, text))
+    async def edit_text(self, chat_id, message_id, text, buttons=None):
+        self.edited.append((chat_id, message_id, text, buttons))
         return {"ok": True}
 
     async def set_webhook(self, url, secret):
@@ -63,11 +63,11 @@ def env(monkeypatch):
         yield cl, fake, telegram
 
 
-def press(cl, tg, data, who=ADMIN, mid=101):
+def press(cl, tg, data, who=ADMIN, mid=101, text="Правка"):
     return cl.post(
         "/tg/webhook",
         json={"callback_query": {"id": "cb1", "from": {"id": who}, "data": data,
-                                 "message": {"message_id": mid, "chat": {"id": ADMIN}, "text": "Правка"}}},
+                                 "message": {"message_id": mid, "chat": {"id": ADMIN}, "text": text}}},
         headers={"X-Telegram-Bot-Api-Secret-Token": tg.webhook_secret()},
     )
 
@@ -143,12 +143,100 @@ def test_reject_and_closed(env):
 
 def test_guards(env):
     cl, fake, tg = env
-    assert cl.post("/v1/edits", json={"place_id": "osm:node/1"}, headers=DEV).status_code == 400  # пустая
+    post = lambda body, h=DEV: cl.post("/v1/edits", json={"place_id": "osm:node/1", **body}, headers=h)
+    assert post({}).status_code == 400  # пустая
     assert cl.post("/v1/edits", json={"place_id": "nope", "name": "x"}, headers=DEV).status_code == 404
-    assert cl.post("/v1/edits", json={"place_id": "osm:node/1", "name": "x"}).status_code == 401
-    bad = {**DEV, "X-Device-Secret": "another-secret-0123456"}
-    cl.post("/v1/edits", json={"place_id": "osm:node/1", "name": "x"}, headers=DEV)
-    assert cl.post("/v1/edits", json={"place_id": "osm:node/1", "name": "x"}, headers=bad).status_code == 401
-    for _ in range(19):
-        cl.post("/v1/edits", json={"place_id": "osm:node/1", "name": "x"}, headers=DEV)
-    assert cl.post("/v1/edits", json={"place_id": "osm:node/1", "name": "x"}, headers=DEV).status_code == 429
+    assert post({"name": "Окко"}, {}).status_code == 401
+    # автофильтр мусора — до проверяющего не доходит и не тратит лимит
+    for bad in ({"name": "Скидки www.spam.com"}, {"name": "сука заправка"}, {"name": "аааааа"}, {"name": "1234"},
+                {"phone": "звоните"}, {"phone": "12"}):
+        r = post(bad)
+        assert r.status_code == 400, (bad, r.text)
+    assert fake.sent == []
+    bad_key = {**DEV, "X-Device-Secret": "another-secret-0123456"}
+    assert post({"name": "Окко"}).status_code == 200
+    assert post({"name": "Окко"}, bad_key).status_code == 401
+    # новый телефон: 3 в день
+    assert post({"name": "Окко 2"}).status_code == 200
+    assert post({"name": "Окко 3"}).status_code == 200
+    r = post({"name": "Окко 4"})
+    assert r.status_code == 429 and "до 3" in r.json()["detail"]
+
+
+def test_pending_and_ip_limits(env, monkeypatch):
+    cl, fake, tg = env
+    monkeypatch.setenv("EDIT_DAILY_NEW", "50")
+    monkeypatch.setenv("EDIT_PENDING_MAX", "2")
+    monkeypatch.setenv("EDIT_IP_DAILY", "3")
+    post = lambda h: cl.post("/v1/edits", json={"place_id": "osm:node/1", "name": "Окко"}, headers=h)
+    a = {**DEV, "X-Forwarded-For": "10.0.0.7"}
+    assert post(a).status_code == 200 and post(a).status_code == 200
+    r = post(a)
+    assert r.status_code == 429 and "на проверке" in r.json()["detail"]
+    # другой телефон из той же сети — лимит по адресу
+    b = {"X-Device-Id": "other-dev-0123456789", "X-Device-Secret": "other-secret-0123456789", "X-Forwarded-For": "10.0.0.7, 1.2.3.4"}
+    assert post(b).status_code == 200
+    r = post(b)
+    assert r.status_code == 429 and "сети" in r.json()["detail"]
+
+
+def test_new_place_flow(env):
+    cl, fake, tg = env
+    okko = place(cl, "osm:node/1")
+    lat, lon = okko["lat"] + 0.0002, okko["lon"]  # ~22 м от OKKO
+    body = {"kind": "fuel", "lat": lat, "lon": lon, "name": "Моя АЗС", "fuels": ["ДТ"]}
+    # без геолокации и издалека — нельзя
+    assert cl.post("/v1/places/new", json=body, headers=DEV).status_code == 400
+    far = cl.post("/v1/places/new", json={**body, "my_lat": lat + 0.1, "my_lon": lon}, headers=DEV)
+    assert far.status_code == 400 and "рядом" in far.json()["detail"]
+    r = cl.post("/v1/places/new", json={**body, "my_lat": lat + 0.001, "my_lon": lon}, headers=DEV)
+    assert r.status_code == 200, r.text
+    eid, pid = r.json()["id"], r.json()["place_id"]
+    assert pid == f"drv:{eid}" and place(cl, pid) is None
+    text = fake.sent[-1][1]
+    assert f"Новое место №{eid}" in text and "Моя АЗС" in text and "Рядом уже есть" in text
+
+    press(cl, tg, f"ea:{eid}")
+    p = place(cl, pid)
+    assert p["name"] == "Моя АЗС" and p["fuels"] == ["ДТ"] and p["fixed_at"] > 0
+    assert fake.edited[-1][3][0][0]["callback_data"] == f"eu:{eid}"  # после «Принять» — кнопка «Откатить»
+
+    # импорт OSM не удаляет места водителей
+    import asyncpg
+    from datetime import datetime, timedelta, timezone
+
+    from app import db
+
+    async def reimport():
+        c = await asyncpg.connect(db.database_url())
+        await db.remove_unseen(c, "osm", (45.0, 28.0, 46.0, 30.0), datetime.now(timezone.utc) + timedelta(days=1))
+        await c.close()
+
+    asyncio.run(reimport())
+    assert place(cl, pid) is not None
+
+    press(cl, tg, f"eu:{eid}", text=fake.edited[-1][2])
+    assert fake.answers[-1] == "Откатили" and place(cl, pid) is None
+
+
+def test_undo_fix_and_ban(env):
+    cl, fake, tg = env
+    before = place(cl, "osm:node/1")["name"]
+    a = cl.post("/v1/edits", json={"place_id": "osm:node/1", "name": "Ошибка"}, headers=DEV).json()["id"]
+    press(cl, tg, f"ea:{a}")
+    assert place(cl, "osm:node/1")["name"] == "Ошибка"
+    press(cl, tg, f"eu:{a}")
+    assert place(cl, "osm:node/1")["name"] == before
+
+    # блокировка: всё на проверке отклонено, новые правки молча отклоняются и не приходят проверяющему
+    b = cl.post("/v1/edits", json={"place_id": "osm:node/1", "name": "Спам один"}, headers=DEV).json()["id"]
+    press(cl, tg, f"eb:{b}")
+    assert fake.answers[-1] == "Водитель заблокирован"
+    sent = len(fake.sent)
+    r = cl.post("/v1/edits", json={"place_id": "osm:node/1", "name": "Спам два"}, headers=DEV)
+    assert r.status_code == 200 and r.json()["state"] == "pending"
+    assert len(fake.sent) == sent
+    states = {e["id"]: e["state"] for e in cl.get("/v1/edits/mine", headers=DEV).json()["items"]}
+    assert states[b] == "pending"  # спамер не видит, что заблокирован
+    press(cl, tg, f"ea:{b}")
+    assert fake.answers[-1] == "Уже решено"
