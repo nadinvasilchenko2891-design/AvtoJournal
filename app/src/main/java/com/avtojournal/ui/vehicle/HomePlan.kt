@@ -285,7 +285,7 @@ fun HomeTab(
                         Tile("Запас хода", "—", "появится после заправки до полного", Modifier.weight(1f), onClick = onOdometer)
                     }
                     Tile(
-                        "Документы", docs.title, docs.sub, Modifier.weight(1f),
+                        "Сроки документов", docs.title, docs.sub, Modifier.weight(1f),
                         valueColor = if (docs.level == com.avtojournal.data.Health.EMPTY) MaterialTheme.colorScheme.onSurfaceVariant else StatusColors.fg(docs.level),
                         small = true,
                     ) { onSoon(CarSection.DOCUMENTS) }
