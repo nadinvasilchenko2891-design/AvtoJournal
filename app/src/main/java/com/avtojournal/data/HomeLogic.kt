@@ -16,6 +16,8 @@ data class HealthSummary(
     val ok: Int,
     /** Ближайшее дело, если всё в порядке: «Замена масла — через 3 200 км». */
     val nextUp: String?,
+    /** Регламент не заполнен — «всё в порядке» сказать честно нельзя. */
+    val planEmpty: Boolean = false,
 )
 
 /** Плитка «Документы»: уровень и короткий текст. */
@@ -73,7 +75,8 @@ object HomeLogic {
             hasRecords || maintenance.isNotEmpty() -> Health.OK
             else -> Health.EMPTY
         }
-        return HealthSummary(level, overdue, soon, ok, best?.second)
+        val planEmpty = maintenance.none { it.enabled && !it.oneTime }
+        return HealthSummary(level, overdue, soon, ok, best?.second, planEmpty)
     }
 
     fun documents(documents: List<CarDocument>, nowMs: Long = now()): DocsSummary {
@@ -94,8 +97,19 @@ object HomeLogic {
         )
     }
 
+    /**
+     * Сколько км в месяц — только если данных о пробеге хватает хотя бы на полтора месяца,
+     * иначе цифра по нескольким дням получается случайной.
+     */
+    fun kmPerMonth(kmPerDay: Double?, firstPoint: Long?, lastPoint: Long): Int? {
+        if (kmPerDay == null || kmPerDay <= 0.5 || firstPoint == null) return null
+        if (lastPoint - firstPoint < 45 * DAY_MS) return null
+        return (kmPerDay * 30).roundToInt()
+    }
+
     /** Изменение расходов к прошлому месяцу, %. null — не с чем сравнивать. */
     fun changePct(total: Double, prev: Double?): Int? {
+        if (total <= 0.0) return null
         if (prev == null || prev <= 0.0) return null
         return ((total - prev) / prev * 100).roundToInt()
     }

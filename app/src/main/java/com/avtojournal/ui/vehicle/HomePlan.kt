@@ -129,6 +129,7 @@ fun HomeTab(
     month: MonthSummary,
     consumption: Double?,
     recent: List<com.avtojournal.data.CarRecord>,
+    kmPerMonth: Int?,
     currency: String,
     symbolOf: (String) -> String,
     onPhoto: () -> Unit,
@@ -163,8 +164,8 @@ fun HomeTab(
                         style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = on, minSize = 14.sp,
                     )
                     val sub = listOfNotNull(
-                        odo.kmPerDay?.takeIf { it > 0.5 }?.let { "≈ ${Fmt.number((it * 30).toInt())} $unit в месяц" },
-                        range.nextFillDate?.let { "заправка ${whenText(it)}" },
+                        kmPerMonth?.let { "≈ ${Fmt.number(it)} $unit в месяц" },
+                        range.nextFillDate?.let { "заправка ≈ ${shortDate(it)}" },
                     ).joinToString(" · ").ifBlank { vehicle.plate }
                     if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = on.copy(alpha = 0.9f), maxLines = 2)
                 }
@@ -179,8 +180,9 @@ fun HomeTab(
 
         // ---------- как дела у машины ----------
         if (hasRecords || health.level != com.avtojournal.data.Health.EMPTY) item(key = "health") {
-            val lv = health.level
-            val (title, sub) = when (lv) {
+            val noPlan = health.level == com.avtojournal.data.Health.OK && health.planEmpty
+            val lv = if (noPlan) com.avtojournal.data.Health.EMPTY else health.level
+            val (title, sub) = if (noPlan) "Регламент не заполнен" to "Добавьте замену масла и др. — напомню вовремя" else when (lv) {
                 com.avtojournal.data.Health.OVERDUE -> "${health.overdue} просрочено" to "Сделайте в первую очередь"
                 com.avtojournal.data.Health.SOON -> "Скоро: ${health.soon}" to (soon.firstOrNull { !it.overdue }?.let { "${it.title} — ${it.value}" } ?: "")
                 else -> "Всё в порядке" to (health.nextUp?.let { "Ближайшее: $it" } ?: "Срочных дел нет")
@@ -195,14 +197,14 @@ fun HomeTab(
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(30.dp).clip(CircleShape).background(StatusColors.solid(lv)), contentAlignment = Alignment.Center) {
-                    Text(if (lv == com.avtojournal.data.Health.OK) "✓" else "!", color = Color.White, fontWeight = FontWeight.ExtraBold)
+                Box(Modifier.size(30.dp).clip(CircleShape).background(if (noPlan) Info else StatusColors.solid(lv)), contentAlignment = Alignment.Center) {
+                    Text(if (lv == com.avtojournal.data.Health.OK) "✓" else if (noPlan) "+" else "!", color = Color.White, fontWeight = FontWeight.ExtraBold)
                 }
                 Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                    Text(title, fontWeight = FontWeight.Bold, color = StatusColors.fg(lv))
+                    Text(title, fontWeight = FontWeight.Bold, color = if (noPlan) Info else StatusColors.fg(lv))
                     if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                if (lv != com.avtojournal.data.Health.OK) Text("План →", fontWeight = FontWeight.SemiBold, color = StatusColors.fg(lv), style = MaterialTheme.typography.bodyMedium)
+                if (lv != com.avtojournal.data.Health.OK) Text("План →", fontWeight = FontWeight.SemiBold, color = if (noPlan) Info else StatusColors.fg(lv), style = MaterialTheme.typography.bodyMedium)
             }
         }
 
@@ -265,24 +267,28 @@ fun HomeTab(
                     val pct = com.avtojournal.data.HomeLogic.changePct(month.total, month.prevMonth)
                     Tile(
                         "Расходы ${monthIn(month.start)}", Fmt.money(month.total, currency),
-                        pct?.let { if (it <= 0) "↓ ${-it}% к прошлому месяцу" else "↑ $it% к прошлому месяцу" } ?: "${month.count} записей",
+                        when {
+                            month.total <= 0.0 -> "трат пока нет"
+                            pct != null -> if (pct <= 0) "↓ ${-pct}% к ${prevMonthDative(month.start)}" else "↑ $pct% к ${prevMonthDative(month.start)}"
+                            else -> "записей: ${month.count}"
+                        },
                         Modifier.weight(1f),
                     ) { onJournal() }
                     Tile(
                         "Расход топлива",
                         consumption?.let { "${Fmt.decimal(it)} л/100" } ?: "—",
-                        if (consumption != null) "средний по заправкам" else "нужно 2 полных бака",
+                        if (consumption != null) "в среднем" else "нужно 2 полных бака",
                         Modifier.weight(1f),
                     ) { onSoon(CarSection.STATS) }
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (range.rangeKm != null) {
-                        Tile("Запас хода", "~${Fmt.number(range.rangeKm!!)} $unit", range.nextFillDate?.let { "заправка ${whenText(it)}" } ?: "", Modifier.weight(1f), onClick = onOdometer)
+                        Tile("Запас хода", "~${Fmt.number(range.rangeKm!!)} $unit", range.nextFillDate?.let { "заправка ≈ ${shortDate(it)}" } ?: "", Modifier.weight(1f), onClick = onOdometer)
                     } else if (vehicle.tankVolume == null) {
                         Tile("Запас хода", "", "", Modifier.weight(1f), link = "+ Укажите объём бака", onClick = onTank)
                     } else {
-                        Tile("Запас хода", "—", "появится после заправки до полного", Modifier.weight(1f), onClick = onOdometer)
+                        Tile("Запас хода", "—", "нужно 2 полных бака", Modifier.weight(1f), onClick = onOdometer)
                     }
                     Tile(
                         "Сроки документов", docs.title, docs.sub, Modifier.weight(1f),
@@ -335,6 +341,14 @@ fun HomeTab(
     }
 }
 
+private fun shortDate(t: Long): String = SimpleDateFormat("dd.MM", Locale.ROOT).format(Date(t))
+
+/** «к ноябрю» — месяц перед [start]. */
+private fun prevMonthDative(start: Long): String {
+    val c = java.util.Calendar.getInstance().apply { timeInMillis = start; add(java.util.Calendar.MONTH, -1) }
+    return listOf("январю", "февралю", "марту", "апрелю", "маю", "июню", "июлю", "августу", "сентябрю", "октябрю", "ноябрю", "декабрю")[c.get(java.util.Calendar.MONTH)]
+}
+
 @Composable
 private fun AttentionRow(title: String, value: String, bar: Color, valueColor: Color, onClick: () -> Unit) {
     Row(
@@ -354,7 +368,7 @@ private fun Tile(
 ) {
     Column(
         modifier.clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp).height(70.dp)
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp).height(78.dp)
     ) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (link != null) {
@@ -364,7 +378,7 @@ private fun Tile(
                 value, style = if (small) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold, color = valueColor, minSize = 12.sp,
             )
-            if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (small) 2 else 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

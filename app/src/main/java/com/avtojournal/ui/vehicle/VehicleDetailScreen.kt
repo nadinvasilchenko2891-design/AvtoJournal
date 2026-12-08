@@ -228,6 +228,11 @@ fun VehicleDetailScreen(
                         month = remember(records, readings) { com.avtojournal.data.MonthSummaries.build(records, readings, 0) },
                         consumption = remember(records) { com.avtojournal.data.Fuel.stats(records, 0).avgConsumption },
                         recent = remember(records) { records.sortedByDescending { it.date }.take(3) },
+                        kmPerMonth = remember(records, readings, odo) {
+                            val first = (records.filter { it.odometer != null }.map { it.date } + readings.map { it.date } +
+                                listOfNotNull(v.createdAt.takeIf { v.initialOdometer != null })).minOrNull()
+                            com.avtojournal.data.HomeLogic.kmPerMonth(odo.kmPerDay, first, odo.lastDate)
+                        },
                         currency = currency, symbolOf = foreignSymbol,
                         onJournal = { select(CarSection.JOURNAL) },
                         onOpenRecord = onOpenRecord,

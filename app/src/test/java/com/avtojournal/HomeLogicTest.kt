@@ -51,6 +51,11 @@ class HomeLogicTest {
     fun changeAndDays() {
         assertEquals(-12, HomeLogic.changePct(880.0, 1000.0))
         assertEquals(null, HomeLogic.changePct(100.0, null))
+        assertEquals(null, HomeLogic.changePct(0.0, 500.0)) // трат нет — не пишем «↓100%»
+        // км в месяц — только если данных хватает на полтора месяца
+        assertEquals(null, HomeLogic.kmPerMonth(280.0, t - 10 * DAY_MS, t))
+        assertEquals(1200, HomeLogic.kmPerMonth(40.0, t - 90 * DAY_MS, t))
+        assertTrue(HomeLogic.health(emptyList(), emptyList(), 0, true, "км", t).planEmpty)
         assertEquals("1 день", HomeLogic.daysText(1))
         assertEquals("3 дня", HomeLogic.daysText(3))
         assertEquals("11 дней", HomeLogic.daysText(11))

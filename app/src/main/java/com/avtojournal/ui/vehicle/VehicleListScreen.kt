@@ -78,6 +78,7 @@ data class GarageItem(
     val overdueCount: Int = 0,
     /** Есть записи или регламент — можно честно сказать «всё в порядке». */
     val hasData: Boolean = false,
+    val planEmpty: Boolean = false,
 )
 
 data class GarageState(val items: List<GarageItem>, val monthTotal: Double, val attention: Int) {
@@ -149,6 +150,7 @@ class GarageViewModel(repo: CarRepository, private val unit: () -> String) : Vie
                 attention = due.size,
                 overdueCount = due.count { it.third },
                 hasData = recs.isNotEmpty() || ex.maintenance.any { it.vehicleId == v.id },
+                planEmpty = ex.maintenance.none { it.vehicleId == v.id && it.enabled && !it.oneTime },
             )
         }
         return GarageState(items, items.sumOf { it.monthTotal }, items.sumOf { it.attention })
@@ -204,10 +206,10 @@ fun VehicleListScreen(onOpen: (String) -> Unit, onAdd: () -> Unit, onSettings: (
                             Text("Требует внимания", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             when {
                                 st.overdue > 0 -> {
-                                    Text("${st.overdue} просрочено", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = StatusColors.fg(Health.OVERDUE))
+                                    Text("${st.overdue} просрочено", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = StatusColors.fg(Health.OVERDUE), maxLines = 1)
                                     if (st.soon > 0) Text("+${st.soon} скоро", style = MaterialTheme.typography.bodySmall, color = StatusColors.fg(Health.SOON))
                                 }
-                                st.soon > 0 -> Text("${st.soon} скоро", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = StatusColors.fg(Health.SOON))
+                                st.soon > 0 -> Text("${st.soon} скоро", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = StatusColors.fg(Health.SOON))
                                 else -> Text("✓ всё в порядке", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = StatusColors.fg(Health.OK))
                             }
                         }
@@ -297,6 +299,7 @@ private fun GarageCard(item: GarageItem, photos: PhotoStorage, currency: String,
                     item.overdueCount > 1 -> "● ${item.overdueCount} просрочено" to Health.OVERDUE
                     item.overdueCount == 1 -> (item.nextDue ?: "● просрочено") to Health.OVERDUE
                     item.nextDue != null -> item.nextDue to Health.SOON
+                    item.planEmpty -> "Регламент не заполнен" to Health.EMPTY
                     item.hasData -> "✓ Всё в порядке" to Health.OK
                     else -> null
                 }
