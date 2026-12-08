@@ -33,7 +33,8 @@ object MapIcons {
     fun color(kind: String): Int = (MapKinds.of(kind).color and 0xFFFFFFFF).toInt()
 
     /** id картинки в стиле карты: «fuel», «fuel-s» (моё место). */
-    fun imageId(kind: String, mine: Boolean) = if (mine) "$kind-s" else kind
+    // своя приставка: у подложки карты есть свои картинки «fuel» и т.п., и они перекрывали наши значки
+    fun imageId(kind: String, mine: Boolean) = if (mine) "aj-$kind-s" else "aj-$kind"
 
     /**
      * Значок: круг [sizeDp] с белой обводкой. Сверху-справа оставлен запас под звёздочку,

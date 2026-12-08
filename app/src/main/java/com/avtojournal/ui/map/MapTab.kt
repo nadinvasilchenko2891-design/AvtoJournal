@@ -304,7 +304,7 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
                     modifier = Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 68.dp),
                 ) { Icon(Icons.Filled.Add, "Добавить место") }
                 Surface(
-                    Modifier.align(Alignment.BottomStart).padding(12.dp), shape = RoundedCornerShape(12.dp),
+                    Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 12.dp, end = 72.dp), shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surface, shadowElevation = 3.dp,
                 ) {
                     Text(
