@@ -40,6 +40,7 @@ class AvtoApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        CrashLog.install(this)
         container = AppContainer(this)
         Notifier.createChannels(this)
         runCatching { DailyWorker.schedule(this, container.settings.notificationHour.value) }

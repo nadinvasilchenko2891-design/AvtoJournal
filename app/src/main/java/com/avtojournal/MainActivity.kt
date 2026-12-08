@@ -20,6 +20,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.avtojournal.notify.Notifier
@@ -69,6 +73,33 @@ class MainActivity : FragmentActivity() {
                             openAction = openAction,
                             onActionConsumed = { openAction = null },
                         )
+                        var crash by androidx.compose.runtime.remember { mutableStateOf(CrashLog.takeReport(this@MainActivity)) }
+                        crash?.let { text ->
+                            androidx.compose.material3.AlertDialog(
+                                onDismissRequest = { crash = null },
+                                title = { androidx.compose.material3.Text("Приложение закрылось с ошибкой") },
+                                text = {
+                                    androidx.compose.foundation.layout.Column {
+                                        androidx.compose.material3.Text("Перешлите этот отчёт разработчику — так быстрее найти причину. Ваши данные в нём не передаются.")
+                                        androidx.compose.foundation.text.selection.SelectionContainer {
+                                            androidx.compose.material3.Text(
+                                                text.take(1500),
+                                                style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                                                modifier = Modifier.padding(top = 10.dp).heightIn(max = 260.dp)
+                                                    .verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                                            )
+                                        }
+                                    }
+                                },
+                                confirmButton = {
+                                    androidx.compose.material3.TextButton(onClick = {
+                                        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Отправить отчёт"))
+                                        crash = null
+                                    }) { androidx.compose.material3.Text("Отправить") }
+                                },
+                                dismissButton = { androidx.compose.material3.TextButton(onClick = { crash = null }) { androidx.compose.material3.Text("Закрыть") } },
+                            )
+                        }
                         if (locked) {
                             LockScreen(
                                 onUnlocked = { locked = false },

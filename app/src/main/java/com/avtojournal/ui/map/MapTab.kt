@@ -139,6 +139,7 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
     var bounds by remember { mutableStateOf<DoubleArray?>(null) }   // s, w, n, e
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var loadJob by remember { mutableStateOf<Job?>(null) }
+    var loaded by remember { mutableStateOf<DoubleArray?>(null) }   // область, которая уже загружена (с запасом)
 
     // ---------- геолокация ----------
     val askLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
@@ -158,30 +159,41 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
 
     // ---------- загрузка точек ----------
     fun reload() {
+        val b = bounds
+        // карту чуть подвинули, а места этой области уже загружены (с запасом) — сервер не трогаем
+        if (!listMode && b != null && error == null && loaded?.let { l -> b[0] >= l[0] && b[1] >= l[1] && b[2] <= l[2] && b[3] <= l[3] } == true) return
         loadJob?.cancel()
-        loadJob = scope.launch {
-            delay(250)
-            loading = true
+        val job = scope.launch {
+            delay(300)
             error = null
+            // плашку «Обновляю…» показываем, только если ответа нет дольше полсекунды
+            val spinner = launch { delay(500); loading = true }
             try {
                 // грузим все виды сразу: фильтр «АЗС / СТО…» потом работает мгновенно, без запроса и мигания
-                val kinds: List<String>? = null
-                items = withContext(Dispatchers.IO) {
-                    val b = bounds
+                val res = withContext(Dispatchers.IO) {
                     if (listMode || b == null) {
                         val (la, lo) = me ?: center
-                        api.nearby(la, lo, 15.0, kinds)
+                        api.nearby(la, lo, 15.0, null) to null
                     } else {
                         if (MapApi.bboxTooBig(b[0], b[1], b[2], b[3])) throw MapException("Приблизьте карту, чтобы увидеть места")
-                        api.bbox(b[0], b[1], b[2], b[3], kinds)
+                        // берём область в 2 раза шире видимой: небольшие сдвиги карты — без новых запросов
+                        val dLat = (b[2] - b[0]) / 2
+                        val dLon = (b[3] - b[1]) / 2
+                        var area = doubleArrayOf(b[0] - dLat, b[1] - dLon, b[2] + dLat, b[3] + dLon)
+                        if (MapApi.bboxTooBig(area[0], area[1], area[2], area[3])) area = b
+                        api.bbox(area[0], area[1], area[2], area[3], null) to area
                     }
                 }
+                items = res.first
+                loaded = res.second
             } catch (e: MapException) {
                 error = e.message
             } finally {
-                loading = false
+                spinner.cancel()
+                if (loadJob == coroutineContext[Job]) loading = false
             }
         }
+        loadJob = job
     }
     LaunchedEffect(listMode, bounds, me) { reload() }
     val shown = remember(items, kind) { if (kind == null) items else items.filter { it.kind == kind } }
@@ -220,6 +232,7 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
                 MapLibreBox(
                     dark = dark,
                     onReady = { m -> map = m },
+                    onGone = { map = null; loaded = null },
                     onCamera = { s, w, n, e, la, lo -> bounds = doubleArrayOf(s, w, n, e); center = la to lo },
                     onPick = { id -> selected = items.firstOrNull { it.id == id } },
                 )
@@ -288,7 +301,7 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
 // ======================= Карта (MapLibre) =======================
 
 @Composable
-private fun MapLibreBox(dark: Boolean, onReady: (MapLibreMap) -> Unit, onCamera: (Double, Double, Double, Double, Double, Double) -> Unit, onPick: (String) -> Unit) {
+private fun MapLibreBox(dark: Boolean, onReady: (MapLibreMap) -> Unit, onGone: () -> Unit, onCamera: (Double, Double, Double, Double, Double, Double) -> Unit, onPick: (String) -> Unit) {
     val ctx = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val view = remember(dark) {
@@ -346,6 +359,8 @@ private fun MapLibreBox(dark: Boolean, onReady: (MapLibreMap) -> Unit, onCamera:
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) view.onResume()
         onDispose {
             lifecycle.removeObserver(obs)
+            // сначала «забываем» карту, чтобы к уничтоженной карте никто не обратился (иначе — вылет)
+            onGone()
             view.onPause(); view.onStop(); view.onDestroy()
         }
     }
