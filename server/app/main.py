@@ -8,17 +8,31 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Query
+import hmac
+import logging
+import os
 
-from . import db
+from fastapi import FastAPI, Header, HTTPException, Query, Request
+from pydantic import BaseModel
+
+from . import db, telegram
 from .osm import FUELS, KINDS, SERVICES
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
+log = logging.getLogger("avtojournal")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.pool = await db.connect()
+    async with app.state.pool.acquire() as c:
+        await c.execute(telegram.SCHEMA)
+    if telegram.token() and os.environ.get("TG_SET_WEBHOOK", "1") != "0":
+        try:
+            res = await telegram.api().set_webhook(telegram.public_url() + "/tg/webhook", telegram.webhook_secret())
+            log.warning("Telegram webhook: %s", res.get("description", res.get("ok")))
+        except Exception as e:  # сервер работает и без бота
+            log.warning("Telegram webhook не установлен: %s", e)
     yield
     await app.state.pool.close()
 
@@ -106,3 +120,97 @@ async def place(place_id: str):
     if not p:
         raise HTTPException(404, "Место не найдено")
     return p
+
+
+# ======================= Telegram: копии в чат =======================
+
+class LinkIn(BaseModel):
+    device_id: str
+    secret: str
+
+
+def need_bot():
+    if not telegram.token():
+        raise HTTPException(503, "Бот не настроен на сервере")
+
+
+async def device(c, device_id: str | None, secret: str | None):
+    if not device_id or not secret:
+        raise HTTPException(401, "Нет ключа устройства")
+    row = await telegram.check_device(c, device_id, secret)
+    if row is None:
+        raise HTTPException(401, "Устройство не найдено — подключите Telegram заново")
+    return row
+
+
+@app.post("/v1/tg/link")
+async def tg_link(body: LinkIn):
+    """Ссылка для привязки телефона к Telegram: открыть → «Старт»."""
+    need_bot()
+    async with app.state.pool.acquire() as c:
+        code = await telegram.start_link(c, body.device_id, body.secret)
+    if code is None:
+        raise HTTPException(400, "Неверный ключ устройства")
+    return {"url": f"https://t.me/{telegram.bot_username()}?start={code}", "expires_min": 30}
+
+
+@app.get("/v1/tg/status")
+async def tg_status(x_device_id: str | None = Header(None), x_device_secret: str | None = Header(None)):
+    async with app.state.pool.acquire() as c:
+        row = await telegram.check_device(c, x_device_id or "", x_device_secret or "")
+    if row is None or row["chat_id"] is None:
+        return {"linked": False}
+    return {
+        "linked": True,
+        "name": row["tg_name"],
+        "last_backup": row["last_backup"].isoformat() if row["last_backup"] else None,
+        "backups": row["backups"],
+    }
+
+
+@app.post("/v1/tg/backup")
+async def tg_backup(
+    request: Request,
+    filename: str = Query("AvtoJournal.zip", max_length=120),
+    caption: str = Query("", max_length=1000),
+    x_device_id: str | None = Header(None),
+    x_device_secret: str | None = Header(None),
+):
+    """Копия транзитом: тело запроса — zip-файл, сразу уходит в Telegram, на сервере не хранится."""
+    need_bot()
+    content = await request.body()
+    if not content[:2] == b"PK":
+        raise HTTPException(400, "Это не файл копии")
+    async with app.state.pool.acquire() as c:
+        dev = await device(c, x_device_id, x_device_secret)
+        ok, msg = await telegram.send_backup(c, dev, filename, content, caption)
+    if not ok:
+        raise HTTPException(409, msg)
+    return {"ok": True, "message": msg}
+
+
+@app.post("/v1/tg/unlink")
+async def tg_unlink(x_device_id: str | None = Header(None), x_device_secret: str | None = Header(None)):
+    async with app.state.pool.acquire() as c:
+        dev = await device(c, x_device_id, x_device_secret)
+        if dev["chat_id"] is not None and telegram.token():
+            try:
+                await telegram.api().send_message(dev["chat_id"], "Копии отключены в приложении.")
+            except Exception:
+                pass
+        await c.execute("UPDATE tg_devices SET chat_id=NULL, linked_at=NULL WHERE device_id=$1", dev["device_id"])
+    return {"ok": True}
+
+
+@app.post("/tg/webhook")
+async def tg_webhook(request: Request, x_telegram_bot_api_secret_token: str | None = Header(None)):
+    """Сюда Telegram присылает сообщения боту. Чужие запросы без секрета отбрасываем."""
+    if not telegram.token() or not hmac.compare_digest(x_telegram_bot_api_secret_token or "", telegram.webhook_secret()):
+        raise HTTPException(403, "forbidden")
+    upd = await request.json()
+    async with app.state.pool.acquire() as c:
+        try:
+            await telegram.handle_update(c, upd)
+        except Exception as e:
+            log.warning("Ошибка обработки сообщения бота: %s", e)
+    return {"ok": True}
