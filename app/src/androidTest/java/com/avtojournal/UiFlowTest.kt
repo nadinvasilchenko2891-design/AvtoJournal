@@ -260,7 +260,7 @@ class UiFlowTest {
 
         // 3. Гараж → карточка
         waitFor("Тестовая Октавия")
-        waitFor("Потрачено за месяц")
+        waitFor("Потрачено в", substring = true)
         shot("garage")
         click("Тестовая Октавия")
         waitFor("Журнал")

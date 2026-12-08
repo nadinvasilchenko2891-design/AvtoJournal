@@ -221,6 +221,16 @@ fun VehicleDetailScreen(
                         soon = soonItems(maintenance, documents, estimated, unit),
                         openComplaints = complaints.count { !it.resolved },
                         hasRecords = records.isNotEmpty(), unit = unit,
+                        health = remember(maintenance, documents, estimated, records.isNotEmpty()) {
+                            com.avtojournal.data.HomeLogic.health(maintenance, documents, estimated, records.isNotEmpty(), unit)
+                        },
+                        docs = remember(documents) { com.avtojournal.data.HomeLogic.documents(documents) },
+                        month = remember(records, readings) { com.avtojournal.data.MonthSummaries.build(records, readings, 0) },
+                        consumption = remember(records) { com.avtojournal.data.Fuel.stats(records, 0).avgConsumption },
+                        recent = remember(records) { records.sortedByDescending { it.date }.take(3) },
+                        currency = currency, symbolOf = foreignSymbol,
+                        onJournal = { select(CarSection.JOURNAL) },
+                        onOpenRecord = onOpenRecord,
                         onPhoto = { if (v.photoFile != null) viewPhoto = true },
                         onOdometer = { showOdometer = true },
                         onTank = { onEdit(PassportFocus.TANK) },

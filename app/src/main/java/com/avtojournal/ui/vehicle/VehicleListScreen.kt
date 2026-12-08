@@ -55,6 +55,10 @@ import com.avtojournal.data.PhotoStorage
 import com.avtojournal.data.Vehicle
 import com.avtojournal.data.now
 import com.avtojournal.ui.Fmt
+import com.avtojournal.data.Health
+import com.avtojournal.ui.monthIn
+import com.avtojournal.ui.StatusChip
+import com.avtojournal.ui.StatusColors
 import com.avtojournal.ui.LocalAppContainer
 import com.avtojournal.ui.appViewModel
 import kotlinx.coroutines.flow.SharingStarted
@@ -71,9 +75,15 @@ data class GarageItem(
     val nextDue: String?,
     val overdue: Boolean,
     val attention: Int,
+    val overdueCount: Int = 0,
+    /** Есть записи или регламент — можно честно сказать «всё в порядке». */
+    val hasData: Boolean = false,
 )
 
-data class GarageState(val items: List<GarageItem>, val monthTotal: Double, val attention: Int)
+data class GarageState(val items: List<GarageItem>, val monthTotal: Double, val attention: Int) {
+    val overdue get() = items.sumOf { it.overdueCount }
+    val soon get() = attention - overdue
+}
 
 private fun monthStart(): Long = Calendar.getInstance().apply {
     set(Calendar.DAY_OF_MONTH, 1); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
@@ -137,6 +147,8 @@ class GarageViewModel(repo: CarRepository, private val unit: () -> String) : Vie
                 nextDue = first?.second,
                 overdue = first?.third ?: false,
                 attention = due.size,
+                overdueCount = due.count { it.third },
+                hasData = recs.isNotEmpty() || ex.maintenance.any { it.vehicleId == v.id },
             )
         }
         return GarageState(items, items.sumOf { it.monthTotal }, items.sumOf { it.attention })
@@ -177,17 +189,27 @@ fun VehicleListScreen(onOpen: (String) -> Unit, onAdd: () -> Unit, onSettings: (
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(MaterialTheme.colorScheme.primary)
-                            .padding(16.dp),
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("Потрачено за месяц", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimary.copy(alpha = .85f))
-                            Text(Fmt.money(st.monthTotal, currency), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
+                            Text("Потрачено ${monthIn(now())}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(Fmt.money(st.monthTotal, currency), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                            if (st.items.size > 1) Text("на ${st.items.size} машины", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
+                        Box(Modifier.padding(horizontal = 12.dp).width(1.dp).height(44.dp).background(MaterialTheme.colorScheme.outlineVariant))
                         Column(Modifier.weight(1f)) {
-                            Text("Скоро сделать", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimary.copy(alpha = .85f))
-                            Text("${st.attention}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
+                            Text("Требует внимания", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            when {
+                                st.overdue > 0 -> {
+                                    Text("${st.overdue} просрочено", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = StatusColors.fg(Health.OVERDUE))
+                                    if (st.soon > 0) Text("+${st.soon} скоро", style = MaterialTheme.typography.bodySmall, color = StatusColors.fg(Health.SOON))
+                                }
+                                st.soon > 0 -> Text("${st.soon} скоро", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = StatusColors.fg(Health.SOON))
+                                else -> Text("✓ всё в порядке", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = StatusColors.fg(Health.OK))
+                            }
                         }
                     }
                 }
@@ -270,24 +292,20 @@ private fun GarageCard(item: GarageItem, photos: PhotoStorage, currency: String,
                     listOf(v.brand, v.model).filter { it.isNotBlank() }.joinToString(" ")
                 }
                 if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                item.nextDue?.let { text ->
-                    Box(
-                        Modifier
-                            .padding(top = 6.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (item.overdue) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.tertiaryContainer)
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                    ) {
-                        Text(
-                            text,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (item.overdue) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onTertiaryContainer,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                // один цвет — одно состояние: красный — просрочено, оранжевый — скоро, зелёный — всё в порядке
+                val chip: Pair<String, Health>? = when {
+                    item.overdueCount > 1 -> "● ${item.overdueCount} просрочено" to Health.OVERDUE
+                    item.overdueCount == 1 -> (item.nextDue ?: "● просрочено") to Health.OVERDUE
+                    item.nextDue != null -> item.nextDue to Health.SOON
+                    item.hasData -> "✓ Всё в порядке" to Health.OK
+                    else -> null
                 }
+                chip?.let { (text, lv) -> StatusChip(text, lv, Modifier.padding(top = 6.dp)) }
             }
-            Text(Fmt.money(item.monthTotal, currency), fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp))
+            Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(start = 8.dp)) {
+                Text(Fmt.money(item.monthTotal, currency), fontWeight = FontWeight.SemiBold)
+                Text(monthIn(now()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }

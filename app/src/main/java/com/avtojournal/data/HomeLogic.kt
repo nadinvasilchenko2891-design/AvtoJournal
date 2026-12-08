@@ -1,0 +1,121 @@
+package com.avtojournal.data
+
+import kotlin.math.roundToInt
+
+/**
+ * Главная машины и Гараж: общее состояние «одним цветом».
+ * Правило цвета: красный — только просрочено, оранжевый — скоро, зелёный — всё в порядке.
+ */
+enum class Health { OVERDUE, SOON, OK, EMPTY }
+
+data class HealthSummary(
+    val level: Health,
+    val overdue: Int,
+    val soon: Int,
+    /** Сколько пунктов регламента и документов в порядке. */
+    val ok: Int,
+    /** Ближайшее дело, если всё в порядке: «Замена масла — через 3 200 км». */
+    val nextUp: String?,
+)
+
+/** Плитка «Документы»: уровень и короткий текст. */
+data class DocsSummary(val level: Health, val title: String, val sub: String)
+
+object HomeLogic {
+
+    fun health(
+        maintenance: List<MaintenanceItem>,
+        documents: List<CarDocument>,
+        odometer: Int,
+        hasRecords: Boolean,
+        unit: String,
+        nowMs: Long = now(),
+    ): HealthSummary {
+        var overdue = 0
+        var soon = 0
+        var ok = 0
+        // ближайшее из того, что пока в порядке
+        var best: Pair<Double, String>? = null
+        maintenance.forEach { m ->
+            val d = Maintenance.due(m, odometer, nowMs)
+            when (d.status) {
+                DueStatus.OVERDUE -> overdue++
+                DueStatus.SOON -> soon++
+                DueStatus.OK -> {
+                    ok++
+                    // «расстояние» до дела: км переводим в дни грубо (~40 км в день), чтобы сравнивать с датами
+                    val byKm = d.kmLeft?.let { it / 40.0 }
+                    val byDays = d.daysLeft?.toDouble()
+                    val score = listOfNotNull(byKm, byDays).minOrNull()
+                    if (score != null && (best == null || score < best!!.first)) {
+                        val text = when {
+                            byKm != null && (byDays == null || byKm <= byDays) -> "через ${fmt(d.kmLeft!!)} $unit"
+                            else -> "через ${daysText(d.daysLeft!!)}"
+                        }
+                        best = score to "${m.title} — $text"
+                    }
+                }
+                else -> Unit
+            }
+        }
+        documents.forEach { doc ->
+            val exp = doc.expiryDate ?: return@forEach
+            val days = Math.floorDiv(exp - nowMs, DAY_MS).toInt()
+            when {
+                days < 0 -> overdue++
+                days <= doc.notifyDays -> soon++
+                else -> ok++
+            }
+        }
+        val level = when {
+            overdue > 0 -> Health.OVERDUE
+            soon > 0 -> Health.SOON
+            hasRecords || maintenance.isNotEmpty() -> Health.OK
+            else -> Health.EMPTY
+        }
+        return HealthSummary(level, overdue, soon, ok, best?.second)
+    }
+
+    fun documents(documents: List<CarDocument>, nowMs: Long = now()): DocsSummary {
+        val withDate = documents.filter { it.expiryDate != null }
+        if (documents.isEmpty()) return DocsSummary(Health.EMPTY, "не добавлены", "страховка, права, техосмотр")
+        val expired = withDate.filter { it.expiryDate!! < nowMs }
+        if (expired.isNotEmpty()) return DocsSummary(Health.OVERDUE, "истёк: ${expired.size}", name(expired.minBy { it.expiryDate!! }))
+        val soon = withDate.filter { Math.floorDiv(it.expiryDate!! - nowMs, DAY_MS) <= it.notifyDays }
+        if (soon.isNotEmpty()) {
+            val d = soon.minBy { it.expiryDate!! }
+            val days = Math.floorDiv(d.expiryDate!! - nowMs, DAY_MS).toInt()
+            return DocsSummary(Health.SOON, "скоро: ${soon.size}", "${name(d)} — через ${daysText(days)}")
+        }
+        val next = withDate.minByOrNull { it.expiryDate!! }
+        return DocsSummary(
+            Health.OK, "в порядке",
+            next?.let { "${name(it)} до ${date(it.expiryDate!!)}" } ?: "${documents.size} без срока",
+        )
+    }
+
+    /** Изменение расходов к прошлому месяцу, %. null — не с чем сравнивать. */
+    fun changePct(total: Double, prev: Double?): Int? {
+        if (prev == null || prev <= 0.0) return null
+        return ((total - prev) / prev * 100).roundToInt()
+    }
+
+    private fun name(d: CarDocument) = d.title.ifBlank { d.type }
+
+    fun daysText(days: Int): String {
+        val n = days.coerceAtLeast(0)
+        val a = n % 100
+        val b = n % 10
+        val w = when {
+            a in 11..14 -> "дней"
+            b == 1 -> "день"
+            b in 2..4 -> "дня"
+            else -> "дней"
+        }
+        return "$n $w"
+    }
+
+    private fun fmt(n: Int): String = String.format("%,d", n).replace(',', ' ').replace(' ', ' ')
+
+    private fun date(t: Long): String = java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.ROOT).format(java.util.Date(t))
+}
