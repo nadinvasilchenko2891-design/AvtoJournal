@@ -40,15 +40,15 @@ data class MapKind(val id: String, val title: String, val short: String, val col
 
 object MapKinds {
     val all = listOf(
-        MapKind("fuel", "АЗС", "АЗС", 0xFF1B7F3B),
-        MapKind("car_repair", "СТО", "СТО", 0xFF1565C0),
-        MapKind("tyres", "Шиномонтаж", "Ш", 0xFF0E7490),
-        MapKind("car_wash", "Мойки", "М", 0xFF0891B2),
+        MapKind("fuel", "АЗС", "АЗС", 0xFFF97316),
+        MapKind("car_repair", "СТО", "СТО", 0xFF2563EB),
+        MapKind("tyres", "Шиномонтаж", "Ш", 0xFF64748B),
+        MapKind("car_wash", "Мойки", "М", 0xFF0EA5E9),
         MapKind("car_parts", "Запчасти", "З", 0xFF7C3AED),
-        MapKind("charging", "Зарядки", "⚡", 0xFFCA8A04),
-        MapKind("inspection", "Техосмотр", "ТО", 0xFF475467),
+        MapKind("charging", "Зарядки", "⚡", 0xFF16A34A),
+        MapKind("inspection", "Техосмотр", "ТО", 0xFF0F766E),
         MapKind("car_dealer", "Автосалоны", "А", 0xFF475467),
-        MapKind("border", "Граница", "ПП", 0xFFB42318),
+        MapKind("border", "Граница", "ПП", 0xFFDC2626),
     )
     private val byId = all.associateBy { it.id }
     fun of(id: String) = byId[id] ?: MapKind(id, "Место", "•", 0xFF475467)
@@ -103,6 +103,23 @@ object MapLogic {
         m < 1000 -> "${(m / 10).toInt() * 10} м"
         m < 10_000 -> String.format("%.1f км", m / 1000).replace('.', ',')
         else -> "${(m / 1000).toInt()} км"
+    }
+
+    /**
+     * Бледный значок: АЗС, где по данным карты точно нет топлива вашей машины.
+     * Если виды топлива неизвестны — не бледним (лучше показать, чем спрятать).
+     */
+    fun dim(p: MapPlace, v: Vehicle?): Boolean {
+        if (p.kind != "fuel" || p.fuels.isEmpty()) return false
+        val my = myFuel(v) ?: return false
+        return my !in p.fuels
+    }
+
+    /** Подпись под значком: моя цена (если заправлялся) или название; безымянные — без подписи. */
+    fun mapLabel(p: MapPlace, price: Double?): String = when {
+        price != null -> priceLabel(price)
+        unnamed(p) -> ""
+        else -> title(p)
     }
 
     fun isDiesel(v: Vehicle?) = v?.fuelType?.lowercase()?.contains("дизел") == true

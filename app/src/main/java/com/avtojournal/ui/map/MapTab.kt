@@ -63,6 +63,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
@@ -97,6 +99,7 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
@@ -106,9 +109,11 @@ import org.maplibre.geojson.Point
 
 /** Бесплатные карты OpenFreeMap на данных OpenStreetMap — без ключей и оплаты за просмотры. */
 private const val MAP_STYLE = "https://tiles.openfreemap.org/styles/liberty"
+private const val MAP_STYLE_DARK = "https://tiles.openfreemap.org/styles/dark"
 private const val SRC_PLACES = "aj-places"
 private const val SRC_ME = "aj-me"
-private const val LAYER_DOTS = "aj-dots"
+private const val LAYER_ICONS = "aj-icons"
+private const val LAYER_CLUSTERS = "aj-clusters"
 
 /**
  * Общая карта: всё для машины рядом. Точки — с нашего сервера, поверх — мои цены и визиты.
@@ -159,7 +164,8 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
             loading = true
             error = null
             try {
-                val kinds = kind?.let { listOf(it) }
+                // грузим все виды сразу: фильтр «АЗС / СТО…» потом работает мгновенно, без запроса и мигания
+                val kinds: List<String>? = null
                 items = withContext(Dispatchers.IO) {
                     val b = bounds
                     if (listMode || b == null) {
@@ -177,14 +183,16 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
             }
         }
     }
-    LaunchedEffect(kind, listMode, bounds, me) { reload() }
+    LaunchedEffect(listMode, bounds, me) { reload() }
+    val shown = remember(items, kind) { if (kind == null) items else items.filter { it.kind == kind } }
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
     // точки на карту
-    LaunchedEffect(items, map, myPlaces, records) {
+    LaunchedEffect(shown, map, myPlaces, records, vehicle) {
         val m = map ?: return@LaunchedEffect
         val style = m.style ?: return@LaunchedEffect
         val src = style.getSourceAs<GeoJsonSource>(SRC_PLACES) ?: return@LaunchedEffect
-        src.setGeoJson(FeatureCollection.fromFeatures(items.map { p -> feature(p, myPlaces, records) }))
+        src.setGeoJson(FeatureCollection.fromFeatures(shown.map { p -> feature(p, myPlaces, records, vehicle, currency) }))
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -199,18 +207,18 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
             }
             FilterChip(selected = kind == "border", onClick = { kind = if (kind == "border") null else "border" }, label = { Text("Граница") })
         }
-        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (listMode) {
                 PlaceList(
-                    items, kind, vehicle, me ?: center, myPlaces, records, fuelFilter, serviceFilter, error, currency,
+                    shown, kind, vehicle, me ?: center, myPlaces, records, fuelFilter, serviceFilter, error, currency,
                     onFuel = { fuelFilter = if (fuelFilter == it) null else it },
                     onService = { serviceFilter = if (serviceFilter == it) null else it },
                     onOpen = { selected = it },
                 )
             } else {
                 MapLibreBox(
+                    dark = dark,
                     onReady = { m -> map = m },
                     onCamera = { s, w, n, e, la, lo -> bounds = doubleArrayOf(s, w, n, e); center = la to lo },
                     onPick = { id -> selected = items.firstOrNull { it.id == id } },
@@ -234,9 +242,19 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
                     color = MaterialTheme.colorScheme.surface, shadowElevation = 3.dp,
                 ) {
                     Text(
-                        if (items.isEmpty()) "Мест не найдено" else "Мест: ${items.size} · OpenStreetMap",
+                        if (shown.isEmpty()) "Мест не найдено" else "Мест: ${shown.size} · OpenStreetMap",
                         Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium,
                     )
+                }
+            }
+            // загрузка — плашкой поверх, ничего не сдвигает
+            if (loading && error == null) Surface(
+                Modifier.align(Alignment.TopCenter).padding(top = 10.dp), shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface, shadowElevation = 3.dp,
+            ) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                    Text("Обновляю…", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelMedium)
                 }
             }
             Surface(
@@ -270,10 +288,10 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
 // ======================= Карта (MapLibre) =======================
 
 @Composable
-private fun MapLibreBox(onReady: (MapLibreMap) -> Unit, onCamera: (Double, Double, Double, Double, Double, Double) -> Unit, onPick: (String) -> Unit) {
+private fun MapLibreBox(dark: Boolean, onReady: (MapLibreMap) -> Unit, onCamera: (Double, Double, Double, Double, Double, Double) -> Unit, onPick: (String) -> Unit) {
     val ctx = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val view = remember {
+    val view = remember(dark) {
         MapLibre.getInstance(ctx)
         MapView(ctx).apply {
             onCreate(Bundle())
@@ -281,8 +299,9 @@ private fun MapLibreBox(onReady: (MapLibreMap) -> Unit, onCamera: (Double, Doubl
                 m.uiSettings.isRotateGesturesEnabled = false
                 m.uiSettings.isTiltGesturesEnabled = false
                 m.cameraPosition = CameraPosition.Builder().target(LatLng(DEFAULT_MAP_LAT, DEFAULT_MAP_LON)).zoom(12.5).build()
-                m.setStyle(Style.Builder().fromUri(MAP_STYLE)) { style ->
-                    addLayers(style)
+                m.setStyle(Style.Builder().fromUri(if (dark) MAP_STYLE_DARK else MAP_STYLE)) { style ->
+                    MapIcons.all(ctx).forEach { (id, b) -> style.addImage(id, b) }
+                    addLayers(style, dark)
                     onReady(m)
                     fun report() {
                         val b = m.projection.visibleRegion.latLngBounds
@@ -294,7 +313,15 @@ private fun MapLibreBox(onReady: (MapLibreMap) -> Unit, onCamera: (Double, Doubl
                 }
                 m.addOnMapClickListener { ll ->
                     val pt = m.projection.toScreenLocation(ll)
-                    val f = m.queryRenderedFeatures(android.graphics.RectF(pt.x - 24, pt.y - 24, pt.x + 24, pt.y + 24), LAYER_DOTS).firstOrNull()
+                    val box = android.graphics.RectF(pt.x - 28, pt.y - 28, pt.x + 28, pt.y + 28)
+                    // кружок с цифрой — приближаем к нему
+                    val cl = m.queryRenderedFeatures(box, LAYER_CLUSTERS).firstOrNull()
+                    if (cl != null) {
+                        val g = cl.geometry() as? Point
+                        if (g != null) m.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(g.latitude(), g.longitude()), m.cameraPosition.zoom + 2))
+                        return@addOnMapClickListener true
+                    }
+                    val f = m.queryRenderedFeatures(box, LAYER_ICONS).firstOrNull()
                     val id = f?.getStringProperty("id")
                     if (id != null) {
                         onPick(id)
@@ -304,7 +331,7 @@ private fun MapLibreBox(onReady: (MapLibreMap) -> Unit, onCamera: (Double, Doubl
             }
         }
     }
-    DisposableEffect(lifecycle) {
+    DisposableEffect(lifecycle, view) {
         val obs = LifecycleEventObserver { _, e ->
             when (e) {
                 Lifecycle.Event.ON_START -> view.onStart()
@@ -325,35 +352,57 @@ private fun MapLibreBox(onReady: (MapLibreMap) -> Unit, onCamera: (Double, Doubl
     AndroidView({ view }, Modifier.fillMaxSize())
 }
 
-private fun hex(c: Long) = String.format("#%06X", c and 0xFFFFFF)
-
-private fun addLayers(style: Style) {
-    style.addSource(GeoJsonSource(SRC_PLACES))
-    style.addSource(GeoJsonSource(SRC_ME))
-    val colors = MapKinds.all.flatMap { listOf(Expression.literal(it.id), Expression.color(AColor.parseColor(hex(it.color)))) }
-    style.addLayer(
-        CircleLayer(LAYER_DOTS, SRC_PLACES).withProperties(
-            PropertyFactory.circleRadius(Expression.switchCase(Expression.toBool(Expression.get("mine")), Expression.literal(9f), Expression.literal(7.5f))),
-            PropertyFactory.circleColor(Expression.match(Expression.get("kind"), Expression.color(AColor.DKGRAY), *colors.toTypedArray())),
-            PropertyFactory.circleStrokeColor(AColor.WHITE),
-            PropertyFactory.circleStrokeWidth(2f),
+private fun addLayers(style: Style, dark: Boolean) {
+    // точки рядом при отдалении собираются в кружок с цифрой
+    style.addSource(
+        GeoJsonSource(
+            SRC_PLACES,
+            org.maplibre.android.style.sources.GeoJsonOptions().withCluster(true).withClusterRadius(42).withClusterMaxZoom(13),
         )
     )
-    // подписи: моя цена на АЗС или название — на крупном масштабе
+    style.addSource(GeoJsonSource(SRC_ME))
+    val hasCount = Expression.has("point_count")
     style.addLayer(
-        SymbolLayer("aj-labels", SRC_PLACES).withProperties(
+        CircleLayer(LAYER_CLUSTERS, SRC_PLACES).withProperties(
+            PropertyFactory.circleColor(AColor.parseColor("#2563EB")),
+            PropertyFactory.circleOpacity(0.92f),
+            PropertyFactory.circleRadius(Expression.step(Expression.get("point_count"), Expression.literal(18f), Expression.stop(10, 22f), Expression.stop(30, 26f))),
+            PropertyFactory.circleStrokeColor(AColor.WHITE),
+            PropertyFactory.circleStrokeWidth(3f),
+        ).withFilter(hasCount)
+    )
+    style.addLayer(
+        SymbolLayer("aj-cluster-count", SRC_PLACES).withProperties(
+            PropertyFactory.textField(Expression.toString(Expression.get("point_count"))),
+            PropertyFactory.textFont(arrayOf("Noto Sans Bold")),
+            PropertyFactory.textSize(14f),
+            PropertyFactory.textColor(AColor.WHITE),
+            PropertyFactory.textAllowOverlap(true),
+            PropertyFactory.textIgnorePlacement(true),
+        ).withFilter(hasCount)
+    )
+    val textMain = if (dark) "#D5DBE4" else "#1F2937"
+    val halo = if (dark) "#14171C" else "#FFFFFF"
+    style.addLayer(
+        SymbolLayer(LAYER_ICONS, SRC_PLACES).withProperties(
+            PropertyFactory.iconImage(Expression.get("img")),
+            PropertyFactory.iconSize(Expression.switchCase(Expression.toBool(Expression.get("mine")), Expression.literal(1.1f), Expression.literal(0.9f))),
+            PropertyFactory.iconOpacity(Expression.switchCase(Expression.toBool(Expression.get("dim")), Expression.literal(0.4f), Expression.literal(1f))),
+            PropertyFactory.iconAllowOverlap(true),
+            PropertyFactory.iconIgnorePlacement(true),
+            PropertyFactory.symbolSortKey(Expression.switchCase(Expression.toBool(Expression.get("mine")), Expression.literal(2f), Expression.literal(1f))),
+            // подпись под значком: моя цена — зелёным, иначе название (у безымянных подписи нет)
             PropertyFactory.textField(Expression.get("label")),
             PropertyFactory.textFont(arrayOf("Noto Sans Bold")),
-            PropertyFactory.textSize(12f),
-            PropertyFactory.textOffset(arrayOf(0f, -1.4f)),
-            PropertyFactory.textColor(Expression.switchCase(Expression.toBool(Expression.get("mine")), Expression.color(AColor.parseColor("#1B7F3B")), Expression.color(AColor.parseColor("#344054")))),
-            PropertyFactory.textHaloColor(AColor.WHITE),
+            PropertyFactory.textSize(Expression.switchCase(Expression.toBool(Expression.get("priced")), Expression.literal(12.5f), Expression.literal(11f))),
+            PropertyFactory.textAnchor(Property.TEXT_ANCHOR_TOP),
+            PropertyFactory.textOffset(arrayOf(0f, 1.5f)),
+            PropertyFactory.textColor(Expression.switchCase(Expression.toBool(Expression.get("priced")), Expression.color(AColor.parseColor(if (dark) "#6EE7A0" else "#1B7F3B")), Expression.color(AColor.parseColor(textMain)))),
+            PropertyFactory.textHaloColor(AColor.parseColor(halo)),
             PropertyFactory.textHaloWidth(1.6f),
-            PropertyFactory.textAllowOverlap(false),
             PropertyFactory.textOptional(true),
-        ).withFilter(
-            Expression.any(Expression.toBool(Expression.get("mine")), Expression.gte(Expression.zoom(), Expression.literal(14.5f)))
-        )
+            PropertyFactory.textAllowOverlap(false),
+        ).withFilter(Expression.not(hasCount))
     )
     style.addLayer(
         CircleLayer("aj-me", SRC_ME).withProperties(
@@ -369,14 +418,18 @@ private fun showMe(m: MapLibreMap, lat: Double, lon: Double) {
     m.style?.getSourceAs<GeoJsonSource>(SRC_ME)?.setGeoJson(Feature.fromGeometry(Point.fromLngLat(lon, lat)))
 }
 
-private fun feature(p: MapPlace, mine: List<Place>, records: List<CarRecord>): Feature {
+private fun feature(p: MapPlace, mine: List<Place>, records: List<CarRecord>, vehicle: Vehicle?, currency: String): Feature {
     val local = MapLogic.linkedPlace(p, mine)
-    val price = if (p.kind == "fuel") MapLogic.myFuelPrice(local, records) else null
+    val price = if (p.kind == "fuel") MapLogic.myFuelPrice(local, records)?.first else null
+    val fuel = MapLogic.myFuel(vehicle)
     return Feature.fromGeometry(Point.fromLngLat(p.lon, p.lat)).apply {
         addStringProperty("id", p.id)
         addStringProperty("kind", p.kind)
+        addStringProperty("img", MapIcons.imageId(MapKinds.of(p.kind).id, local != null))
         addBooleanProperty("mine", local != null)
-        addStringProperty("label", price?.let { MapLogic.priceLabel(it.first) } ?: MapLogic.title(p))
+        addBooleanProperty("dim", MapLogic.dim(p, vehicle))
+        addBooleanProperty("priced", price != null)
+        addStringProperty("label", MapLogic.mapLabel(p, price).let { if (price != null) listOfNotNull(fuel, "$it $currency").joinToString(" ") else it })
     }
 }
 
@@ -440,10 +493,9 @@ private fun PlaceList(
 
 @Composable
 private fun KindDot(kind: String) {
-    val k = MapKinds.of(kind)
-    Box(Modifier.size(36.dp).clip(CircleShape).background(Color(k.color)), contentAlignment = Alignment.Center) {
-        Text(k.short, color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-    }
+    val ctx = LocalContext.current
+    val img = remember(kind) { MapIcons.bitmap(ctx, kind, false, 32f).asImageBitmap() }
+    androidx.compose.foundation.Image(img, MapKinds.of(kind).title, Modifier.size(44.dp))
 }
 
 @OptIn(ExperimentalLayoutApi::class)

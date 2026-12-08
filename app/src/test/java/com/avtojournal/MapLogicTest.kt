@@ -13,6 +13,7 @@ import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class MapLogicTest {
@@ -86,5 +87,28 @@ class MapLogicTest {
         assertEquals(2000L, date)
         assertEquals("55,60", MapLogic.priceLabel(price))
         assertEquals(2, MapLogic.myVisits(linked, recs).first)
+    }
+
+    @Test
+    fun dimOnlyWhenFuelKnownAndMissing() {
+        val diesel = Vehicle(name = "T", fuelType = "Дизель")
+        val gasOnly = MapPlace(id = "a", kind = "fuel", fuels = listOf("Газ"), lat = 45.0, lon = 28.0)
+        val unknown = MapPlace(id = "b", kind = "fuel", lat = 45.0, lon = 28.0)
+        val withDt = MapPlace(id = "c", kind = "fuel", fuels = listOf("ДТ", "А-95"), lat = 45.0, lon = 28.0)
+        val sto = MapPlace(id = "d", kind = "car_repair", lat = 45.0, lon = 28.0)
+        assertTrue(MapLogic.dim(gasOnly, diesel))
+        assertFalse(MapLogic.dim(unknown, diesel))
+        assertFalse(MapLogic.dim(withDt, diesel))
+        assertFalse(MapLogic.dim(sto, diesel))
+        assertFalse(MapLogic.dim(gasOnly, null))
+    }
+
+    @Test
+    fun mapLabelHidesUnnamed() {
+        val noName = MapPlace(id = "a", kind = "fuel", lat = 45.0, lon = 28.0)
+        val okko = MapPlace(id = "b", kind = "fuel", brand = "Окко", lat = 45.0, lon = 28.0)
+        assertEquals("", MapLogic.mapLabel(noName, null))
+        assertEquals("Окко", MapLogic.mapLabel(okko, null))
+        assertEquals("52,90", MapLogic.mapLabel(noName, 52.9))
     }
 }
