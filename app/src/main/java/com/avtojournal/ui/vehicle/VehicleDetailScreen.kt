@@ -323,7 +323,7 @@ fun VehicleDetailScreen(
                 others.groupBy { it.group }.forEach { (g, list) ->
                     MenuHeader(g)
                     list.forEach { s ->
-                        MenuRow(s.icon, s.full) {
+                        MenuRow(s.icon, s.full, tile = s.tint) {
                             menu = false; select(s)
                         }
                     }
@@ -425,6 +425,7 @@ private fun MenuRow(
     badge: String? = null,
     accent: Boolean = false,
     danger: Boolean = false,
+    tile: androidx.compose.ui.graphics.Color? = null,
     onClick: () -> Unit,
 ) {
     val color = when {
@@ -436,10 +437,10 @@ private fun MenuRow(
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 24.dp, vertical = 13.dp),
+            .padding(horizontal = 24.dp, vertical = if (tile != null) 8.dp else 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = color)
+        if (tile != null) com.avtojournal.ui.IconTile(icon, tile, 34.dp) else Icon(icon, null, tint = color)
         Text(
             text,
             color = color,
@@ -549,7 +550,7 @@ private fun JournalTab(
                             selected = filter == t,
                             onClick = { filter = if (filter == t) null else t },
                             label = { Text(t.title) },
-                            leadingIcon = { Icon(t.icon, null, Modifier.size(18.dp)) },
+                            leadingIcon = { com.avtojournal.ui.IconTile(t.icon, t.color, 20.dp) },
                         )
                     }
                 }
@@ -638,11 +639,8 @@ private fun RecordRow(r: CarRecord, photos: Int, parts: Int, currency: String, u
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier.size(36.dp).background(r.type.color.copy(alpha = 0.15f), RoundedCornerShape(10.dp)),
-            contentAlignment = Alignment.Center,
-        ) { Icon(r.type.icon, null, tint = r.type.color, modifier = Modifier.size(20.dp)) }
-        Spacer(Modifier.width(10.dp))
+        com.avtojournal.ui.IconTile(r.type.icon, r.type.color, 38.dp)
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(r.title.ifBlank { r.type.title }, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(

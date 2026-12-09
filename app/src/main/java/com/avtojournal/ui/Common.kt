@@ -1,6 +1,18 @@
 package com.avtojournal.ui
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.CarCrash
+import androidx.compose.material.icons.filled.Thermostat
+import androidx.compose.material.icons.filled.Air
+import androidx.compose.material.icons.filled.FilterAlt
+import androidx.compose.material.icons.filled.DiscFull
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.ElectricBolt
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.OilBarrel
@@ -93,32 +105,84 @@ val RecordType.icon: ImageVector
     get() = when (this) {
         RecordType.REPAIR -> Icons.Filled.Handyman
         RecordType.SERVICE -> Icons.Filled.Build
-        RecordType.PARTS -> Icons.Filled.Inventory2
+        RecordType.PARTS -> Icons.Filled.Settings
         RecordType.FUEL -> Icons.Filled.LocalGasStation
         RecordType.DIAG -> Icons.Filled.Memory
-        RecordType.OIL -> Icons.Filled.OilBarrel
+        RecordType.OIL -> Icons.Filled.WaterDrop
         RecordType.TIRES -> Icons.Filled.TireRepair
         RecordType.WASH -> Icons.Filled.LocalCarWash
         RecordType.INSURANCE -> Icons.Filled.Security
         RecordType.FINE -> Icons.Filled.Gavel
         RecordType.INSPECTION -> Icons.Filled.Checklist
-        RecordType.ACCIDENT -> Icons.Filled.ReportProblem
+        RecordType.ACCIDENT -> Icons.Filled.CarCrash
         RecordType.OTHER -> Icons.Filled.Receipt
     }
 
+/**
+ * Цвет категории: одна палитра на всё приложение (журнал, главная, статистика, фильтры, форма).
+ * Красный/оранжевый/зелёный статусов сюда не входят — они только для сроков (StatusColors).
+ */
+object Palette {
+    val fuel = Color(0xFF16A34A)
+    val service = Color(0xFF2563EB)
+    val repair = Color(0xFFF97316)
+    val wash = Color(0xFF0891B2)
+    val tires = Color(0xFF475569)
+    val oil = Color(0xFFA16207)
+    val gearOil = Color(0xFF92400E)
+    val docs = Color(0xFF4F46E5)
+    val parts = Color(0xFF7C3AED)
+    val diag = Color(0xFF0D9488)
+    val filter = Color(0xFF65A30D)
+    val air = Color(0xFF0D9488)
+    val coolant = Color(0xFF0284C7)
+    val money = Color(0xFF0EA5E9)
+    val winter = Color(0xFF2563EB)
+    val summer = Color(0xFFF59E0B)
+    val battery = Color(0xFF22C55E)
+    val brakes = Color(0xFFBE185D)
+    val other = Color(0xFF64748B)
+}
+
 val RecordType.color: Color
     get() = when (this) {
-        RecordType.REPAIR -> Color(0xFFE53935)
-        RecordType.SERVICE -> Color(0xFF1E88E5)
-        RecordType.PARTS -> Color(0xFF8E24AA)
-        RecordType.FUEL -> Color(0xFF43A047)
-        RecordType.DIAG -> Color(0xFF00897B)
-        RecordType.OIL -> Color(0xFFB45309)
-        RecordType.TIRES -> Color(0xFF546E7A)
-        RecordType.WASH -> Color(0xFF00ACC1)
-        RecordType.INSURANCE -> Color(0xFF3949AB)
-        RecordType.FINE -> Color(0xFFF4511E)
-        RecordType.INSPECTION -> Color(0xFF7CB342)
-        RecordType.ACCIDENT -> Color(0xFFC62828)
-        RecordType.OTHER -> Color(0xFF757575)
+        RecordType.REPAIR -> Palette.repair
+        RecordType.SERVICE -> Palette.service
+        RecordType.PARTS -> Palette.parts
+        RecordType.FUEL -> Palette.fuel
+        RecordType.DIAG -> Palette.diag
+        RecordType.OIL -> Palette.oil
+        RecordType.TIRES -> Palette.tires
+        RecordType.WASH -> Palette.wash
+        RecordType.INSURANCE -> Palette.docs
+        RecordType.FINE -> Color(0xFFBE185D)
+        RecordType.INSPECTION -> Palette.filter
+        RecordType.ACCIDENT -> Color(0xFFE11D48)
+        RecordType.OTHER -> Palette.other
     }
+
+/** Яркая плашка категории: сплошной цвет, белый значок. */
+@androidx.compose.runtime.Composable
+fun IconTile(icon: ImageVector, color: Color, size: androidx.compose.ui.unit.Dp = 38.dp, modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier) {
+    androidx.compose.foundation.layout.Box(
+        modifier.size(size).background(color, androidx.compose.foundation.shape.RoundedCornerShape(size * 0.29f)),
+        contentAlignment = androidx.compose.ui.Alignment.Center,
+    ) { androidx.compose.material3.Icon(icon, null, tint = Color.White, modifier = androidx.compose.ui.Modifier.size(size * 0.58f)) }
+}
+
+/** Значок и цвет по названию пункта регламента или запчасти («Масло в МКПП», «Воздушный фильтр»…). */
+fun itemVisual(kind: com.avtojournal.data.ItemKind): Pair<ImageVector, Color> = when (kind) {
+    com.avtojournal.data.ItemKind.GEAR_OIL -> Icons.Filled.OilBarrel to Palette.gearOil
+    com.avtojournal.data.ItemKind.OIL -> Icons.Filled.WaterDrop to Palette.oil
+    com.avtojournal.data.ItemKind.COOLANT -> Icons.Filled.Thermostat to Palette.coolant
+    com.avtojournal.data.ItemKind.AIR -> Icons.Filled.Air to Palette.air
+    com.avtojournal.data.ItemKind.FILTER -> Icons.Filled.FilterAlt to Palette.filter
+    com.avtojournal.data.ItemKind.BRAKES -> Icons.Filled.DiscFull to Palette.brakes
+    com.avtojournal.data.ItemKind.TIRES -> Icons.Filled.TireRepair to Palette.tires
+    com.avtojournal.data.ItemKind.BATTERY -> Icons.Filled.BatteryChargingFull to Palette.battery
+    com.avtojournal.data.ItemKind.SPARK -> Icons.Filled.ElectricBolt to Palette.summer
+    com.avtojournal.data.ItemKind.INSPECTION -> Icons.Filled.Checklist to Palette.filter
+    com.avtojournal.data.ItemKind.WASH -> Icons.Filled.LocalCarWash to Palette.wash
+    com.avtojournal.data.ItemKind.PART -> Icons.Filled.Settings to Palette.parts
+    com.avtojournal.data.ItemKind.SERVICE -> Icons.Filled.Build to Palette.service
+}

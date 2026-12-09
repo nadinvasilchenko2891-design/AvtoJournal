@@ -19,6 +19,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.CurrencyExchange
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
@@ -63,6 +66,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -282,12 +286,16 @@ fun SettingsScreen(onBack: () -> Unit, onDirectories: () -> Unit = {}, onTelegra
             GroupHeader("Копии данных")
             GroupCard {
                 val tgName by c.settings.tgName.collectAsStateWithLifecycle()
+                val tgEvery by c.settings.tgEveryDays.collectAsStateWithLifecycle()
                 SettingRow(
                     Icons.Filled.Send, "Копия в Telegram",
-                    if (tgName == null) "не подключено — подключить" else "подключено · $tgName",
+                    if (tgName == null) "не подключено — подключить" else "подключено · $tgName · " + when (tgEvery) {
+                        1 -> "каждый день"; 7 -> "раз в неделю"; 14 -> "раз в 2 недели"; 30 -> "раз в месяц"; else -> "каждые $tgEvery дн."
+                    },
+                    color = Color(0xFF229ED9),
                     ok = tgName != null, onClick = onTelegram,
                 )
-                SettingFold(Icons.Filled.FileDownload, "Файл копии", "выгрузить, отправить, загрузить") {
+                SettingFold(Icons.Filled.FileDownload, "Файл копии", "выгрузить, отправить, загрузить", Color(0xFFF59E0B)) {
                     Text(
                         "Все автомобили, записи, фото, файлы и справочники — в один .zip-файл. " +
                             "Перенесите его на другой телефон и нажмите «Загрузить из файла».",
@@ -310,6 +318,7 @@ fun SettingsScreen(onBack: () -> Unit, onDirectories: () -> Unit = {}, onTelegra
                 SettingFold(
                     Icons.Filled.FolderOpen, "Автокопия в папку",
                     if (folder == null) "выключена" else "каждые $backupDays дн." + (if (lastAuto > 0) " · последняя ${Fmt.date(lastAuto)}" else ""),
+                    Color(0xFF0D9488),
                 ) {
                     Text(
                         "Приложение само сохраняет копию в выбранную папку (например, «Загрузки» или папку Google Диска).",
@@ -335,7 +344,7 @@ fun SettingsScreen(onBack: () -> Unit, onDirectories: () -> Unit = {}, onTelegra
                     }
                 }
                 val active = c.cloud.providers.firstOrNull { it.id == providerId }
-                SettingFold(Icons.Filled.CloudUpload, "Облако", active?.title ?: "отключено") {
+                SettingFold(Icons.Filled.CloudUpload, "Облако", active?.title ?: "отключено", Color(0xFF0EA5E9)) {
                     ProviderOption(title = "Отключено", subtitle = "Данные хранятся только на телефоне", selected = providerId == null) {
                         vm.selectProvider(null)
                     }
@@ -348,7 +357,7 @@ fun SettingsScreen(onBack: () -> Unit, onDirectories: () -> Unit = {}, onTelegra
                         if (lastSync > 0) Text("Последняя синхронизация: ${Fmt.dateTime(lastSync)}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
                     }
                 }
-                SettingFold(Icons.Filled.TableChart, "Excel / CSV", "экспорт и импорт из Drivvo, Fuelio") {
+                SettingFold(Icons.Filled.TableChart, "Excel / CSV", "экспорт и импорт из Drivvo, Fuelio", Color(0xFF16A34A)) {
                     OutlinedButton(
                         onClick = { csvLauncher.launch("avtojournal_${Fmt.fileStamp(now())}.csv") },
                         enabled = enabled, modifier = Modifier.fillMaxWidth(),
@@ -364,21 +373,20 @@ fun SettingsScreen(onBack: () -> Unit, onDirectories: () -> Unit = {}, onTelegra
             // ======= Напоминания =======
             GroupHeader("Напоминания")
             GroupCard {
-                Box(Modifier.padding(horizontal = 12.dp)) {
-                    SwitchRow("Напоминать о ТО, документах и пробеге", notifEnabled) { c.settings.setNotificationsEnabled(it) }
-                }
+                SwitchSettingRow(Icons.Filled.NotificationsActive, Color(0xFF2563EB), "Напоминания", "о ТО, документах и пробеге", notifEnabled) { c.settings.setNotificationsEnabled(it) }
                 if (notifEnabled) {
-                    SettingFold(Icons.Filled.Schedule, "Время проверки", "каждый день в ${"%02d".format(notifHour)}:00") {
+                    SettingFold(Icons.Filled.Schedule, "Время проверки", "каждый день в ${"%02d".format(notifHour)}:00", Color(0xFF7C3AED)) {
                         NumberField("Час уведомлений (0–23)", notifHour, Modifier.fillMaxWidth()) { vm.setHour(context, it.coerceIn(0, 23)) }
                         Text(
                             "Раз в день в это время приложение проверяет сроки. Интервал вопроса о пробеге — в карточке каждой машины.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    SettingRow(Icons.Filled.NotificationsActive, "Проверить сейчас", "покажет, есть ли что напомнить") { vm.checkNow(context) }
+                    SettingRow(Icons.Filled.Notifications, "Проверить сейчас", "покажет, есть ли что напомнить", color = Color(0xFFF97316)) { vm.checkNow(context) }
                     SettingRow(
                         Icons.Filled.BatteryAlert, "Не приходят уведомления?",
                         "Xiaomi, Huawei, Samsung: найдите АвтоЖурнал → «Не оптимизировать»",
+                        color = Color(0xFF22C55E),
                     ) { runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } }
                 }
             }
@@ -386,8 +394,8 @@ fun SettingsScreen(onBack: () -> Unit, onDirectories: () -> Unit = {}, onTelegra
             // ======= Защита и общие =======
             GroupHeader("Защита и общие")
             GroupCard {
+                SwitchSettingRow(Icons.Filled.Lock, Color(0xFF64748B), "Вход по PIN-коду", if (pinEnabled) "включён" else "выключен", pinEnabled) { on -> if (on) showPinSetup = true else showPinOff = true }
                 Column(Modifier.padding(horizontal = 12.dp)) {
-                    SwitchRow("Вход по PIN-коду", pinEnabled) { on -> if (on) showPinSetup = true else showPinOff = true }
                     val canBio = remember {
                         BiometricManager.from(context).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
                             BiometricManager.BIOMETRIC_SUCCESS
@@ -396,7 +404,7 @@ fun SettingsScreen(onBack: () -> Unit, onDirectories: () -> Unit = {}, onTelegra
                         SwitchRow("Входить по отпечатку / лицу", bioEnabled) { c.settings.setBiometricEnabled(it) }
                     }
                 }
-                SettingFold(Icons.Filled.Tune, "Валюта и пробег", "$currency · $unit") {
+                SettingFold(Icons.Filled.CurrencyExchange, "Валюта и пробег", "$currency · $unit", Color(0xFF1565C0)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = currency, onValueChange = { c.settings.setCurrency(it.take(5)) },
@@ -408,7 +416,7 @@ fun SettingsScreen(onBack: () -> Unit, onDirectories: () -> Unit = {}, onTelegra
                         )
                     }
                 }
-                SettingRow(Icons.Filled.MenuBook, "Справочники", "Места, коды ошибок, валюты", onClick = onDirectories)
+                SettingRow(Icons.Filled.MenuBook, "Справочники", "Места, коды ошибок, валюты", color = Color(0xFFA16207), onClick = onDirectories)
             }
             Text(
                 "АвтоЖурнал ${BuildConfig.VERSION_NAME}",
@@ -484,16 +492,13 @@ private fun GroupCard(content: @Composable () -> Unit) {
 @Composable
 private fun SettingRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String,
-    ok: Boolean = false, trailing: String = "›", onClick: () -> Unit,
+    ok: Boolean = false, trailing: String = "›", color: Color = Color(0xFF1565C0), onClick: () -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
-            contentAlignment = Alignment.Center,
-        ) { Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) }
+        com.avtojournal.ui.IconTile(icon, color, 38.dp)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
             Text(
@@ -509,10 +514,11 @@ private fun SettingRow(
 @Composable
 private fun SettingFold(
     icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String,
+    color: Color = Color(0xFF1565C0),
     content: @Composable () -> Unit,
 ) {
     var open by rememberSaveable(title) { mutableStateOf(false) }
-    SettingRow(icon, title, subtitle, trailing = if (open) "▴" else "›") { open = !open }
+    SettingRow(icon, title, subtitle, trailing = if (open) "▴" else "›", color = color) { open = !open }
     if (open) Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) { content() }
 }
 
@@ -579,6 +585,25 @@ private fun CloudConfigCard(p: CloudProvider, vm: SettingsViewModel, enabled: Bo
     }
 }
 
+
+/** Строка-переключатель в том же виде, что и остальные: цветной значок, название, подпись. */
+@Composable
+private fun SwitchSettingRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector, color: Color, title: String, subtitle: String,
+    checked: Boolean, onChange: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        com.avtojournal.ui.IconTile(icon, color, 38.dp)
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
 
 @Composable
 private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {

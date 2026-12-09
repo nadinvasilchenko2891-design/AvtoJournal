@@ -49,6 +49,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.avtojournal.ui.Fmt
 import com.avtojournal.ui.color
+import com.avtojournal.ui.icon
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -133,9 +136,13 @@ fun StatsTab(
                     "График появится, когда наберутся расходы хотя бы за 2 месяца.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            } else BarChart(
-                values = monthly.map { (start, sum) -> fmt.format(Date(start)).take(3) to sum },
-                barColor = MaterialTheme.colorScheme.primary,
+            } else StackedMonths(
+                months = monthly.map { (start, _) -> fmt.format(Date(start)).take(3) },
+                stacks = monthly.mapIndexed { i, (start, _) ->
+                    val end = monthly.getOrNull(i + 1)?.first ?: Long.MAX_VALUE
+                    allRecords.filter { it.date in start until end && it.cost > 0 }
+                        .groupBy { it.type }.mapValues { e -> e.value.sumOf { it.cost } }
+                },
                 currency = currency,
             )
         }
@@ -149,8 +156,8 @@ fun StatsTab(
             byType.forEach { (type, sum) ->
                 val share = if (total > 0) (sum / total).toFloat() else 0f
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
-                    Box(Modifier.size(10.dp).background(type.color, CircleShape))
-                    Text(" ${type.title}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(96.dp))
+                    com.avtojournal.ui.IconTile(type.icon, type.color, 26.dp)
+                    Text("  ${type.title}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(100.dp), maxLines = 1)
                     Box(Modifier.weight(1f).height(8.dp).background(MaterialTheme.colorScheme.surface, CircleShape)) {
                         Box(Modifier.fillMaxWidth(share).height(8.dp).background(type.color, CircleShape))
                     }
@@ -387,6 +394,54 @@ private fun BarChart(values: List<Pair<String, Double>>, barColor: Color, curren
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+/** Столбики по месяцам, разбитые на цвета категорий; текущий (последний) месяц выделен рамкой. */
+@Composable
+private fun StackedMonths(months: List<String>, stacks: List<Map<com.avtojournal.data.RecordType, Double>>, currency: String) {
+    val max = stacks.maxOfOrNull { it.values.sum() }?.takeIf { it > 0 } ?: 1.0
+    val totals = stacks.fold(mutableMapOf<com.avtojournal.data.RecordType, Double>()) { acc, m -> m.forEach { (k, v) -> acc[k] = (acc[k] ?: 0.0) + v }; acc }
+    val order = totals.entries.sortedByDescending { it.value }.map { it.key }
+    val legend = order.take(4)
+    val onBg = MaterialTheme.colorScheme.onSurface
+    Text("макс. ${Fmt.money(max, currency)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(Modifier.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        legend.forEach { t ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(9.dp).background(t.color, CircleShape))
+                Text(" ${t.title}", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth().height(140.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Bottom) {
+        stacks.forEachIndexed { i, m ->
+            val current = i == stacks.lastIndex
+            val sum = m.values.sum()
+            Column(
+                Modifier.weight(1f).fillMaxHeight()
+                    .then(if (current) Modifier.border(1.5.dp, onBg, RoundedCornerShape(5.dp)).padding(2.dp) else Modifier),
+                verticalArrangement = Arrangement.Bottom,
+            ) {
+                if (sum <= 0.0) Box(Modifier.fillMaxWidth().height(2.dp).background(MaterialTheme.colorScheme.outlineVariant))
+                else {
+                    val parts = order.filter { (m[it] ?: 0.0) > 0 }
+                    Column(Modifier.fillMaxWidth().fillMaxHeight((sum / max).toFloat().coerceIn(0.02f, 1f)).clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))) {
+                        parts.reversed().forEach { t ->
+                            Box(Modifier.fillMaxWidth().weight(((m[t] ?: 0.0) / sum).toFloat().coerceAtLeast(0.001f)).background(t.color))
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        months.forEachIndexed { i, label ->
+            Text(
+                label, fontSize = 9.sp, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.weight(1f),
+                fontWeight = if (i == months.lastIndex) FontWeight.Bold else FontWeight.Normal,
             )
         }
     }

@@ -23,6 +23,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Build
@@ -272,28 +275,28 @@ fun HomeTab(
                             pct != null -> if (pct <= 0) "↓ ${-pct}% к ${prevMonthDative(month.start)}" else "↑ $pct% к ${prevMonthDative(month.start)}"
                             else -> "записей: ${month.count}"
                         },
-                        Modifier.weight(1f),
+                        Modifier.weight(1f), icon = Icons.Filled.AccountBalanceWallet, iconColor = com.avtojournal.ui.Palette.money,
                     ) { onJournal() }
                     Tile(
                         "Расход топлива",
                         consumption?.let { "${Fmt.decimal(it)} л/100" } ?: "—",
                         if (consumption != null) "в среднем" else "нужно 2 полных бака",
-                        Modifier.weight(1f),
+                        Modifier.weight(1f), icon = Icons.Filled.LocalGasStation, iconColor = com.avtojournal.ui.Palette.fuel,
                     ) { onSoon(CarSection.STATS) }
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (range.rangeKm != null) {
-                        Tile("Запас хода", "~${Fmt.number(range.rangeKm!!)} $unit", range.nextFillDate?.let { "заправка ≈ ${shortDate(it)}" } ?: "", Modifier.weight(1f), onClick = onOdometer)
+                        Tile("Запас хода", "~${Fmt.number(range.rangeKm!!)} $unit", range.nextFillDate?.let { "заправка ≈ ${shortDate(it)}" } ?: "", Modifier.weight(1f), icon = Icons.Filled.Speed, iconColor = com.avtojournal.ui.Palette.diag, onClick = onOdometer)
                     } else if (vehicle.tankVolume == null) {
-                        Tile("Запас хода", "", "", Modifier.weight(1f), link = "+ Укажите объём бака", onClick = onTank)
+                        Tile("Запас хода", "", "", Modifier.weight(1f), link = "+ Укажите объём бака", icon = Icons.Filled.Speed, iconColor = com.avtojournal.ui.Palette.diag, onClick = onTank)
                     } else {
-                        Tile("Запас хода", "—", "нужно 2 полных бака", Modifier.weight(1f), onClick = onOdometer)
+                        Tile("Запас хода", "—", "нужно 2 полных бака", Modifier.weight(1f), icon = Icons.Filled.Speed, iconColor = com.avtojournal.ui.Palette.diag, onClick = onOdometer)
                     }
                     Tile(
                         "Сроки документов", docs.title, docs.sub, Modifier.weight(1f),
                         valueColor = if (docs.level == com.avtojournal.data.Health.EMPTY) MaterialTheme.colorScheme.onSurfaceVariant else StatusColors.fg(docs.level),
-                        small = true,
+                        small = true, icon = Icons.Filled.Description, iconColor = com.avtojournal.ui.Palette.docs,
                     ) { onSoon(CarSection.DOCUMENTS) }
                 }
             }
@@ -317,8 +320,8 @@ fun HomeTab(
                             Modifier.fillMaxWidth().clickable { onOpenRecord(r.id) }.padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Box(Modifier.size(34.dp).background(r.type.color.copy(alpha = 0.15f), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-                                Icon(r.type.icon, null, tint = r.type.color, modifier = Modifier.size(19.dp))
+                            Box {
+                                com.avtojournal.ui.IconTile(r.type.icon, r.type.color, 36.dp)
                             }
                             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                                 Text(r.title.ifBlank { r.type.title }, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -364,13 +367,17 @@ private fun AttentionRow(title: String, value: String, bar: Color, valueColor: C
 @Composable
 private fun Tile(
     label: String, value: String, sub: String, modifier: Modifier,
-    link: String? = null, valueColor: Color = Color.Unspecified, small: Boolean = false, onClick: () -> Unit,
+    link: String? = null, valueColor: Color = Color.Unspecified, small: Boolean = false,
+    icon: ImageVector? = null, iconColor: Color = Info, onClick: () -> Unit,
 ) {
     Column(
         modifier.clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp).height(78.dp)
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp).height(88.dp)
     ) {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) { com.avtojournal.ui.IconTile(icon, iconColor, 24.dp); Spacer(Modifier.width(7.dp)) }
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         if (link != null) {
             Text(link, color = Info, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
         } else {
@@ -411,22 +418,22 @@ fun AddSheet(
     ) {
         Column(Modifier.padding(bottom = 24.dp)) {
             Text("Что записать?", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
-            SheetRow(Icons.Filled.LocalGasStation, Color(0xFF2E7D32), "Заправка", "литры, сумма, пробег") { onRecord(RecordType.FUEL) }
-            SheetRow(Icons.Filled.Build, Info, "ТО, ремонт, покупка", "работа, запчасти, коды ошибок") { onRecord(RecordType.SERVICE) }
+            SheetRow(Icons.Filled.LocalGasStation, com.avtojournal.ui.Palette.fuel, "Заправка", "литры, сумма, пробег") { onRecord(RecordType.FUEL) }
+            SheetRow(Icons.Filled.Build, com.avtojournal.ui.Palette.service, "ТО, ремонт, покупка", "работа, запчасти, коды ошибок") { onRecord(RecordType.SERVICE) }
             HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
-            SheetRow(Icons.Filled.Mic, Info, "Сказать голосом", "«Заправил 40 литров дизеля на 2 200»", onVoice)
+            SheetRow(Icons.Filled.Mic, Color(0xFF7C3AED), "Сказать голосом", "«Заправил 40 литров дизеля на 2 200»", onVoice)
             if (!photoChoice) {
-                SheetRow(Icons.Filled.CameraAlt, Info, "По фото", "одометр, колонка или чек заправки") { photoChoice = true }
+                SheetRow(Icons.Filled.CameraAlt, Color(0xFF0EA5E9), "По фото", "одометр, колонка или чек заправки") { photoChoice = true }
             } else {
                 Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SheetTile(Icons.Filled.Speed, Info, "Одометр", "пробег с приборки", Modifier.weight(1f)) { onPhoto("odometer") }
-                    SheetTile(Icons.Filled.LocalGasStation, Color(0xFF2E7D32), "Колонка, чек", "литры и сумма", Modifier.weight(1f)) { onPhoto("fuel") }
+                    SheetTile(Icons.Filled.Speed, com.avtojournal.ui.Palette.diag, "Одометр", "пробег с приборки", Modifier.weight(1f)) { onPhoto("odometer") }
+                    SheetTile(Icons.Filled.LocalGasStation, com.avtojournal.ui.Palette.fuel, "Колонка, чек", "литры и сумма", Modifier.weight(1f)) { onPhoto("fuel") }
                 }
             }
             HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
             Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SheetTile(Icons.Filled.ChatBubbleOutline, Warn, "Жалоба", "стучит, тянет…", Modifier.weight(1f), onComplaint)
-                SheetTile(Icons.Filled.OilBarrel, Color(0xFFB45309), "Долив масла", "сколько литров", Modifier.weight(1f), onOil)
+                SheetTile(Icons.Filled.ChatBubbleOutline, com.avtojournal.ui.Palette.repair, "Жалоба", "стучит, тянет…", Modifier.weight(1f), onComplaint)
+                SheetTile(Icons.Filled.WaterDrop, com.avtojournal.ui.Palette.oil, "Долив масла", "сколько литров", Modifier.weight(1f), onOil)
             }
         }
     }
@@ -438,9 +445,7 @@ private fun SheetRow(icon: ImageVector, tint: Color, title: String, sub: String,
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = tint)
-        }
+        com.avtojournal.ui.IconTile(icon, tint, 40.dp)
         Column(Modifier.padding(start = 14.dp)) {
             Text(title, fontWeight = FontWeight.SemiBold)
             Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -458,7 +463,7 @@ private fun SheetTile(icon: ImageVector, tint: Color, title: String, sub: String
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = tint)
+        com.avtojournal.ui.IconTile(icon, tint, 30.dp)
         Column(Modifier.padding(start = 8.dp)) {
             Text(title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
             Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)

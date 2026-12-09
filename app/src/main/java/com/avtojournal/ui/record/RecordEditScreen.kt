@@ -260,18 +260,18 @@ fun RecordEditScreen(
             var typeMenu by remember { mutableStateOf(false) }
             Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Row(
-                    Modifier.clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.primaryContainer)
+                    Modifier.clip(RoundedCornerShape(12.dp)).background(f.type.color)
                         .clickable { typeMenu = true }.semantics { contentDescription = "Тип записи" }
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(f.type.icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                    Text("  ${f.type.title} ▾", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Icon(f.type.icon, null, Modifier.size(20.dp), tint = Color.White)
+                    Text("  ${f.type.title} ▾", fontWeight = FontWeight.Bold, color = Color.White)
                 }
                 DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
                     RecordType.entries.filter { it != RecordType.INSPECTION || f.type == it }.forEach { t ->
                         DropdownMenuItem(
-                            text = { Text(t.title) }, leadingIcon = { Icon(t.icon, null, Modifier.size(20.dp)) },
+                            text = { Text(t.title) }, leadingIcon = { com.avtojournal.ui.IconTile(t.icon, t.color, 28.dp) },
                             onClick = { vm.form = vm.form.copy(type = t); typeMenu = false },
                         )
                     }
@@ -312,8 +312,8 @@ fun RecordEditScreen(
                     }
                 }
 
-                // ---------- Сумма (+ литры у заправки) ----------
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                // ---------- Сумма (+ литры у заправки; у остальных — сумма и пробег в одну строку) ----------
+                val sumField: @Composable (Modifier) -> Unit = { m ->
                     OutlinedTextField(
                         value = f.amount, onValueChange = { vm.form = vm.form.copy(amount = it.decimalInput()) },
                         label = { Text(if (hasParts) "Работа" else "Сумма") },
@@ -332,10 +332,36 @@ fun RecordEditScreen(
                                 }
                             }
                         },
-                        singleLine = true, modifier = Modifier.weight(1.25f),
+                        singleLine = true, modifier = m,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     )
-                    if (isFuel) {
+                }
+                // ---------- Пробег ----------
+                val odo = parseInt(f.odometer)
+                val tooLow = vm.isNew && odo != null && vm.lastOdometer > 0 && odo < vm.lastOdometer
+                val untouched = vm.prefilledOdometer != null && f.odometer == vm.prefilledOdometer
+                val odoField: @Composable (Modifier) -> Unit = { m ->
+                OutlinedTextField(
+                    value = f.odometer, onValueChange = { vm.form = vm.form.copy(odometer = it.filter(Char::isDigit)) },
+                    label = { Text("Пробег") }, suffix = { Text(unit) },
+                    colors = fieldColors("odometer"),
+                    trailingIcon = { IconButton(onClick = { scan("odometer") }) { Icon(Icons.Filled.CameraAlt, "Пробег по фото") } },
+                    singleLine = true, modifier = m,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    isError = tooLow,
+                    supportingText = {
+                        when {
+                            tooLow -> Text("Меньше последнего (${Fmt.number(vm.lastOdometer)}) — проверьте")
+                            untouched && isFuel -> Text("Примерный — для точного расхода впишите с приборки")
+                            untouched -> Text("Примерный — поправьте")
+                        }
+                    },
+                )
+
+                }
+                if (isFuel) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                        sumField(Modifier.weight(1.25f))
                         OutlinedTextField(
                             value = f.liters, onValueChange = { vm.form = vm.form.copy(liters = it.decimalInput()) },
                             label = { Text("Литры") }, suffix = { Text("л") },
@@ -344,7 +370,6 @@ fun RecordEditScreen(
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         )
                     }
-                }
                 if (f.currency.isNotBlank()) {
                     val rate = parseDouble(f.rate)
                     OutlinedTextField(
@@ -367,12 +392,10 @@ fun RecordEditScreen(
                     val info = ArrayList<String>()
                     if (liters != null && liters > 0 && cost != null) info += "= ${Fmt.money2(cost / liters, cur)}/л"
                     vm.lastFuelPrice()?.let { info += "в прошлый раз ${Fmt.money2(it, main)}" }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (info.isNotEmpty()) Text(info.joinToString(" · "), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                        else Spacer(Modifier.weight(1f))
-                        TextButton(onClick = { scan("fuel") }) {
-                            Icon(Icons.Filled.CameraAlt, null, Modifier.size(16.dp)); Text(" Колонка или чек — по фото", style = MaterialTheme.typography.bodySmall)
-                        }
+                    // цена — своей строкой во всю ширину, кнопка «по фото» — под ней (не ломается на узком экране)
+                    if (info.isNotEmpty()) Text(info.joinToString(" · "), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+                    TextButton(onClick = { scan("fuel") }) {
+                        Icon(Icons.Filled.CameraAlt, null, Modifier.size(16.dp)); Text(" Колонка или чек — по фото", style = MaterialTheme.typography.bodySmall)
                     }
                     if (vehicle != null && vehicle.isBiFuel) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -383,26 +406,28 @@ fun RecordEditScreen(
                     }
                 }
 
-                // ---------- Пробег ----------
-                val odo = parseInt(f.odometer)
-                val tooLow = vm.isNew && odo != null && vm.lastOdometer > 0 && odo < vm.lastOdometer
-                val untouched = vm.prefilledOdometer != null && f.odometer == vm.prefilledOdometer
-                OutlinedTextField(
-                    value = f.odometer, onValueChange = { vm.form = vm.form.copy(odometer = it.filter(Char::isDigit)) },
-                    label = { Text("Пробег") }, suffix = { Text(unit) },
-                    colors = fieldColors("odometer"),
-                    trailingIcon = { IconButton(onClick = { scan("odometer") }) { Icon(Icons.Filled.CameraAlt, "Пробег по фото") } },
-                    singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    isError = tooLow,
-                    supportingText = {
-                        when {
-                            tooLow -> Text("Меньше последнего известного (${Fmt.number(vm.lastOdometer)} $unit) — проверьте")
-                            untouched && isFuel -> Text("Примерный — для точного расхода впишите с приборки")
-                            untouched -> Text("Примерный (последний ${Fmt.number(vm.lastOdometer)}) — поправьте, если нужно")
-                        }
-                    },
-                )
+                    odoField(Modifier.fillMaxWidth().padding(top = 4.dp))
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top, modifier = Modifier.padding(top = 6.dp)) {
+                        sumField(Modifier.weight(1f))
+                        odoField(Modifier.weight(1f))
+                    }
+                if (f.currency.isNotBlank()) {
+                    val rate = parseDouble(f.rate)
+                    OutlinedTextField(
+                        value = f.rate, onValueChange = { vm.form = vm.form.copy(rate = it.decimalInput()) },
+                        label = { Text("Курс: $main за 1 $cur") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        supportingText = {
+                            Text(
+                                if (rate != null && rate > 0) "≈ ${Fmt.money(vm.total * rate, main)} — в статистике считается в $main"
+                                else "Укажите курс — в статистике всё считается в $main"
+                            )
+                        },
+                    )
+                }
+                }
 
                 val prev = vm.priceHistory()
                 if (prev.isNotEmpty()) {
@@ -446,9 +471,7 @@ fun RecordEditScreen(
                                 .background(com.avtojournal.ui.StatusColors.bg(com.avtojournal.data.Health.OK)).padding(start = 12.dp, top = 6.dp, bottom = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Box(Modifier.size(32.dp).clip(CircleShape).background(Color(0xFFF97316)), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Filled.LocalGasStation, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                            }
+                            com.avtojournal.ui.IconTile(Icons.Filled.LocalGasStation, com.avtojournal.ui.Palette.fuel, 34.dp)
                             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                                 Text("Вы на «${com.avtojournal.data.MapLogic.title(mp)}» · $d м", fontWeight = FontWeight.Bold, color = com.avtojournal.ui.StatusColors.fg(com.avtojournal.data.Health.OK))
                                 Text("определено по геолокации — цена появится на карте", style = MaterialTheme.typography.bodySmall)

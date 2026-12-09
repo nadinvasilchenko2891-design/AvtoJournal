@@ -20,6 +20,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Build
@@ -66,7 +67,7 @@ enum class CarSection(val title: String, val icon: ImageVector, val group: Strin
     DOCUMENTS("Документы", Icons.Filled.Description, "Машина"),
     PASSPORT("Паспорт", Icons.Filled.DirectionsCar, "Машина", "Паспорт автомобиля"),
     TIRES("Шины", Icons.Filled.TireRepair, "Машина"),
-    PARTS("Запчасти", Icons.Filled.Inventory2, "Машина"),
+    PARTS("Запчасти", Icons.Filled.Settings, "Машина"),
     STATS("Статистика", Icons.Filled.BarChart, "Анализ"),
     MONTH("Итоги месяца", Icons.Filled.Insights, "Анализ"),
     MAP("Карта", Icons.Filled.Map, "Карта", "Карта: всё для машины рядом"),
@@ -74,6 +75,22 @@ enum class CarSection(val title: String, val icon: ImageVector, val group: Strin
     ACCIDENT("ДТП", Icons.Filled.ReportProblem, "Ситуации", "Помощник при ДТП"),
     BORDER("Граница", Icons.Filled.Public, "Ситуации", "Подготовка к границе"),
     MENU("Меню", Icons.Filled.Menu, "");
+
+    /** Цвет плашки в меню — из общей палитры категорий. */
+    val tint: androidx.compose.ui.graphics.Color get() = when (this) {
+        HOME, JOURNAL, MENU -> com.avtojournal.ui.Palette.service
+        MAINTENANCE -> com.avtojournal.ui.Palette.service
+        DOCUMENTS -> com.avtojournal.ui.Palette.docs
+        PASSPORT -> com.avtojournal.ui.Palette.money
+        TIRES -> com.avtojournal.ui.Palette.tires
+        PARTS -> com.avtojournal.ui.Palette.parts
+        STATS -> com.avtojournal.ui.Palette.fuel
+        MONTH -> com.avtojournal.ui.Palette.diag
+        MAP -> com.avtojournal.ui.Palette.repair
+        INSPECTION -> com.avtojournal.ui.Palette.filter
+        ACCIDENT -> androidx.compose.ui.graphics.Color(0xFFE11D48)
+        BORDER -> com.avtojournal.ui.Palette.coolant
+    }
 
     companion object {
         fun of(name: String): CarSection? = entries.firstOrNull { it.name == name }
@@ -162,11 +179,12 @@ fun AddRowButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifie
         onClick = onClick,
         modifier = modifier.fillMaxWidth().height(52.dp),
         shape = RoundedCornerShape(16.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
         border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
     ) {
         Icon(Icons.Filled.Add, null, Modifier.size(20.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(text, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.width(6.dp))
+        Text(text, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 
