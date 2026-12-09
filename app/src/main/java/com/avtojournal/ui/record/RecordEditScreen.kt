@@ -107,6 +107,7 @@ import com.avtojournal.ui.SuggestionList
 import com.avtojournal.ui.appViewModel
 import com.avtojournal.ui.asInput
 import com.avtojournal.ui.icon
+import com.avtojournal.ui.color
 import com.avtojournal.ui.openAttachment
 import com.avtojournal.ui.parseDouble
 import com.avtojournal.ui.parseInt
