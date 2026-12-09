@@ -26,6 +26,12 @@ object Routes {
     const val VEHICLE_EDIT = "vehicle_edit?id={id}&focus={focus}"
     const val RECORD_EDIT = "record_edit/{vehicleId}?id={id}&copy={copy}&type={type}&voice={voice}&scan={scan}"
     const val DOCUMENT_EDIT = "document_edit/{vehicleId}?id={id}"
+    const val PARTS_ASK = "parts_ask/{vehicleId}?what={what}"
+    const val PARTS_REQUEST = "parts_request/{vehicleId}/{rid}"
+
+    fun partsAsk(vehicleId: String, what: String? = null) =
+        "parts_ask/$vehicleId" + (what?.let { "?what=" + android.net.Uri.encode(it) } ?: "")
+    fun partsRequest(vehicleId: String, rid: Long) = "parts_request/$vehicleId/$rid"
 
     fun vehicle(id: String) = "vehicle/$id"
     fun vehicleEdit(id: String? = null, focus: String? = null) =
@@ -103,6 +109,24 @@ fun AppNavHost(
                 onOpenRecord = { nav.navigate(Routes.recordEdit(id, it)) },
                 onOpenDocument = { nav.navigate(Routes.documentEdit(id, it)) },
                 onNavSettings = { nav.navigate(Routes.NAV_SETTINGS) },
+                onAskParts = { w -> nav.navigate(Routes.partsAsk(id, w)) },
+                onOpenPartsRequest = { r -> nav.navigate(Routes.partsRequest(id, r)) },
+            )
+        }
+        composable(Routes.PARTS_ASK, arguments = listOf(optional("what"))) { entry ->
+            val vid = entry.arguments?.getString("vehicleId")!!
+            com.avtojournal.ui.parts.PartsAskScreen(
+                vehicleId = vid, initialWhat = entry.arguments?.getString("what"),
+                onBack = { nav.popBackStack() },
+                onSent = { rid -> nav.popBackStack(); nav.navigate(Routes.partsRequest(vid, rid)) },
+            )
+        }
+        composable(Routes.PARTS_REQUEST) { entry ->
+            val vid = entry.arguments?.getString("vehicleId")!!
+            com.avtojournal.ui.parts.PartsRequestScreen(
+                vehicleId = vid, requestId = entry.arguments?.getString("rid")!!.toLong(),
+                onBack = { nav.popBackStack() },
+                onOpenRecord = { nav.navigate(Routes.recordEdit(vid, it)) },
             )
         }
         composable(Routes.RECORD_EDIT, arguments = listOf(optional("id"), optional("copy"), optional("type"), optional("voice"), optional("scan"))) { entry ->

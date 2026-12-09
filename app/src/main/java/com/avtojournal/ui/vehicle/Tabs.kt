@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.filled.TireRepair
@@ -38,6 +39,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.material3.IconButton
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -729,7 +732,12 @@ fun TireDialog(initial: TireSet, onSave: (TireSet) -> Unit, onDelete: (() -> Uni
 // ======================= Запчасти =======================
 
 @Composable
-fun PartsTab(parts: List<PartWithRecord>, currency: String, unit: String, onOpenRecord: (String) -> Unit) {
+fun PartsTab(
+    parts: List<PartWithRecord>, currency: String, unit: String,
+    onAskParts: (String?) -> Unit = {}, onOpenRequest: (Long) -> Unit = {},
+    onOpenRecord: (String) -> Unit,
+) {
+    val askEnabled by com.avtojournal.ui.LocalAppContainer.current.settings.partsEnabled.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
     val q = query.trim().lowercase()
     val t = now()
@@ -738,6 +746,7 @@ fun PartsTab(parts: List<PartWithRecord>, currency: String, unit: String, onOpen
             .any { it.lowercase().contains(q) }
     }
     LazyColumn(contentPadding = PaddingValues(bottom = 32.dp), modifier = Modifier.fillMaxSize()) {
+        item(key = "shops") { com.avtojournal.ui.parts.PartsShopsBlock(onAsk = { onAskParts(query.trim().ifBlank { null }) }, onOpen = onOpenRequest) }
         item {
             OutlinedTextField(
                 value = query, onValueChange = { query = it },
@@ -775,6 +784,9 @@ fun PartsTab(parts: List<PartWithRecord>, currency: String, unit: String, onOpen
                     Text(part.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     part.price?.let { Text(Fmt.money(it, currency), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold) }
                     com.avtojournal.ui.PartSearchButton(part.name, part.brand, part.partNumber, compact = true)
+                    if (askEnabled) IconButton(onClick = { onAskParts(listOf(part.name, part.brand, part.partNumber).filter { it.isNotBlank() }.joinToString(" ")) }, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Filled.Storefront, "Спросить у магазинов", tint = com.avtojournal.ui.Palette.parts, modifier = Modifier.size(20.dp))
+                    }
                 }
                 val line1 = listOfNotNull(
                     part.brand.ifBlank { null },

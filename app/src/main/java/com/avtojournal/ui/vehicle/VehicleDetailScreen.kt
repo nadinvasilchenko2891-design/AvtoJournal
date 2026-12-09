@@ -115,6 +115,8 @@ fun VehicleDetailScreen(
     onOpenRecord: (String) -> Unit,
     onOpenDocument: (String?) -> Unit,
     onNavSettings: () -> Unit,
+    onAskParts: (String?) -> Unit = {},
+    onOpenPartsRequest: (Long) -> Unit = {},
 ) {
     val container = LocalAppContainer.current
     val vm = appViewModel { VehicleDetailViewModel(it.repository, vehicleId) }
@@ -291,7 +293,7 @@ fun VehicleDetailScreen(
                     onRemove = { vm.removeTire(it) },
                     onAdd = { editTire = TireSet(vehicleId = vehicleId) },
                 )
-                CarSection.PARTS -> PartsTab(parts, currency, unit) { onOpenRecord(it) }
+                CarSection.PARTS -> PartsTab(parts, currency, unit, onAskParts = onAskParts, onOpenRequest = onOpenPartsRequest) { onOpenRecord(it) }
                 CarSection.STATS -> StatsTab(v, records, readings, parts, currency, unit)
                 CarSection.MONTH -> MonthTab(
                     build = { off -> com.avtojournal.data.MonthSummaries.build(records, readings, off) },

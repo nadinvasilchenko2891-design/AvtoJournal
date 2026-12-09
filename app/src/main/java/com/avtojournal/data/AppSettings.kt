@@ -71,6 +71,31 @@ class AppSettings(context: Context) {
     val tgLastSent: StateFlow<Long> = _tgLastSent.asStateFlow()
     fun setTgLastSent(v: Long) { prefs.edit().putLong("tg.last", v).apply(); _tgLastSent.value = v }
 
+    // ---------- запросы запчастей в магазины ----------
+    private val _partsEnabled = bool("parts.enabled", false)
+    /** Включено ли на сервере (запоминаем последний ответ, чтобы кнопка не мигала). */
+    val partsEnabled: StateFlow<Boolean> = _partsEnabled.asStateFlow()
+    private val _partsPilot = bool("parts.pilot", true)
+    val partsPilot: StateFlow<Boolean> = _partsPilot.asStateFlow()
+    var partsCity: String
+        get() = prefs.getString("parts.city", "Измаил") ?: "Измаил"
+        set(v) { prefs.edit().putString("parts.city", v).apply() }
+    var partsShops: Int
+        get() = prefs.getInt("parts.shops", 0)
+        set(v) { prefs.edit().putInt("parts.shops", v).apply() }
+    fun setPartsFeature(f: com.avtojournal.data.PartsFeature) {
+        prefs.edit().putBoolean("parts.enabled", f.enabled).putBoolean("parts.pilot", f.pilot).apply()
+        _partsEnabled.value = f.enabled; _partsPilot.value = f.pilot
+        partsCity = f.city.ifBlank { partsCity }; partsShops = f.shops
+    }
+    /** Имя и телефон для «Беру — отложите» (магазин видит только выбранный). */
+    var partsName: String
+        get() = prefs.getString("parts.name", "") ?: ""
+        set(v) { prefs.edit().putString("parts.name", v).apply() }
+    var partsPhone: String
+        get() = prefs.getString("parts.phone", "") ?: ""
+        set(v) { prefs.edit().putString("parts.phone", v).apply() }
+
     // ---------- мои правки мест на проверке ----------
     private val editsJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
     private val _mapEdits = MutableStateFlow(

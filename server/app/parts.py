@@ -803,8 +803,8 @@ async def handle_update(c: asyncpg.Connection, upd: dict) -> bool:
     if shop["reg_step"]:
         await _registration(c, shop, msg)
         return True
-    if text.startswith("/start"):
-        return False  # обычный /start с кодом копий — обработает основной бот
+    if text.startswith("/") and not text.startswith(("/prices", "/pause", "/resume")):
+        return False  # /start, /stop и прочее — копии в Telegram, обработает основной бот
     if msg.get("document"):
         await _shop_document(c, shop, msg)
         return True
