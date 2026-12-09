@@ -30,6 +30,7 @@ jobs:
       - name: Тесты
         env:
           DATABASE_URL: postgresql://postgres:test@127.0.0.1:5432/avtojournal
+          PARTS_WEEKLY: "0"
         run: python -m pytest -v
       - name: Пробная загрузка из OpenStreetMap (Измаил)
         env:

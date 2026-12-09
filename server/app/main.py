@@ -15,10 +15,10 @@ import os
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from pydantic import BaseModel
 
-from . import db, edits, telegram
+from . import db, edits, parts, telegram
 from .osm import FUELS, KINDS, SERVICES
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 log = logging.getLogger("avtojournal")
 
 
@@ -31,13 +31,20 @@ async def lifespan(app: FastAPI):
             await c.execute("SELECT pg_advisory_xact_lock(4207001)")
             await c.execute(telegram.SCHEMA)
             await c.execute(edits.SCHEMA)
+            await c.execute(parts.SCHEMA)
     if telegram.token() and os.environ.get("TG_SET_WEBHOOK", "1") != "0":
         try:
             res = await telegram.api().set_webhook(telegram.public_url() + "/tg/webhook", telegram.webhook_secret())
             log.warning("Telegram webhook: %s", res.get("description", res.get("ok")))
         except Exception as e:  # сервер работает и без бота
             log.warning("Telegram webhook не установлен: %s", e)
+    weekly = None
+    if os.environ.get("PARTS_WEEKLY", "1") != "0":
+        import asyncio
+        weekly = asyncio.create_task(parts.weekly_loop(app.state.pool))
     yield
+    if weekly:
+        weekly.cancel()
     await app.state.pool.close()
 
 
@@ -215,8 +222,9 @@ async def tg_webhook(request: Request, x_telegram_bot_api_secret_token: str | No
     async with app.state.pool.acquire() as c:
         try:
             if upd.get("callback_query"):
-                await edits.handle_callback(c, upd["callback_query"])
-            else:
+                if not await parts.handle_callback(c, upd["callback_query"]):
+                    await edits.handle_callback(c, upd["callback_query"])
+            elif not await parts.handle_update(c, upd):
                 await telegram.handle_update(c, upd)
         except Exception as e:
             log.warning("Ошибка обработки сообщения бота: %s", e)
@@ -288,3 +296,107 @@ async def my_edits(x_device_id: str | None = Header(None), x_device_secret: str 
         except edits.EditError as e:
             raise HTTPException(e.status, e.message)
         return {"items": await edits.mine(c, x_device_id)}
+
+
+# ======================= Запрос запчасти по магазинам =======================
+
+@app.get("/v1/features")
+async def features():
+    """Что сейчас включено на сервере (переключатель у владельца в боте: /parts on|pilot|off)."""
+    async with app.state.pool.acquire() as c:
+        return await parts.features(c)
+
+
+class CarIn(BaseModel):
+    brand: str | None = None
+    model: str | None = None
+    year: str | None = None
+    engine: str | None = None
+    fuel: str | None = None
+    gearbox: str | None = None
+
+
+class PartRequestIn(BaseModel):
+    what: str = ""
+    urgency: str = "week"
+    quality: str = "any"
+    car: CarIn | None = None
+    vin: str | None = None
+    photo_b64: str | None = None
+    lat: float | None = None
+    lon: float | None = None
+
+
+async def _parts_dev(c, x_device_id, x_device_secret):
+    try:
+        return await edits.check_device(c, x_device_id or "", x_device_secret or "")
+    except edits.EditError as e:
+        raise HTTPException(e.status, e.message)
+
+
+@app.post("/v1/parts/requests")
+async def parts_create(body: PartRequestIn, request: Request, x_device_id: str | None = Header(None), x_device_secret: str | None = Header(None)):
+    async with app.state.pool.acquire() as c:
+        dev = await _parts_dev(c, x_device_id, x_device_secret)
+        try:
+            data = body.model_dump()
+            data["car"] = (body.car.model_dump() if body.car else {})
+            return await parts.create_request(c, dev, data, client_ip(request))
+        except parts.PartsError as e:
+            raise HTTPException(e.status, e.message)
+
+
+@app.get("/v1/parts/requests")
+async def parts_mine(x_device_id: str | None = Header(None), x_device_secret: str | None = Header(None)):
+    async with app.state.pool.acquire() as c:
+        await _parts_dev(c, x_device_id, x_device_secret)
+        return {"items": await parts.my_requests(c, x_device_id)}
+
+
+@app.get("/v1/parts/requests/{rid}")
+async def parts_view(rid: int, x_device_id: str | None = Header(None), x_device_secret: str | None = Header(None)):
+    async with app.state.pool.acquire() as c:
+        await _parts_dev(c, x_device_id, x_device_secret)
+        try:
+            return await parts.request_view(c, rid, x_device_id)
+        except parts.PartsError as e:
+            raise HTTPException(e.status, e.message)
+
+
+@app.post("/v1/parts/requests/{rid}/close")
+async def parts_close(rid: int, x_device_id: str | None = Header(None), x_device_secret: str | None = Header(None)):
+    async with app.state.pool.acquire() as c:
+        await _parts_dev(c, x_device_id, x_device_secret)
+        try:
+            return await parts.close(c, rid, x_device_id)
+        except parts.PartsError as e:
+            raise HTTPException(e.status, e.message)
+
+
+class ChooseIn(BaseModel):
+    name: str | None = None
+    phone: str | None = None
+
+
+@app.post("/v1/parts/answers/{aid}/choose")
+async def parts_choose(aid: int, body: ChooseIn, x_device_id: str | None = Header(None), x_device_secret: str | None = Header(None)):
+    async with app.state.pool.acquire() as c:
+        await _parts_dev(c, x_device_id, x_device_secret)
+        try:
+            return await parts.choose(c, aid, x_device_id, body.name or "", body.phone or "")
+        except parts.PartsError as e:
+            raise HTTPException(e.status, e.message)
+
+
+class RateIn(BaseModel):
+    price_ok: bool
+
+
+@app.post("/v1/parts/answers/{aid}/rate")
+async def parts_rate(aid: int, body: RateIn, x_device_id: str | None = Header(None), x_device_secret: str | None = Header(None)):
+    async with app.state.pool.acquire() as c:
+        await _parts_dev(c, x_device_id, x_device_secret)
+        try:
+            return await parts.rate(c, aid, x_device_id, body.price_ok)
+        except parts.PartsError as e:
+            raise HTTPException(e.status, e.message)

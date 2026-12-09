@@ -102,6 +102,28 @@ class TelegramApi:
         return await self.call("editMessageText", chat_id=chat_id, message_id=message_id, text=text, parse_mode="HTML",
                                disable_web_page_preview=True, **extra)
 
+    async def send_photo(self, chat_id: int, photo: bytes, caption: str, buttons: list) -> dict:
+        import json as _json
+        async with httpx.AsyncClient(timeout=60) as c:
+            r = await c.post(
+                f"{self.base}/sendPhoto",
+                data={"chat_id": str(chat_id), "caption": caption[:1000], "parse_mode": "HTML",
+                      "reply_markup": _json.dumps({"inline_keyboard": buttons})},
+                files={"photo": ("part.jpg", photo, "image/jpeg")},
+            )
+            return r.json()
+
+    async def download(self, file_id: str) -> bytes:
+        """Файл, который прислали боту (прайс магазина)."""
+        info = await self.call("getFile", file_id=file_id)
+        path = (info.get("result") or {}).get("file_path")
+        if not path:
+            raise RuntimeError("Telegram не отдал файл")
+        async with httpx.AsyncClient(timeout=120) as c:
+            r = await c.get(self.base.replace("/bot", "/file/bot", 1) + "/" + path)
+            r.raise_for_status()
+            return r.content
+
     async def answer_callback(self, callback_id: str, text: str) -> dict:
         return await self.call("answerCallbackQuery", callback_query_id=callback_id, text=text)
 
