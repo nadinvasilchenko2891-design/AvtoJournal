@@ -22,6 +22,7 @@ import java.net.URL
     val car: CarInfo? = null,
     val vin: String? = null,
     val photo_b64: String? = null,
+    val vehicle: String? = null,
 )
 
 @Serializable data class PartRequestCreated(val id: Long, val shops: Int = 0)
@@ -34,6 +35,7 @@ import java.net.URL
 
 @Serializable data class PartAnswer(
     val id: Long, val status: String, val price: Double? = null, val note: String = "",
+    val variant: Int = 1, val shop_id: Long = 0,
     val auto: Boolean = false, val chosen: Boolean = false, val price_ok: Boolean? = null,
     val shop: ShopInfo = ShopInfo(),
 )
@@ -43,7 +45,7 @@ import java.net.URL
     val created_at: Long = 0, val shops_total: Int = 0, val answered: Int = 0, val answers: List<PartAnswer> = emptyList(),
 )
 
-@Serializable data class MyPartRequest(val id: Long, val what: String, val state: String = "open", val created_at: Long = 0, val offers: Int = 0)
+@Serializable data class MyPartRequest(val id: Long, val what: String, val state: String = "open", val created_at: Long = 0, val offers: Int = 0, val vehicle: String = "")
 @Serializable private data class MyPartRequests(val items: List<MyPartRequest> = emptyList())
 @Serializable data class ChooseBody(val name: String? = null, val phone: String? = null)
 @Serializable data class ChooseResult(val ok: Boolean = true, val shop: ShopInfo = ShopInfo())
@@ -63,6 +65,37 @@ object PartsLogic {
 
     fun carLine(c: CarInfo): String =
         listOfNotNull(listOfNotNull(c.brand, c.model).joinToString(" ").ifBlank { null }, c.year, c.engine, c.fuel, c.gearbox).joinToString(" · ")
+
+    enum class Grade(val title: String) { ECO("эконом"), MID("средний"), PREMIUM("дороже"), ORIG("оригинал") }
+
+    // марки машин в названии («колодки VW / Skoda») не значат оригинал — смотрим только явные слова и номер VAG
+    private val origWords = listOf("ориг", " vag ", "oem", " oe ", "genuine")
+
+    fun isOriginal(note: String): Boolean {
+        val t = " " + note.lowercase() + " "
+        return origWords.any { t.contains(it) } || Regex("\\b[0-9]{1,2}[a-z][0-9a-z]?\\s?[0-9]{3}\\s?[0-9]{3}").containsMatchIn(t)
+    }
+
+    /** Пометка варианта внутри магазина: оригинал — по бренду; остальные — по цене (дешевле / средний / дороже). */
+    fun grades(variants: List<PartAnswer>): Map<Long, Grade> {
+        val offers = variants.filter { it.status != "none" }.sortedBy { it.price ?: Double.MAX_VALUE }
+        if (offers.size < 2) return offers.filter { isOriginal(it.note) }.associate { it.id to Grade.ORIG }
+        val rest = offers.filterNot { isOriginal(it.note) }
+        return offers.associate { a ->
+            a.id to when {
+                isOriginal(a.note) -> Grade.ORIG
+                rest.size >= 2 && a == rest.first() -> Grade.ECO
+                rest.size >= 3 && a == rest.last() -> Grade.PREMIUM
+                else -> Grade.MID
+            }
+        }
+    }
+
+    /** Предложения по магазинам: магазин с самой низкой ценой — первым, внутри — от дешёвого к дорогому. */
+    fun byShop(answers: List<PartAnswer>): List<List<PartAnswer>> =
+        answers.filter { it.status != "none" }.groupBy { it.shop_id to it.shop.name }.values
+            .map { g -> g.sortedBy { it.price ?: Double.MAX_VALUE } }
+            .sortedBy { g -> g.first().price ?: Double.MAX_VALUE }
 
     fun statusText(a: PartAnswer): String = when (a.status) {
         "have" -> "в наличии"
@@ -150,8 +183,11 @@ class PartsApi(private val base: String = "https://api.avtojournal.shop") {
     fun create(b: PartRequestBody, deviceId: String, secret: String): PartRequestCreated =
         json.decodeFromString(PartRequestCreated.serializer(), call("POST", "/v1/parts/requests", deviceId, secret, json.encodeToString(PartRequestBody.serializer(), b)))
 
-    fun mine(deviceId: String, secret: String): List<MyPartRequest> =
-        json.decodeFromString(MyPartRequests.serializer(), call("GET", "/v1/parts/requests", deviceId, secret, null)).items
+    fun mine(vehicleId: String, deviceId: String, secret: String): List<MyPartRequest> =
+        json.decodeFromString(
+            MyPartRequests.serializer(),
+            call("GET", "/v1/parts/requests?vehicle=" + java.net.URLEncoder.encode(vehicleId, "UTF-8"), deviceId, secret, null),
+        ).items
 
     fun view(id: Long, deviceId: String, secret: String): PartRequestView =
         json.decodeFromString(PartRequestView.serializer(), call("GET", "/v1/parts/requests/$id", deviceId, secret, null))

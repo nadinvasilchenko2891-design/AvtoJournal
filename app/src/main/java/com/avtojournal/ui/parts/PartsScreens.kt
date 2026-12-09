@@ -43,6 +43,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -106,15 +107,18 @@ private fun compressPhoto(ctx: android.content.Context, uri: Uri): ByteArray? = 
 
 /** Кнопка «Спросить у магазинов» и мои запросы. Видно, только если на сервере включено. */
 @Composable
-fun PartsShopsBlock(onAsk: () -> Unit, onOpen: (Long) -> Unit) {
+fun PartsShopsBlock(vehicleId: String, onAsk: () -> Unit, onOpen: (Long) -> Unit) {
     val c = LocalAppContainer.current
     val enabled by c.settings.partsEnabled.collectAsState()
     val pilot by c.settings.partsPilot.collectAsState()
-    var mine by remember { mutableStateOf<List<MyPartRequest>>(emptyList()) }
-    LaunchedEffect(Unit) {
+    var mine by remember(vehicleId) { mutableStateOf<List<MyPartRequest>>(emptyList()) }
+    var car by remember(vehicleId) { mutableStateOf("") }
+    LaunchedEffect(vehicleId) {
+        c.repository.getVehicle(vehicleId)?.let { v -> car = PartsLogic.carLine(PartsLogic.carInfo(v)).ifBlank { v.name } }
         withContext(Dispatchers.IO) {
             runCatching { api.features() }.onSuccess { c.settings.setPartsFeature(it.parts) }
-            if (c.settings.partsEnabled.value) runCatching { api.mine(c.settings.tgDeviceId, c.settings.tgSecret) }.onSuccess { mine = it }
+            // только запросы этой машины
+            if (c.settings.partsEnabled.value) runCatching { api.mine(vehicleId, c.settings.tgDeviceId, c.settings.tgSecret) }.onSuccess { mine = it }
         }
     }
     if (!enabled) return
@@ -130,8 +134,8 @@ fun PartsShopsBlock(onAsk: () -> Unit, onOpen: (Long) -> Unit) {
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text("Спросить у магазинов", fontWeight = FontWeight.Bold)
                 Text(
-                    "цена и наличие у магазинов " + c.settings.partsCity.let { if (it == "Измаил") "Измаила" else it },
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    if (car.isNotBlank()) "для $car" else "цена и наличие у магазинов " + c.settings.partsCity.let { if (it == "Измаил") "Измаила" else it },
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
                 )
             }
             if (pilot) PilotBadge()
@@ -148,7 +152,7 @@ fun PartsShopsBlock(onAsk: () -> Unit, onOpen: (Long) -> Unit) {
                 Text(
                     when {
                         r.state == "chosen" -> "выбрано ✓"
-                        r.offers > 0 -> "ответов: ${r.offers} →"
+                        r.offers > 0 -> "предложений: ${r.offers} →"
                         r.state == "closed" -> "закрыт"
                         else -> "ждём ответы…"
                     },
@@ -259,6 +263,7 @@ fun PartsAskScreen(vehicleId: String, initialWhat: String?, onBack: () -> Unit, 
                             what = what.trim(), urgency = urgency, quality = quality, car = PartsLogic.carInfo(v),
                             vin = v.vin.takeIf { withVin && it.isNotBlank() },
                             photo_b64 = photo?.let { Base64.encodeToString(it, Base64.NO_WRAP) },
+                            vehicle = vehicleId,
                         )
                         val res = withContext(Dispatchers.IO) { runCatching { api.create(body, c.settings.tgDeviceId, c.settings.tgSecret) } }
                         busy = false
@@ -288,6 +293,7 @@ fun PartsRequestScreen(vehicleId: String, requestId: Long, onBack: () -> Unit, o
     var error by remember { mutableStateOf<String?>(null) }
     var tick by remember { mutableStateOf(0) }
     var chooseFor by remember { mutableStateOf<PartAnswer?>(null) }
+    var sort by rememberSaveable { mutableStateOf(0) }
     val here = remember { com.avtojournal.ui.map.lastLocationOf(ctx) }
 
     LaunchedEffect(requestId, tick) {
@@ -332,8 +338,27 @@ fun PartsRequestScreen(vehicleId: String, requestId: Long, onBack: () -> Unit, o
                     Text("  Ждём ответы магазинов — обычно 15–40 минут. Можно закрыть экран.", style = MaterialTheme.typography.bodySmall)
                 }
             }
-            offers.filter { !it.chosen }.forEach { a ->
-                AnswerCard(a, here?.latitude, here?.longitude, canChoose = chosen == null) { chooseFor = a }
+            if (chosen == null && offers.size > 1) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(sort == 0, { sort = 0 }, { Text("Все · ${offers.size}") })
+                    FilterChip(sort == 1, { sort = 1 }, { Text("Дешевле") })
+                    FilterChip(sort == 2, { sort = 2 }, { Text("Оригинал") })
+                }
+            }
+            if (chosen == null) {
+                val groups = PartsLogic.byShop(v.answers)
+                val grades = groups.flatMap { PartsLogic.grades(it).entries }.associate { it.key to it.value }
+                when (sort) {
+                    1 -> offers.sortedBy { it.price ?: Double.MAX_VALUE }.forEach { a ->
+                        ShopCard(listOf(a), grades, here?.latitude, here?.longitude) { chooseFor = it }
+                    }
+                    2 -> {
+                        val orig = offers.filter { grades[it.id] == PartsLogic.Grade.ORIG }
+                        if (orig.isEmpty()) Text("Оригинал пока никто не предложил", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        orig.sortedBy { it.price ?: Double.MAX_VALUE }.forEach { a -> ShopCard(listOf(a), grades, here?.latitude, here?.longitude) { chooseFor = it } }
+                    }
+                    else -> groups.forEach { g -> ShopCard(g, grades, here?.latitude, here?.longitude) { chooseFor = it } }
+                }
             }
             v.answers.filter { it.status == "none" }.forEach { a ->
                 Text("«${a.shop.name}» — нет в наличии", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -395,29 +420,57 @@ private fun ShopActions(s: com.avtojournal.data.ShopInfo) {
     }
 }
 
+/** Магазин и его варианты (до 3): цена, бренд, пометка, «Беру» у каждого. */
 @Composable
-private fun AnswerCard(a: PartAnswer, lat: Double?, lon: Double?, canChoose: Boolean, onChoose: () -> Unit) {
+private fun ShopCard(variants: List<PartAnswer>, grades: Map<Long, PartsLogic.Grade>, lat: Double?, lon: Double?, onChoose: (PartAnswer) -> Unit) {
+    val shop = variants.first().shop
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconTile(Icons.Filled.Storefront, Palette.parts, 36.dp)
-            Text(a.shop.name, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(horizontal = 10.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(a.price?.let { Fmt.money(it, "₴") } ?: "—", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                Text(shop.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val dist = PartsLogic.distanceKm(lat, lon, shop)
+                val info = listOfNotNull(PartsLogic.ratingText(shop).ifBlank { null }, dist?.let { "${Fmt.decimal(it)} км" }).joinToString(" · ")
+                if (info.isNotBlank()) Text("⭐ $info", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
-        val dist = PartsLogic.distanceKm(lat, lon, a.shop)
-        Text(
-            listOfNotNull(a.note.ifBlank { null }, PartsLogic.statusText(a), dist?.let { "${Fmt.decimal(it)} км" }).joinToString(" · "),
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (a.status == "have") StatusColors.fg(com.avtojournal.data.Health.OK) else MaterialTheme.colorScheme.onSurface,
-        )
-        val rating = PartsLogic.ratingText(a.shop)
-        if (rating.isNotBlank()) Text("⭐ $rating", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (a.auto) Text("ответ по прайсу магазина", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        ShopActions(a.shop)
-        if (canChoose) Button(onClick = onChoose, modifier = Modifier.fillMaxWidth()) { Text("Беру — отложите") }
+        variants.forEach { a ->
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(vertical = 4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        grades[a.id]?.let { GradeBadge(it) }
+                        Text(a.note.ifBlank { "деталь" }, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text(
+                        PartsLogic.statusText(a) + if (a.auto) " · по прайсу" else "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (a.status == "have") StatusColors.fg(com.avtojournal.data.Health.OK) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(a.price?.let { Fmt.money(it, "₴") } ?: "—", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 8.dp))
+                OutlinedButton(onClick = { onChoose(a) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp)) { Text("Беру") }
+            }
+        }
+        ShopActions(shop)
     }
+}
+
+@Composable
+private fun GradeBadge(g: PartsLogic.Grade) {
+    val col = when (g) {
+        PartsLogic.Grade.ECO -> Color(0xFF0369A1)
+        PartsLogic.Grade.MID -> Color(0xFF64748B)
+        PartsLogic.Grade.PREMIUM -> Color(0xFFB45309)
+        PartsLogic.Grade.ORIG -> Color(0xFF7C3AED)
+    }
+    Text(
+        g.title, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = col,
+        modifier = Modifier.padding(end = 6.dp).clip(RoundedCornerShape(6.dp)).background(col.copy(alpha = 0.13f)).padding(horizontal = 6.dp, vertical = 1.dp),
+    )
 }
 
 @Composable

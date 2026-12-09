@@ -160,10 +160,31 @@ fun VehicleDetailScreen(
     val menuInBar = CarSection.MENU in slots
     val foreignSymbol: (String) -> String = { container.settings.symbolOf(it) }
 
+    // путь по разделам: «Назад» возвращает в предыдущий раздел, в Гараж — только с главного
+    var history by rememberSaveable { mutableStateOf("") }
     fun select(s: CarSection) {
+        // вкладки нижней панели — «плоские» (назад → главная машины); разделы из меню и ссылки — запоминаем, откуда пришли
+        history = if (s in slots) "" else if (s != section) (history.split(',').filter { it.isNotBlank() } + section.name).takeLast(20).joinToString(",") else history
         sectionName = s.name
         if (s != CarSection.JOURNAL) { searching = false; query = "" }
     }
+    val home = slots.firstOrNull { it != CarSection.MENU } ?: CarSection.HOME
+    fun goBack() {
+        if (searching) { searching = false; query = ""; return }
+        val stack = history.split(',').filter { it.isNotBlank() }.toMutableList()
+        while (stack.isNotEmpty()) {
+            val prev = CarSection.of(stack.removeAt(stack.lastIndex))
+            if (prev != null && prev != section && prev != CarSection.MENU) {
+                history = stack.joinToString(",")
+                sectionName = prev.name
+                return
+            }
+        }
+        history = ""
+        if (section != home) { sectionName = home.name; return }
+        onBack()
+    }
+    androidx.activity.compose.BackHandler(enabled = true) { goBack() }
 
     Scaffold(
         topBar = {
@@ -189,7 +210,7 @@ fun VehicleDetailScreen(
                         }
                     }
                 },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
+                navigationIcon = { IconButton(onClick = { goBack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
                 actions = {
                     if (section == CarSection.JOURNAL) {
                         IconButton(onClick = { searching = !searching; if (!searching) query = "" }) {
@@ -293,7 +314,7 @@ fun VehicleDetailScreen(
                     onRemove = { vm.removeTire(it) },
                     onAdd = { editTire = TireSet(vehicleId = vehicleId) },
                 )
-                CarSection.PARTS -> PartsTab(parts, currency, unit, onAskParts = onAskParts, onOpenRequest = onOpenPartsRequest) { onOpenRecord(it) }
+                CarSection.PARTS -> PartsTab(parts, currency, unit, onAskParts = onAskParts, onOpenRequest = onOpenPartsRequest, vehicleId = vehicleId) { onOpenRecord(it) }
                 CarSection.STATS -> StatsTab(v, records, readings, parts, currency, unit)
                 CarSection.MONTH -> MonthTab(
                     build = { off -> com.avtojournal.data.MonthSummaries.build(records, readings, off) },

@@ -735,6 +735,7 @@ fun TireDialog(initial: TireSet, onSave: (TireSet) -> Unit, onDelete: (() -> Uni
 fun PartsTab(
     parts: List<PartWithRecord>, currency: String, unit: String,
     onAskParts: (String?) -> Unit = {}, onOpenRequest: (Long) -> Unit = {},
+    vehicleId: String = "",
     onOpenRecord: (String) -> Unit,
 ) {
     val askEnabled by com.avtojournal.ui.LocalAppContainer.current.settings.partsEnabled.collectAsState()
@@ -746,7 +747,7 @@ fun PartsTab(
             .any { it.lowercase().contains(q) }
     }
     LazyColumn(contentPadding = PaddingValues(bottom = 32.dp), modifier = Modifier.fillMaxSize()) {
-        item(key = "shops") { com.avtojournal.ui.parts.PartsShopsBlock(onAsk = { onAskParts(query.trim().ifBlank { null }) }, onOpen = onOpenRequest) }
+        item(key = "shops") { com.avtojournal.ui.parts.PartsShopsBlock(vehicleId, onAsk = { onAskParts(query.trim().ifBlank { null }) }, onOpen = onOpenRequest) }
         item {
             OutlinedTextField(
                 value = query, onValueChange = { query = it },

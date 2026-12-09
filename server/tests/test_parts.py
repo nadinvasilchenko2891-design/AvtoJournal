@@ -173,7 +173,7 @@ def test_full_flow(env):
 
     press(cl, tg, SHOP, f"pa:h:{rid}")
     say(cl, tg, SHOP, "1250 Bosch 0986494")
-    assert "Отправлено водителю" in fake.last(SHOP)
+    assert "Отправлено водителю" in fake.buttons[-1][1] and "Ещё вариант" in fake.buttons[-1][2][0][0]["text"]
 
     v = cl.get(f"/v1/parts/requests/{rid}", headers=DEV).json()
     assert v["answered"] == 1 and v["shops_total"] == 1

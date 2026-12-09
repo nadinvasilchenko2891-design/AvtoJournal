@@ -526,7 +526,7 @@ async def request_view(c: asyncpg.Connection, rid: int, device_id: str) -> dict:
         "id": r["id"], "what": r["what"], "urgency": r["urgency"], "quality": r["quality"],
         "state": "open" if r["state"] == "hidden" else r["state"],
         "created_at": int(r["created_at"].timestamp() * 1000),
-        "shops_total": total, "answered": len(answers), "answers": answers,
+        "shops_total": total, "answered": len({a["shop_id"] for a in answers}), "answers": answers,
     }
 
 

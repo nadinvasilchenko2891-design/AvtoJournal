@@ -577,7 +577,11 @@ class UiFlowTest {
         click("Готово")
         tab("План")
 
-        // 16. Настройки
+        // 16. Настройки: «Назад» ведёт по разделам обратно, с главной машины — в Гараж
+        // из «Плана» назад — на главную машины (не сразу в Гараж), ещё раз — в Гараж
+        clickDesc("Назад")
+        rule.waitForIdle()
+        check(rule.onAllNodes(hasText("Гараж")).fetchSemanticsNodes().isEmpty()) { "Назад из раздела сразу выкинул в Гараж" }
         clickDesc("Назад")
         waitFor("Гараж")
         clickDesc("Настройки")
