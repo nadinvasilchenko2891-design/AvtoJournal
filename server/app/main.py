@@ -325,6 +325,7 @@ class PartRequestIn(BaseModel):
     photo_b64: str | None = None
     lat: float | None = None
     lon: float | None = None
+    vehicle: str | None = None
 
 
 async def _parts_dev(c, x_device_id, x_device_secret):
@@ -347,10 +348,10 @@ async def parts_create(body: PartRequestIn, request: Request, x_device_id: str |
 
 
 @app.get("/v1/parts/requests")
-async def parts_mine(x_device_id: str | None = Header(None), x_device_secret: str | None = Header(None)):
+async def parts_mine(vehicle: str | None = Query(None, max_length=64), x_device_id: str | None = Header(None), x_device_secret: str | None = Header(None)):
     async with app.state.pool.acquire() as c:
         await _parts_dev(c, x_device_id, x_device_secret)
-        return {"items": await parts.my_requests(c, x_device_id)}
+        return {"items": await parts.my_requests(c, x_device_id, vehicle)}
 
 
 @app.get("/v1/parts/requests/{rid}")

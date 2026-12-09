@@ -107,6 +107,12 @@ CREATE TABLE IF NOT EXISTS shop_prices (
     qty      numeric
 );
 CREATE INDEX IF NOT EXISTS shop_prices_art_idx ON shop_prices (art_norm);
+ALTER TABLE shop_prices ADD COLUMN IF NOT EXISTS cross_nums text NOT NULL DEFAULT '';
+ALTER TABLE part_requests ADD COLUMN IF NOT EXISTS vehicle text NOT NULL DEFAULT '';
+ALTER TABLE part_answers ADD COLUMN IF NOT EXISTS variant int NOT NULL DEFAULT 1;
+ALTER TABLE part_answers DROP CONSTRAINT IF EXISTS part_answers_request_id_shop_id_key;
+CREATE UNIQUE INDEX IF NOT EXISTS part_answers_rsv ON part_answers (request_id, shop_id, variant);
+ALTER TABLE shops ADD COLUMN IF NOT EXISTS await_variant int;
 CREATE INDEX IF NOT EXISTS shop_prices_shop_idx ON shop_prices (shop_id);
 """
 
@@ -117,6 +123,7 @@ STATUS = {"have": "в наличии", "order": "под заказ", "none": "н
 REQUEST_TTL = timedelta(days=3)
 MAX_PHOTO = 3 * 1024 * 1024
 MAX_PRICE_FILE = 20 * 1024 * 1024
+MAX_VARIANTS = 3
 
 
 class PartsError(Exception):
@@ -234,6 +241,7 @@ def clean_request(body: dict) -> dict:
 # ======================= прайс =======================
 
 HEAD = {
+    "cross": ("кросс", "аналог", "замен", "оригинальн", "oem", "oe ", "oe-", "oe/"),
     "article": ("артикул", "код товара", "каталож", "номер", "article", "part", "арт"),
     "name": ("наименование", "название", "товар", "номенклатура", "name", "описание"),
     "brand": ("бренд", "производитель", "марка", "brand", "фирма"),
@@ -308,8 +316,9 @@ def parse_prices(filename: str, content: bytes) -> list[dict]:
         art = " ".join(str(g("article") or "").split())[:60]
         if not price or price <= 0 or (not name and not art):
             continue
+        cross = " ".join(dict.fromkeys(n for n in (norm_article(x) for x in re.split(r"[;,/|\n]+", str(g("cross") or ""))) if len(n) >= 4))
         out.append({
-            "article": art, "art_norm": norm_article(art), "name": name,
+            "article": art, "art_norm": norm_article(art), "name": name, "cross": cross,
             "brand": " ".join(str(g("brand") or "").split())[:60],
             "price": round(price, 2), "qty": _num(g("qty")),
         })
@@ -324,8 +333,8 @@ async def save_prices(c: asyncpg.Connection, shop_id: int, items: list[dict]) ->
         await c.copy_records_to_table(
             "shop_prices",
             records=[(shop_id, i["article"], i["art_norm"], i["name"], i["brand"], Decimal(str(i["price"])),
-                      Decimal(str(i["qty"])) if i["qty"] is not None else None) for i in items],
-            columns=["shop_id", "article", "art_norm", "name", "brand", "price", "qty"],
+                      Decimal(str(i["qty"])) if i["qty"] is not None else None, " " + i.get("cross", "") + " ") for i in items],
+            columns=["shop_id", "article", "art_norm", "name", "brand", "price", "qty", "cross_nums"],
         )
         await c.execute("UPDATE shops SET prices_at=now() WHERE id=$1", shop_id)
     return len(items)
@@ -335,25 +344,39 @@ def price_note(p) -> str:
     return " ".join(x for x in [p["brand"], p["article"], p["name"]] if x)[:160]
 
 
-async def match_prices(c: asyncpg.Connection, shop_id: int, req: dict) -> tuple[asyncpg.Record | None, list]:
-    """Точное совпадение по артикулу (отвечаем сами) и до 3 похожих по названию (подсказка магазину)."""
+async def match_prices(c: asyncpg.Connection, shop_id: int, req: dict) -> tuple[asyncpg.Record | None, list, list]:
+    """(точный артикул в наличии — отвечаем сами; до 3 подсказок магазину; тот же артикул без остатка — для пометки).
+
+    Есть артикул в запросе → подсказываем только этот артикул и его аналоги по кросс-номерам.
+    Нет артикула → по названию, если совпали все слова (минимум два), чтобы «фильтр» не тянул все фильтры.
+    """
     arts = list(article_candidates(req["what"]))
-    exact = None
+    exact, similar, absent = None, [], []
     if arts:
-        exact = await c.fetchrow(
-            "SELECT * FROM shop_prices WHERE shop_id=$1 AND art_norm = ANY($2::text[]) AND (qty IS NULL OR qty > 0) ORDER BY price LIMIT 1",
-            shop_id, arts,
-        )
-    similar = []
-    want = stems(req["what"])
-    if not exact and want:
-        likes = [f"%{w}%" for w in want]
+        same = await c.fetch("SELECT * FROM shop_prices WHERE shop_id=$1 AND art_norm = ANY($2::text[]) ORDER BY price", shop_id, arts)
+        in_stock = [r for r in same if r["qty"] is None or r["qty"] > 0]
+        absent = [r for r in same if not (r["qty"] is None or r["qty"] > 0)]
+        if in_stock:
+            exact = in_stock[0]
+        # аналоги: у позиции в прайсе наш номер среди кросс-номеров, или её номер среди кросс-номеров найденной позиции
+        crosses = {n for r in same for n in (r["cross_nums"] or "").split()}
+        likes = [f"% {a} %" for a in arts]
         rows = await c.fetch(
-            "SELECT * FROM shop_prices WHERE shop_id=$1 AND lower(name) LIKE ALL($2::text[]) AND (qty IS NULL OR qty > 0) ORDER BY price LIMIT 3",
-            shop_id, likes,
+            """SELECT * FROM shop_prices WHERE shop_id=$1 AND (qty IS NULL OR qty > 0)
+               AND NOT (art_norm = ANY($2::text[]))
+               AND (cross_nums LIKE ANY($3::text[]) OR art_norm = ANY($4::text[])) ORDER BY price LIMIT 3""",
+            shop_id, arts, likes, list(crosses),
         )
         similar = list(rows)
-    return exact, similar
+    else:
+        want = stems(req["what"])
+        if len(want) >= 2:
+            rows = await c.fetch(
+                "SELECT * FROM shop_prices WHERE shop_id=$1 AND lower(name) LIKE ALL($2::text[]) AND (qty IS NULL OR qty > 0) ORDER BY price LIMIT 3",
+                shop_id, [f"%{w}%" for w in want],
+            )
+            similar = list(rows)
+    return exact, similar, absent
 
 
 # ======================= сообщения магазинам =======================
@@ -386,8 +409,10 @@ async def send_to_shops(c: asyncpg.Connection, rid: int, req: dict, photo: bytes
     api = telegram.api()
     sent = 0
     for s in shops:
-        exact, similar = await match_prices(c, s["id"], req)
+        exact, similar, absent = await match_prices(c, s["id"], req)
         text = request_text(rid, req)
+        if absent and not exact:
+            text += "\n\nВ прайсе: <b>" + html.escape(price_note(absent[0])) + "</b> — нет в наличии"
         if exact:
             note = price_note(exact)
             await c.execute(
@@ -396,8 +421,9 @@ async def send_to_shops(c: asyncpg.Connection, rid: int, req: dict, photo: bytes
                 rid, s["id"], exact["price"], note,
             )
             text += f"\n\n🤖 Ответил по вашему прайсу: <b>{money(exact['price'])}</b> · {html.escape(note)}\nЕсли цена другая — нажмите «Есть» и напишите правильную."
-        elif similar:
-            text += "\n\nВ вашем прайсе похожее — нажмите, чтобы отправить водителю:"
+        if similar:
+            text += ("\n\nАналоги из вашего прайса — нажмите, чтобы отправить водителю ещё вариант:" if exact else
+                     "\n\nВ вашем прайсе подходящее — нажмите, чтобы отправить водителю:")
         try:
             if photo:
                 res = await api.send_photo(s["chat_id"], photo, text, request_buttons(rid, similar))
@@ -422,8 +448,8 @@ async def create_request(c: asyncpg.Connection, dev, body: dict, ip: str = "") -
     if dev["banned"]:
         # заблокированный не узнаёт о блокировке: запрос «отправлен», но магазинам не уходит
         rid = await c.fetchval(
-            "INSERT INTO part_requests (device_id, what, state, ip) VALUES ($1,$2,'hidden',$3) RETURNING id",
-            dev["device_id"], str(body.get("what") or "")[:200], ip,
+            "INSERT INTO part_requests (device_id, what, state, ip, vehicle) VALUES ($1,$2,'hidden',$3,$4) RETURNING id",
+            dev["device_id"], str(body.get("what") or "")[:200], ip, str(body.get("vehicle") or "")[:64],
         )
         return {"id": rid, "shops": f["parts"]["shops"]}
     today = await c.fetchval(
@@ -444,10 +470,10 @@ async def create_request(c: asyncpg.Connection, dev, body: dict, ip: str = "") -
     import json as _json
 
     rid = await c.fetchval(
-        """INSERT INTO part_requests (device_id, what, urgency, quality, car, vin, has_photo, lat, lon, ip)
-           VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10) RETURNING id""",
+        """INSERT INTO part_requests (device_id, what, urgency, quality, car, vin, has_photo, lat, lon, ip, vehicle)
+           VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11) RETURNING id""",
         dev["device_id"], req["what"], req["urgency"], req["quality"], _json.dumps(req["car"], ensure_ascii=False),
-        req["vin"], photo is not None, body.get("lat"), body.get("lon"), ip,
+        req["vin"], photo is not None, body.get("lat"), body.get("lon"), ip, str(body.get("vehicle") or "")[:64],
     )
     n = await send_to_shops(c, rid, req, photo)
     return {"id": rid, "shops": n}
@@ -479,7 +505,7 @@ async def request_view(c: asyncpg.Connection, rid: int, device_id: str) -> dict:
     rows = await c.fetch(
         """SELECT a.*, s.name, s.address, s.phone, s.lat AS slat, s.lon AS slon FROM part_answers a
            JOIN shops s ON s.id = a.shop_id WHERE a.request_id=$1
-           ORDER BY (a.status='none'), a.chosen DESC, a.price NULLS LAST""",
+           ORDER BY (a.status='none'), a.chosen DESC, a.shop_id, a.price NULLS LAST""",
         rid,
     )
     answers = []
@@ -487,7 +513,7 @@ async def request_view(c: asyncpg.Connection, rid: int, device_id: str) -> dict:
         st = await shop_stats(c, a["shop_id"])
         chosen = bool(a["chosen"])
         answers.append({
-            "id": a["id"], "status": a["status"], "price": float(a["price"]) if a["price"] is not None else None,
+            "id": a["id"], "variant": a["variant"], "shop_id": a["shop_id"], "status": a["status"], "price": float(a["price"]) if a["price"] is not None else None,
             "note": a["note"], "auto": a["auto"], "chosen": chosen, "price_ok": a["price_ok"],
             "shop": {
                 "name": a["name"], "address": a["address"],
@@ -504,16 +530,17 @@ async def request_view(c: asyncpg.Connection, rid: int, device_id: str) -> dict:
     }
 
 
-async def my_requests(c: asyncpg.Connection, device_id: str) -> list[dict]:
+async def my_requests(c: asyncpg.Connection, device_id: str, vehicle: str | None = None) -> list[dict]:
+    """Мои запросы; с vehicle — только для этой машины."""
     rows = await c.fetch(
-        """SELECT r.id, r.what, r.state, r.created_at,
+        """SELECT r.id, r.what, r.state, r.created_at, r.vehicle,
                   (SELECT count(*) FROM part_answers a WHERE a.request_id=r.id AND a.status<>'none') AS offers
-           FROM part_requests r WHERE r.device_id=$1 ORDER BY r.id DESC LIMIT 30""",
-        device_id,
+           FROM part_requests r WHERE r.device_id=$1 AND ($2::text IS NULL OR r.vehicle=$2) ORDER BY r.id DESC LIMIT 30""",
+        device_id, vehicle,
     )
     return [{
         "id": r["id"], "what": r["what"], "state": "open" if r["state"] == "hidden" else r["state"],
-        "created_at": int(r["created_at"].timestamp() * 1000), "offers": r["offers"],
+        "created_at": int(r["created_at"].timestamp() * 1000), "offers": r["offers"], "vehicle": r["vehicle"],
     } for r in rows]
 
 
@@ -711,19 +738,40 @@ async def _registration(c, shop, msg: dict) -> None:
         await api.send_message(chat_id, e.message)
 
 
-async def _answer(c, shop, rid: int, status: str, price: float | None, note: str, auto: bool = False) -> str:
+async def _can_answer(c, shop, rid: int) -> str:
     r = await c.fetchrow("SELECT * FROM part_requests WHERE id=$1", rid)
     if r is None or not await c.fetchval("SELECT 1 FROM part_sends WHERE request_id=$1 AND shop_id=$2", rid, shop["id"]):
         return "Запрос не найден"
     if r["state"] == "closed" or now() - r["created_at"] > REQUEST_TTL:
         return "Запрос уже закрыт"
+    return ""
+
+
+async def next_variant(c, rid: int, shop_id: int) -> int:
+    """Номер следующего варианта магазина по запросу (1…3); 0 — больше нельзя."""
+    n = await c.fetchval("SELECT coalesce(max(variant), 0) FROM part_answers WHERE request_id=$1 AND shop_id=$2 AND status<>'none'", rid, shop_id)
+    return n + 1 if n < MAX_VARIANTS else 0
+
+
+async def _answer(c, shop, rid: int, status: str, price, note: str, auto: bool = False, variant: int = 1) -> str:
+    err = await _can_answer(c, shop, rid)
+    if err:
+        return err
+    if status == "none":
+        await c.execute("DELETE FROM part_answers WHERE request_id=$1 AND shop_id=$2 AND NOT chosen", rid, shop["id"])
+    else:
+        await c.execute("DELETE FROM part_answers WHERE request_id=$1 AND shop_id=$2 AND status='none'", rid, shop["id"])
     await c.execute(
-        """INSERT INTO part_answers (request_id, shop_id, status, price, note, auto) VALUES ($1,$2,$3,$4,$5,$6)
-           ON CONFLICT (request_id, shop_id) DO UPDATE SET status=EXCLUDED.status, price=EXCLUDED.price,
+        """INSERT INTO part_answers (request_id, shop_id, variant, status, price, note, auto) VALUES ($1,$2,$3,$4,$5,$6,$7)
+           ON CONFLICT (request_id, shop_id, variant) DO UPDATE SET status=EXCLUDED.status, price=EXCLUDED.price,
                note=EXCLUDED.note, auto=EXCLUDED.auto, created_at=now()""",
-        rid, shop["id"], status, Decimal(str(price)) if price is not None else None, note, auto,
+        rid, shop["id"], variant, status, Decimal(str(price)) if price is not None else None, note, auto,
     )
     return ""
+
+
+def more_buttons(rid: int) -> list:
+    return [[{"text": "➕ Ещё вариант", "callback_data": f"pv:{rid}"}, {"text": "Готово", "callback_data": f"pd:{rid}"}]]
 
 
 async def _shop_text(c, shop, msg: dict) -> None:
@@ -750,16 +798,18 @@ async def _shop_text(c, shop, msg: dict) -> None:
             await api.send_message(chat_id, "Напишите цену цифрами и бренд, например: <b>1250 Bosch</b>")
             return
         price, note = parsed
-        err = await _answer(c, shop, shop["await_request"], shop["await_status"] or "have", price, note)
-        await c.execute("UPDATE shops SET await_request=NULL, await_status=NULL WHERE id=$1", shop["id"])
+        rid, variant = shop["await_request"], shop["await_variant"] or 1
+        err = await _answer(c, shop, rid, shop["await_status"] or "have", price, note, variant=variant)
+        await c.execute("UPDATE shops SET await_request=NULL, await_status=NULL, await_variant=NULL WHERE id=$1", shop["id"])
         if err:
             await api.send_message(chat_id, err)
             return
         st = "в наличии" if shop["await_status"] != "order" else "под заказ"
-        await api.send_message(
-            chat_id,
-            f"Отправлено водителю: <b>{html.escape(note or 'деталь')} — {money(price)}</b>, {st}.\nЕсли выберут вас — пришлю контакт.",
-        )
+        sent = f"Отправлено водителю: <b>{html.escape(note or 'деталь')} — {money(price)}</b>, {st}."
+        if variant >= MAX_VARIANTS:
+            await api.send_message(chat_id, sent + f"\nЭто {MAX_VARIANTS} варианта — больше не нужно 👍 Если выберут вас — пришлю контакт.")
+        else:
+            await api.send_buttons(chat_id, sent + "\nЕсть ещё вариант — дешевле или оригинал?", more_buttons(rid))
         return
     await api.send_message(chat_id, "Запросы водителей приходят сюда сами. Прайс — пришлите файлом. /prices · /pause")
 
@@ -814,7 +864,7 @@ async def handle_update(c: asyncpg.Connection, upd: dict) -> bool:
 
 async def handle_callback(c: asyncpg.Connection, cq: dict) -> bool:
     data = cq.get("data") or ""
-    if not re.match(r"^(pa|pp|ps|sh):", data):
+    if not re.match(r"^(pa|pp|ps|pv|pd|sh):", data):
         return False
     api = telegram.api()
     cid = cq.get("id", "")
@@ -842,7 +892,7 @@ async def handle_callback(c: asyncpg.Connection, cq: dict) -> bool:
             await api.answer_callback(cid, "Запрос не найден")
             return True
         status = "have" if st == "h" else "order"
-        await c.execute("UPDATE shops SET await_request=$2, await_status=$3 WHERE id=$1", shop["id"], rid, status)
+        await c.execute("UPDATE shops SET await_request=$2, await_status=$3, await_variant=1 WHERE id=$1", shop["id"], rid, status)
         await api.answer_callback(cid, "")
         hint = "Например: <b>1250 Bosch 0986494</b>" if status == "have" else "Например: <b>1100 TRW, завтра к 12:00</b>"
         await api.send_message(shop["chat_id"], f"Запрос №{rid}: напишите цену и бренд одним сообщением.\n{hint}")
@@ -853,8 +903,32 @@ async def handle_callback(c: asyncpg.Connection, cq: dict) -> bool:
         if p is None:
             await api.answer_callback(cid, "Позиции уже нет в прайсе")
             return True
-        err = await _answer(c, shop, int(rid), "have", p["price"], price_note(p))
+        rid = int(rid)
+        note = price_note(p)
+        same = await c.fetchval(
+            "SELECT variant FROM part_answers WHERE request_id=$1 AND shop_id=$2 AND note=$3 AND status<>'none'", rid, shop["id"], note,
+        )
+        variant = same or await next_variant(c, rid, shop["id"])
+        if not variant:
+            await api.answer_callback(cid, f"Уже {MAX_VARIANTS} варианта — больше не нужно")
+            return True
+        err = await _answer(c, shop, rid, "have", p["price"], note, variant=variant)
         await api.answer_callback(cid, err or f"Отправлено: {money(p['price'])}")
+        return True
+    if data.startswith("pv:"):
+        rid = int(data.split(":")[1])
+        err = await _can_answer(c, shop, rid)
+        variant = await next_variant(c, rid, shop["id"])
+        if err or not variant:
+            await api.answer_callback(cid, err or f"Уже {MAX_VARIANTS} варианта — больше не нужно")
+            return True
+        await c.execute("UPDATE shops SET await_request=$2, await_status='have', await_variant=$3 WHERE id=$1", shop["id"], rid, variant)
+        await api.answer_callback(cid, "")
+        await api.send_message(shop["chat_id"], f"Запрос №{rid}, вариант {variant}: цена и бренд одним сообщением.\nНапример: <b>780 Fremax FBP-1527</b> или <b>2350 VAG 5Q0698151 завтра</b>")
+        return True
+    if data.startswith("pd:"):
+        await c.execute("UPDATE shops SET await_request=NULL, await_status=NULL, await_variant=NULL WHERE id=$1", shop["id"])
+        await api.answer_callback(cid, "Готово 👍 Если выберут вас — пришлю контакт")
         return True
     if data.startswith("ps:"):
         aid = int(data.split(":")[1])

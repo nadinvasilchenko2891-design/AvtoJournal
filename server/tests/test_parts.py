@@ -44,7 +44,14 @@ def test_parse_prices_xlsx():
     b = io.BytesIO()
     wb.save(b)
     items = parts.parse_prices("p.xlsx", b.getvalue())
-    assert items == [{"article": "GDB1550", "art_norm": "GDB1550", "name": "Колодки TRW", "brand": "", "price": 1100.0, "qty": None}]
+    assert items == [{"article": "GDB1550", "art_norm": "GDB1550", "name": "Колодки TRW", "cross": "", "brand": "", "price": 1100.0, "qty": None}]
+
+
+def test_parse_prices_cross():
+    csv = "Артикул;Наименование;Бренд;Кросс-номера;Цена;Остаток\nHU 7020 z;Фильтр масляный;MANN;OX 388D; 03N115562;410;0\n"
+    csv = "Артикул;Наименование;Бренд;Кросс-номера;Цена;Остаток\nHU 7020 z;Фильтр масляный;MANN;\"OX 388D, 03N115562\";410;0\n"
+    items = parts.parse_prices("p.csv", csv.encode())
+    assert items[0]["cross"] == "OX388D 03N115562" and items[0]["art_norm"] == "HU7020Z" and items[0]["price"] == 410.0
 
 
 def test_parse_prices_bad():
@@ -250,3 +257,51 @@ def test_photo_and_shops_admin(env):
     assert "Автозапчасти Деталь" in fake.buttons[-1][1]
     press(cl, tg, ADMIN, fake.buttons[-1][2][0][0]["callback_data"])
     assert cl.get("/v1/features").json()["parts"]["enabled"] is False  # единственный магазин выключен
+
+
+@db_only
+def test_variants_analogs_and_vehicle(env):
+    cl, fake, tg = env
+    register_shop(cl, fake, tg)
+    csv = ("Артикул;Наименование;Бренд;Кросс-номера;Цена;Остаток\n"
+           "HU 7020 z;Фильтр масляный;MANN;OX 388D;410;0\n"
+           "OX 388D;Фильтр масляный;Mahle;HU 7020 z;380;6\n"
+           "F 026 407 157;Фильтр масляный;Bosch;HU7020z;450;2\n"
+           "CU 2939;Фильтр салонный;MANN;;390;7\n")
+    fake.files["F2"] = csv.encode()
+    say(cl, tg, SHOP, document={"file_id": "F2", "file_name": "p.csv", "file_size": 300})
+
+    # артикул без остатка → пометка «нет в наличии» и только аналоги (не салонный фильтр)
+    r = cl.post("/v1/parts/requests", json={"what": "Фильтр HU 7020 z", "vehicle": "car-A"}, headers=DEV).json()
+    chat, text, btns = fake.buttons[-1]
+    assert "нет в наличии" in text
+    labels = " ".join(b[0]["text"] for b in btns[1:])
+    assert "Mahle" in labels and "Bosch" in labels and "салонный" not in labels
+
+    # одно слово «фильтр» — подсказок нет
+    cl.post("/v1/parts/requests", json={"what": "Фильтр", "vehicle": "car-B"}, headers=DEV)
+    assert len(fake.buttons[-1][2]) == 1
+
+    # магазин: «Есть» + цена, затем «Ещё вариант» дважды, третий — последний
+    rid = r["id"]
+    press(cl, tg, SHOP, f"pa:h:{rid}")
+    say(cl, tg, SHOP, "520 MANN HU7020z")
+    assert fake.buttons[-1][2][0][0]["callback_data"] == f"pv:{rid}"
+    press(cl, tg, SHOP, btns[1][0]["callback_data"])          # аналог из прайса — вариант 2
+    press(cl, tg, SHOP, f"pv:{rid}")
+    say(cl, tg, SHOP, "2350 VAG 03N115562 завтра")
+    assert "больше не нужно" in fake.last(SHOP)
+    press(cl, tg, SHOP, f"pv:{rid}")
+    assert "больше не нужно" in fake.answers[-1]
+    v = cl.get(f"/v1/parts/requests/{rid}", headers=DEV).json()
+    assert sorted(a["variant"] for a in v["answers"]) == [1, 2, 3]
+    assert [a["price"] for a in v["answers"]] == sorted(a["price"] for a in v["answers"])
+
+    # запросы по машине
+    assert [x["what"] for x in cl.get("/v1/parts/requests", params={"vehicle": "car-A"}, headers=DEV).json()["items"]] == ["Фильтр HU 7020 z"]
+    assert len(cl.get("/v1/parts/requests", headers=DEV).json()["items"]) == 2
+
+    # «Нет» убирает варианты магазина
+    press(cl, tg, SHOP, f"pa:n:{rid}")
+    v = cl.get(f"/v1/parts/requests/{rid}", headers=DEV).json()
+    assert [a["status"] for a in v["answers"]] == ["none"]
