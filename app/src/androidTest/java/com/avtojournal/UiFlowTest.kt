@@ -342,7 +342,7 @@ class UiFlowTest {
 
         // 7. Регламент пересчитался от записи
         tab("План")
-        waitFor("Следующее", substring = true)
+        waitFor("осталось", substring = true)
         shot("maintenance_after_service")
 
         // 8. Разовый пункт регламента (бывшие «Напоминания»)
