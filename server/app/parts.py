@@ -177,7 +177,7 @@ def article_candidates(text: str) -> set[str]:
 
 def stems(text: str) -> set[str]:
     words = re.findall(r"[a-zа-яёії]{4,}", (text or "").lower())
-    skip = {"нужно", "нужна", "нужен", "передние", "задние", "комплект", "новый", "новые", "оригинал"}
+    skip = {"нужно", "нужна", "нужен", "комплект", "новый", "новые", "оригинал"}
     return {w[:5] for w in words if w not in skip}
 
 
