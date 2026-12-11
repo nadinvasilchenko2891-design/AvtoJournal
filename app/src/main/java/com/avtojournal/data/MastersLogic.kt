@@ -25,7 +25,17 @@ import java.net.URL
     val id: Long, val master: BookingMaster, val items: List<String> = emptyList(), val car: String = "",
     val state: String = "new", val state_text: String = "", val want_date: String? = null, val want_part: String? = null,
     val date: String? = null, val part: String? = null, val `when`: String? = null, val driver_reply: String = "", val created_at: Long = 0,
+    val note: String? = null, val delay_min: Int = 0, val stars: Int? = null, val price_ok: Boolean? = null,
+    val done: DoneInfo? = null, val extras: List<BookingExtra> = emptyList(),
 )
+@Serializable data class DoneLine(val name: String, val price: Double? = null)
+@Serializable data class DoneInfo(val ticked: List<String> = emptyList(), val lines: List<DoneLine> = emptyList(), val total: Double? = null, val odometer: Int? = null)
+@Serializable data class BookingExtra(val id: Long, val text: String, val price: Double? = null, val state: String = "asked")
+/** «Рекомендовано мастером»: доп. работа, на которую водитель ответил «не сейчас». */
+@Serializable data class MasterRec(val id: Long, val text: String, val price: Double? = null, val master_id: Long, val master: String = "", val created_at: Long = 0)
+@Serializable private data class MasterRecs(val items: List<MasterRec> = emptyList())
+@Serializable private data class ExtraAnswer(val answer: String)
+@Serializable private data class RateBody(val stars: Int? = null, val price_ok: Boolean? = null)
 @Serializable private data class Bookings(val items: List<Booking> = emptyList())
 
 @Serializable data class BookingBody(
@@ -59,6 +69,35 @@ object MastersLogic {
     fun pickDays(days: List<MasterDay>, n: Int = 7): List<MasterDay> = days.filter { it.state != "off" }.take(n)
 
     fun isActive(b: Booking) = b.state in setOf("new", "callback", "proposed", "confirmed")
+
+    /** Что мастер отметил «сделано»: строки с ценами, иначе отмеченные пункты заявки. */
+    fun doneTitle(b: Booking): String {
+        val d = b.done ?: return b.items.joinToString(", ")
+        val names = d.lines.map { it.name }.filter { it.isNotBlank() && !it.equals("работа", true) }.ifEmpty { d.ticked }.ifEmpty { b.items }
+        return names.joinToString(", ").take(120).ifBlank { "Ремонт у мастера" }
+    }
+
+    /** Запись в журнал по отметке мастера «Готово». Жалобы и пункты регламента — по совпадению названия с пунктами заявки. */
+    fun toRecord(b: Booking, vehicleId: String, complaints: List<Complaint>, maintenance: List<MaintenanceItem>, at: Long): Triple<CarRecord, Set<String>, String> {
+        val d = b.done ?: DoneInfo()
+        val ticked = (d.ticked.ifEmpty { b.items }).map { it.trim().lowercase() }.toSet()
+        val labor = d.lines.filter { it.name.lowercase().let { n -> n.startsWith("работ") || n.startsWith("услуг") } }.sumOf { it.price ?: 0.0 }
+        val closed = complaints.filter { !it.resolved && it.text.trim().lowercase() in ticked }.map { it.id }.toSet()
+        val doneItems = maintenance.filter { it.title.trim().lowercase() in ticked }.joinToString(",") { it.id }
+        val type = if (doneItems.isNotEmpty() && closed.isEmpty()) RecordType.SERVICE else RecordType.REPAIR
+        val notes = buildString {
+            append("✓ Подтверждено мастером: ").append(b.master.name)
+            d.lines.forEach { append("\n• ").append(it.name); it.price?.let { p -> append(" — ").append(p.toLong()) } }
+        }
+        val rec = CarRecord(
+            vehicleId = vehicleId, type = type, title = doneTitle(b), date = at, odometer = d.odometer,
+            cost = d.total ?: 0.0, laborCost = labor.takeIf { it > 0 }, place = b.master.name, notes = notes, doneItemIds = doneItems,
+        )
+        return Triple(rec, closed, "booking:${b.id}")
+    }
+
+    /** Отметки мастера, которые ещё не перенесены в журнал. */
+    fun toImport(list: List<Booking>, imported: Set<String>): List<Booking> = list.filter { it.state == "done" && it.done != null && "booking:${it.id}" !in imported }
 }
 
 class MastersApi(private val base: String = "https://api.avtojournal.shop") {
@@ -106,6 +145,15 @@ class MastersApi(private val base: String = "https://api.avtojournal.shop") {
     fun setPrefs(parts: Boolean? = null, masters: Boolean? = null, reminders: Boolean? = null, id: String, s: String): NotifyPrefs =
         json.decodeFromString(NotifyPrefs.serializer(), call("POST", "/v1/me/notify", id, s, json.encodeToString(NotifyBody.serializer(), NotifyBody(parts, masters, reminders))))
     fun askPhone(id: String, s: String) { call("POST", "/v1/me/phone", id, s, "{}") }
+    fun recommendations(vehicle: String, id: String, s: String): List<MasterRec> =
+        json.decodeFromString(MasterRecs.serializer(), call("GET", "/v1/recommendations?vehicle=" + java.net.URLEncoder.encode(vehicle, "UTF-8"), id, s, null)).items
+    fun dismissRec(eid: Long, id: String, s: String) { call("POST", "/v1/recommendations/$eid/dismiss", id, s, "{}") }
+    fun answerExtra(eid: Long, answer: String, id: String, s: String) {
+        call("POST", "/v1/extras/$eid/answer", id, s, json.encodeToString(ExtraAnswer.serializer(), ExtraAnswer(answer)))
+    }
+    fun rate(bid: Long, stars: Int?, priceOk: Boolean?, id: String, s: String) {
+        call("POST", "/v1/bookings/$bid/rate", id, s, json.encodeToString(RateBody.serializer(), RateBody(stars, priceOk)))
+    }
     fun forwardReminder(text: String, id: String, s: String) {
         call("POST", "/v1/notify/reminder", id, s, json.encodeToString(ReminderBody.serializer(), ReminderBody(text)))
     }

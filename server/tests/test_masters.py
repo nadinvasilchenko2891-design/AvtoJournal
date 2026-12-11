@@ -117,6 +117,9 @@ def env(monkeypatch):
     fake = FakeTg()
 
     async def call(method, **data):
+        if method == "setChatMenuButton":
+            fake.menus = getattr(fake, "menus", []) + [data.get("chat_id")]
+            return {"ok": True}
         fake.msgs.append((data.get("chat_id"), data.get("text", "")))
         return {"ok": True}
     fake.call = call
@@ -405,6 +408,7 @@ def test_cabinet(env):
     assert "Кабинет" in cl.get("/mini/cabinet").text
     register_master(cl, fake, tg)
     register_shop(cl, fake, tg)
+    assert MASTER in fake.menus and SHOP in fake.menus  # кнопка «Кабинет» у партнёров
     H = lambda u: {"X-Tg-Init": make_init(u)}
     assert cl.get("/v1/cab/me", headers=H(SHOP)).json()["roles"] == ["shop"]
     assert cl.get("/v1/cab/me", headers=H(MASTER)).json()["roles"] == ["master"]

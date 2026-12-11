@@ -77,6 +77,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.LaunchedEffect
 import com.avtojournal.data.CarDocument
@@ -120,6 +121,8 @@ fun VehicleDetailScreen(
     onAskParts: (String?) -> Unit = {},
     onOpenPartsRequest: (Long) -> Unit = {},
     onMasters: () -> Unit = {},
+    onOpenMaster: (Long) -> Unit = {},
+    onOpenBooking: (Long) -> Unit = {},
 ) {
     val container = LocalAppContainer.current
     val vm = appViewModel { VehicleDetailViewModel(it.repository, vehicleId) }
@@ -197,6 +200,20 @@ fun VehicleDetailScreen(
             }
         }
     }
+    // отметки мастеров «Готово» и «рекомендовано мастером» — только если Telegram подключён
+    val tgLinked by container.settings.tgName.collectAsStateWithLifecycle()
+    var toImport by remember { mutableStateOf<List<com.avtojournal.data.Booking>>(emptyList()) }
+    var masterRecs by remember { mutableStateOf<List<com.avtojournal.data.MasterRec>>(emptyList()) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    LaunchedEffect(mastersOn, tgLinked) {
+        if (!mastersOn || tgLinked == null) return@LaunchedEffect
+        val api = com.avtojournal.data.MastersApi()
+        val s = container.settings
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { api.mine(vehicleId, s.tgDeviceId, s.tgSecret) }.onSuccess { toImport = com.avtojournal.data.MastersLogic.toImport(it, s.importedBookings) }
+            runCatching { api.recommendations(vehicleId, s.tgDeviceId, s.tgSecret) }.onSuccess { masterRecs = it }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -245,7 +262,19 @@ fun VehicleDetailScreen(
         },
     ) { padding ->
         if (v == null) return@Scaffold
-        Box(Modifier.padding(padding).fillMaxSize()) {
+        Column(Modifier.padding(padding).fillMaxSize()) {
+          toImport.firstOrNull()?.let { b ->
+            MasterDoneBanner(b, toImport.size,
+                onAdd = {
+                    scope.launch {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.avtojournal.ui.masters.MasterImport.run(container, vehicleId, b) }
+                        toImport = toImport.drop(1)
+                    }
+                },
+                onOpen = { onOpenBooking(b.id) },
+            )
+          }
+          Box(Modifier.weight(1f).fillMaxSize()) {
             when (section) {
                 CarSection.HOME -> {
                     val range = remember(v, records, odo) { com.avtojournal.data.Range.estimate(v, records, odo) }
@@ -290,7 +319,16 @@ fun VehicleDetailScreen(
                     PlanHeader(page, complaints.count { !it.resolved }) { planPageName = it.name }
                     Box(Modifier.weight(1f)) {
                         when (page) {
-                            PlanPage.MAINTENANCE -> MaintenanceTab(
+                            PlanPage.MAINTENANCE -> Column {
+                              if (masterRecs.isNotEmpty()) MasterRecCards(masterRecs,
+                                  onBook = { onOpenMaster(it.master_id) },
+                                  onAsk = { onAskParts(it.text) },
+                                  onDismiss = { r ->
+                                      masterRecs = masterRecs - r
+                                      scope.launch { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                          runCatching { com.avtojournal.data.MastersApi().dismissRec(r.id, container.settings.tgDeviceId, container.settings.tgSecret) } } }
+                                  })
+                              Box(Modifier.weight(1f)) { MaintenanceTab(
                                 items = maintenance, odometer = estimated, approx = odo.kmPerDay != null, unit = unit,
                                 onEdit = { editMaintenance = it },
                                 onToggle = { vm.saveMaintenance(it.copy(enabled = !it.enabled)) },
@@ -302,7 +340,8 @@ fun VehicleDetailScreen(
                                 onRecommended = { r ->
                                     editMaintenance = MaintenanceItem(vehicleId = vehicleId, title = r.title, intervalKm = r.km, intervalMonths = r.months)
                                 },
-                            )
+                            ) }
+                            }
                             PlanPage.BUDGET -> {
                                 val b = remember(maintenance, documents, records, odo) {
                                     com.avtojournal.data.Budgets.build(maintenance, documents, records, odo)
@@ -332,7 +371,7 @@ fun VehicleDetailScreen(
                     build = { off -> com.avtojournal.data.MonthSummaries.build(records, readings, off) },
                     vehicle = v, currency = currency, unit = unit,
                 )
-                CarSection.MAP -> com.avtojournal.ui.map.MapTab(v, records, myPlaces, currency)
+                CarSection.MAP -> com.avtojournal.ui.map.MapTab(v, records, myPlaces, currency, onOpenMaster = onOpenMaster)
                 CarSection.INSPECTION -> InspectionTab(records) { checked, problems, comment, toC ->
                     vm.saveInspection(checked, problems, comment, toC, estimated.takeIf { it > 0 })
                 }
@@ -344,6 +383,7 @@ fun VehicleDetailScreen(
                 )
                 CarSection.MENU -> Unit
             }
+          }
         }
     }
 
@@ -749,4 +789,57 @@ private fun OdometerDialog(current: Int, unit: String, onSave: (Int) -> Unit, on
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
     )
+}
+
+
+/** Баннер: мастер отметил «Готово» — перенести в журнал. */
+@Composable
+private fun MasterDoneBanner(b: com.avtojournal.data.Booking, count: Int, onAdd: () -> Unit, onOpen: () -> Unit) {
+    val ok = com.avtojournal.ui.StatusColors.fg(com.avtojournal.data.Health.OK)
+    androidx.compose.material3.Surface(
+        color = com.avtojournal.ui.StatusColors.bg(com.avtojournal.data.Health.OK),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clickable(onClick = onOpen),
+    ) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("🏁 ${b.master.name}: работа выполнена", fontWeight = FontWeight.Bold, color = ok)
+                Text(
+                    com.avtojournal.data.MastersLogic.doneTitle(b) + (b.done?.total?.let { " · ${it.toLong()}" } ?: "") + if (count > 1) " · ещё ${count - 1}" else "",
+                    style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            androidx.compose.material3.Button(onClick = onAdd) { Text("В журнал") }
+        }
+    }
+}
+
+/** «Рекомендовано мастером»: работа, отложенная водителем («не сейчас»). */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun MasterRecCards(
+    list: List<com.avtojournal.data.MasterRec>,
+    onBook: (com.avtojournal.data.MasterRec) -> Unit,
+    onAsk: (com.avtojournal.data.MasterRec) -> Unit,
+    onDismiss: (com.avtojournal.data.MasterRec) -> Unit,
+) {
+    Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+        list.take(3).forEach { r ->
+            androidx.compose.material3.Surface(
+                color = com.avtojournal.ui.StatusColors.bg(com.avtojournal.data.Health.SOON),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("🔧 Рекомендовано мастером · ${r.master}", style = MaterialTheme.typography.labelMedium,
+                        color = com.avtojournal.ui.StatusColors.fg(com.avtojournal.data.Health.SOON), fontWeight = FontWeight.Bold)
+                    Text(r.text + (r.price?.let { " — ${it.toLong()}" } ?: ""), fontWeight = FontWeight.Bold)
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+                        androidx.compose.material3.Button(onClick = { onBook(r) }) { Text("Записаться к мастеру") }
+                        androidx.compose.material3.OutlinedButton(onClick = { onAsk(r) }) { Text("Спросить у магазинов") }
+                        androidx.compose.material3.TextButton(onClick = { onDismiss(r) }) { Text("Убрать") }
+                    }
+                }
+            }
+        }
+    }
 }

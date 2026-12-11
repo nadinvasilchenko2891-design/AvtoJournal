@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import com.avtojournal.data.Booking
 import com.avtojournal.data.BookingBody
 import com.avtojournal.data.DueStatus
+import com.avtojournal.data.Health
 import com.avtojournal.data.Maintenance
 import com.avtojournal.data.Master
 import com.avtojournal.data.MasterDay
@@ -392,7 +393,68 @@ fun BookingScreen(vehicleId: String, bookingId: Long, onBack: () -> Unit) {
                 )
                 bb.`when`?.let { Text(it.replaceFirstChar { ch -> ch.uppercase() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
                 if (bb.state == "new") Text("Обычно мастер отвечает в течение дня. Ответ придёт в Telegram, если он подключён.", style = MaterialTheme.typography.bodySmall)
-                if (bb.state == "declined") Text("Выберите другого мастера в списке.", style = MaterialTheme.typography.bodySmall)
+                if (bb.state == "declined") Text(bb.note?.let { "Причина: $it. " }.orEmpty() + "Выберите другой день или мастера.", style = MaterialTheme.typography.bodySmall)
+                if (bb.delay_min > 0 && bb.state == "confirmed") Text("⏱ Мастер задерживается примерно на ${bb.delay_min} мин", style = MaterialTheme.typography.bodySmall)
+            }
+            // доп. работа, которую нашёл мастер
+            bb.extras.forEach { e ->
+                Card(bg = if (e.state == "asked") StatusColors.bg(Health.SOON) else MaterialTheme.colorScheme.surfaceContainer) {
+                    Text("🔧 Мастер нашёл ещё работу", fontWeight = FontWeight.Bold)
+                    Text(e.text + (e.price?.let { " — ${it.toLong()} ₴" } ?: ""))
+                    when (e.state) {
+                        "asked" -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Button(onClick = { act { api.answerExtra(e.id, "y", c.settings.tgDeviceId, c.settings.tgSecret); api.booking(bb.id, c.settings.tgDeviceId, c.settings.tgSecret) } }) { Text("Да") }
+                            OutlinedButton(onClick = { act { api.answerExtra(e.id, "l", c.settings.tgDeviceId, c.settings.tgSecret); api.booking(bb.id, c.settings.tgDeviceId, c.settings.tgSecret) } }) { Text("Не сейчас") }
+                            OutlinedButton(onClick = { act { api.answerExtra(e.id, "c", c.settings.tgDeviceId, c.settings.tgSecret); api.booking(bb.id, c.settings.tgDeviceId, c.settings.tgSecret) } }) { Text("Позвоню") }
+                        }
+                        "yes" -> Text("✓ Вы согласовали", style = MaterialTheme.typography.bodySmall)
+                        "later" -> Text("Сохранено в План как «рекомендовано мастером»", style = MaterialTheme.typography.bodySmall)
+                        else -> Text("Вы позвоните мастеру", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            // «Работа сделана»: в журнал + оценка
+            bb.done?.let { d ->
+                Card(bg = StatusColors.bg(Health.OK)) {
+                    Text("🏁 Работа выполнена", fontWeight = FontWeight.Bold, color = StatusColors.fg(Health.OK))
+                    d.lines.forEach { l -> Text("• ${l.name}" + (l.price?.let { " — ${it.toLong()} ₴" } ?: "")) }
+                    if (d.lines.isEmpty()) d.ticked.forEach { Text("• $it") }
+                    d.total?.let { Text("Итого: ${it.toLong()} ₴", fontWeight = FontWeight.Bold) }
+                    d.odometer?.let { Text("Пробег на выезде: $it", style = MaterialTheme.typography.bodySmall) }
+                    val key = "booking:${bb.id}"
+                    var imported by remember { mutableStateOf(key in c.settings.importedBookings) }
+                    if (imported) Text("✓ Есть в журнале — «подтверждено мастером»", style = MaterialTheme.typography.bodySmall)
+                    else Button(onClick = {
+                        scope.launch {
+                            withContext(Dispatchers.IO) { MasterImport.run(c, vehicleId, bb) }
+                            imported = true
+                            Toast.makeText(ctx, "Добавлено в журнал", Toast.LENGTH_SHORT).show()
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Добавить в журнал") }
+                }
+                Card {
+                    Text("Как прошёл визит?", fontWeight = FontWeight.Bold)
+                    var stars by remember { mutableStateOf(bb.stars ?: 0) }
+                    var priceOk by remember { mutableStateOf(bb.price_ok) }
+                    Row {
+                        (1..5).forEach { n ->
+                            Text(if (n <= stars) "★" else "☆", style = MaterialTheme.typography.headlineMedium, color = Color(0xFFF9A825),
+                                modifier = Modifier.clickable {
+                                    stars = n
+                                    scope.launch { withContext(Dispatchers.IO) { runCatching { api.rate(bb.id, n, null, c.settings.tgDeviceId, c.settings.tgSecret) } } }
+                                }.padding(end = 6.dp))
+                        }
+                    }
+                    Text("Цена соответствует договорённости?", style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(true to "Да", false to "Нет").forEach { (v, t) ->
+                            FilterChip(selected = priceOk == v, onClick = {
+                                priceOk = v
+                                scope.launch { withContext(Dispatchers.IO) { runCatching { api.rate(bb.id, null, v, c.settings.tgDeviceId, c.settings.tgSecret) } } }
+                            }, label = { Text(t) })
+                        }
+                    }
+                }
             }
             if (bb.state == "proposed") {
                 Button(onClick = { act { api.accept(bb.id, c.settings.tgDeviceId, c.settings.tgSecret) } }, modifier = Modifier.fillMaxWidth()) { Text("✓ Подходит") }
@@ -408,5 +470,19 @@ fun BookingScreen(vehicleId: String, bookingId: Long, onBack: () -> Unit) {
                 Text(if (bb.state == "proposed") "Не подходит — отменить" else "Отменить запись", color = MaterialTheme.colorScheme.error)
             }
         }
+    }
+}
+
+
+/** Перенос отметки мастера «Готово» в журнал: запись + закрытые жалобы + пункты регламента. */
+object MasterImport {
+    suspend fun run(c: com.avtojournal.AppContainer, vehicleId: String, b: Booking) {
+        val key = "booking:${b.id}"
+        if (key in c.settings.importedBookings) return
+        val complaints = c.repository.getOpenComplaints(vehicleId)
+        val maintenance = c.repository.getMaintenance(vehicleId)
+        val (rec, closed, _) = MastersLogic.toRecord(b, vehicleId, complaints, maintenance, System.currentTimeMillis())
+        c.repository.saveRecord(rec, emptyList(), emptyList(), emptyList(), emptyList(), resolvedComplaints = closed)
+        c.settings.markImported(key)
     }
 }

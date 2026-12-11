@@ -846,9 +846,8 @@ async def _shop_document(c, shop, msg: dict) -> None:
         items, skipped = parse_prices_ex(name, content)
         n = await save_prices(c, shop["id"], items)
         await c.execute("UPDATE shops SET prices_skipped=$2, prices_skipped_rows=$3::jsonb WHERE id=$1", shop["id"], len(skipped), json.dumps(skipped[:50], ensure_ascii=False))
-        from .cabinet import open_button
-        await api.send_buttons(chat_id, f"📎 Принято {n} позиций" + (f", пропущено {len(skipped)} (без цены или названия)" if skipped else "") +
-                               ". По точному артикулу отвечаю водителям сам. Обновляйте раз в неделю — напомню в понедельник.", [open_button("prices", "🗂 Мой прайс в кабинете")])
+        await api.send_message(chat_id, f"📎 Принято {n} позиций" + (f", пропущено {len(skipped)} (без цены или названия — список в кабинете)" if skipped else "") +
+                               ". По точному артикулу отвечаю водителям сам. Обновляйте раз в неделю — напомню в понедельник.")
     except PartsError as e:
         await api.send_message(chat_id, e.message)
     except Exception as e:

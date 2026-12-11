@@ -236,7 +236,7 @@ def test_price_list_auto_answer(env):
     # по названию — подсказка магазину кнопкой
     r2 = cl.post("/v1/parts/requests", json={"what": "Колодки тормозные передние"}, headers=DEV).json()
     btns = fake.buttons[-1][2]
-    assert len(btns) == 3  # «Есть/Под заказ/Нет» + 2 похожих
+    assert len(btns) == 4  # «Есть/Под заказ/Нет» + 2 похожих + «Открыть в кабинете»
     press(cl, tg, SHOP, btns[1][0]["callback_data"])
     v2 = cl.get(f"/v1/parts/requests/{r2['id']}", headers=DEV).json()
     assert v2["answers"][0]["price"] in (1100.0, 1250.0) and v2["answers"][0]["auto"] is False
@@ -280,7 +280,7 @@ def test_variants_analogs_and_vehicle(env):
 
     # одно слово «фильтр» — подсказок нет
     cl.post("/v1/parts/requests", json={"what": "Фильтр", "vehicle": "car-B"}, headers=DEV)
-    assert len(fake.buttons[-1][2]) == 1
+    assert len([r for r in fake.buttons[-1][2] if "callback_data" in r[0]]) == 1
 
     # магазин: «Есть» + цена, затем «Ещё вариант» дважды, третий — последний
     rid = r["id"]

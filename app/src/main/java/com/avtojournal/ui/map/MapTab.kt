@@ -128,7 +128,7 @@ private const val LAYER_CLUSTERS = "aj-clusters"
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, currency: String) {
+fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, currency: String, onOpenMaster: (Long) -> Unit = {}) {
     val ctx = LocalContext.current
     val container = LocalAppContainer.current
     val scope = rememberCoroutineScope()
@@ -239,12 +239,25 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
     }
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
+    // мастера с записью онлайн — значком СТО, нажатие открывает запись к мастеру
+    val mastersOn by container.settings.mastersEnabled.collectAsState()
+    val tgLinked by container.settings.tgName.collectAsState()
+    var masters by remember { mutableStateOf<List<com.avtojournal.data.Master>>(emptyList()) }
+    LaunchedEffect(mastersOn, tgLinked) {
+        if (!mastersOn || tgLinked == null) return@LaunchedEffect
+        masters = withContext(Dispatchers.IO) {
+            runCatching { com.avtojournal.data.MastersApi().masters(container.settings.tgDeviceId, container.settings.tgSecret) }.getOrDefault(emptyList())
+        }.filter { it.lat != null && it.lon != null }
+    }
+    val showMasters = kind == null || kind == "car_repair"
+
     // точки на карту
-    LaunchedEffect(shown, map, myPlaces, records, vehicle) {
+    LaunchedEffect(shown, map, myPlaces, records, vehicle, masters, showMasters) {
         val m = map ?: return@LaunchedEffect
         val style = m.style ?: return@LaunchedEffect
         val src = style.getSourceAs<GeoJsonSource>(SRC_PLACES) ?: return@LaunchedEffect
-        src.setGeoJson(FeatureCollection.fromFeatures(shown.map { p -> feature(p, myPlaces, records, vehicle, currency) }))
+        val mf = if (showMasters) masters.map { masterFeature(it) } else emptyList()
+        src.setGeoJson(FeatureCollection.fromFeatures(shown.map { p -> feature(p, myPlaces, records, vehicle, currency) } + mf))
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -275,7 +288,10 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
                     onGone = { map = null; loaded = null },
                     onLong = { la, lo -> startAdding(la, lo) },
                     onCamera = { s, w, n, e, la, lo -> bounds = doubleArrayOf(s, w, n, e); center = la to lo },
-                    onPick = { id -> selected = all.firstOrNull { it.id == id } },
+                    onPick = { id ->
+                        if (id.startsWith("master:")) id.removePrefix("master:").toLongOrNull()?.let(onOpenMaster)
+                        else selected = all.firstOrNull { it.id == id }
+                    },
                 )
                 error?.let {
                     Surface(
@@ -530,6 +546,17 @@ private fun addLayers(style: Style, dark: Boolean) {
 private fun showMe(m: MapLibreMap, lat: Double, lon: Double) {
     m.style?.getSourceAs<GeoJsonSource>(SRC_ME)?.setGeoJson(Feature.fromGeometry(Point.fromLngLat(lon, lat)))
 }
+
+private fun masterFeature(m: com.avtojournal.data.Master): Feature =
+    Feature.fromGeometry(Point.fromLngLat(m.lon ?: 0.0, m.lat ?: 0.0)).apply {
+        addStringProperty("id", "master:${m.id}")
+        addStringProperty("kind", "car_repair")
+        addStringProperty("img", MapIcons.imageId("car_repair", true))
+        addBooleanProperty("mine", true)
+        addBooleanProperty("dim", false)
+        addBooleanProperty("priced", false)
+        addStringProperty("label", "${m.name.take(24)} · запись")
+    }
 
 private fun feature(p: MapPlace, mine: List<Place>, records: List<CarRecord>, vehicle: Vehicle?, currency: String): Feature {
     val local = MapLogic.linkedPlace(p, mine)

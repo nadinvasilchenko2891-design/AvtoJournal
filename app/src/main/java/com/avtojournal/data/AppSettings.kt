@@ -174,6 +174,10 @@ class AppSettings(context: Context) {
     fun borderState(vehicleId: String): String? = prefs.getString("border.$vehicleId", null)
     fun setBorderState(vehicleId: String, v: String?) { prefs.edit().putString("border.$vehicleId", v).apply() }
 
+    /** Отметки мастеров «Готово», уже перенесённые в журнал (booking:ID). */
+    val importedBookings: Set<String> get() = prefs.getStringSet("masters.imported", emptySet()) ?: emptySet()
+    fun markImported(key: String) { prefs.edit().putStringSet("masters.imported", importedBookings + key).apply() }
+
     /** Последняя открытая машина — для виджета и ярлыков. */
     var lastVehicleId: String?
         get() = prefs.getString("last_vehicle", null)

@@ -118,6 +118,8 @@ fun AppNavHost(
                 onAskParts = { w -> nav.navigate(Routes.partsAsk(id, w)) },
                 onOpenPartsRequest = { r -> nav.navigate(Routes.partsRequest(id, r)) },
                 onMasters = { nav.navigate(Routes.masters(id)) },
+                onOpenMaster = { mid -> nav.navigate(Routes.master(id, mid)) },
+                onOpenBooking = { bid -> nav.navigate(Routes.booking(id, bid)) },
             )
         }
         composable(Routes.MASTERS) { entry ->
