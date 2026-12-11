@@ -19,6 +19,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.CarRepair
+import androidx.compose.material.icons.filled.EventAvailable
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.CurrencyExchange
 import androidx.compose.material.icons.filled.Notifications
@@ -391,6 +395,10 @@ fun SettingsScreen(onBack: () -> Unit, onDirectories: () -> Unit = {}, onTelegra
                 }
             }
 
+            // ======= Уведомления в Telegram (если подключена «Копия в Telegram») =======
+            val tgLinked by c.settings.tgName.collectAsStateWithLifecycle()
+            if (tgLinked != null) TelegramNotifyGroup()
+
             // ======= Защита и общие =======
             GroupHeader("Защита и общие")
             GroupCard {
@@ -585,6 +593,43 @@ private fun CloudConfigCard(p: CloudProvider, vm: SettingsViewModel, enabled: Bo
     }
 }
 
+
+/** Что присылать в Telegram: настройки хранятся на сервере (он и отправляет). */
+@Composable
+private fun TelegramNotifyGroup() {
+    val c = com.avtojournal.ui.LocalAppContainer.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val api = remember { com.avtojournal.data.MastersApi() }
+    var p by remember { mutableStateOf<com.avtojournal.data.NotifyPrefs?>(null) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        p = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { api.prefs(c.settings.tgDeviceId, c.settings.tgSecret) }.getOrNull() }
+    }
+    fun set(parts: Boolean? = null, masters: Boolean? = null, reminders: Boolean? = null) {
+        scope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { api.setPrefs(parts, masters, reminders, c.settings.tgDeviceId, c.settings.tgSecret) }
+            }.onSuccess { p = it }.onFailure { android.widget.Toast.makeText(ctx, it.message, android.widget.Toast.LENGTH_LONG).show() }
+        }
+    }
+    val pp = p ?: return
+    GroupHeader("Уведомления в Telegram")
+    GroupCard {
+        SwitchSettingRow(Icons.Filled.Storefront, Color(0xFF7C3AED), "Ответы магазинов", "предложения и «деталь пришла»", pp.parts) { set(parts = it) }
+        SwitchSettingRow(Icons.Filled.CarRepair, Color(0xFFF97316), "Запись к мастеру", "ответы мастера и напоминания", pp.masters) { set(masters = it) }
+        SwitchSettingRow(Icons.Filled.EventAvailable, Color(0xFF2563EB), "Напоминания о ТО и документах", "дублем в Telegram — доходят всегда", pp.reminders) { set(reminders = it) }
+        SettingRow(
+            Icons.Filled.PhoneAndroid, "Номер для мастеров",
+            if (pp.phone.isNotBlank()) "${pp.phone} · подтверждён через Telegram" else "подтвердить через Telegram",
+            color = Color(0xFF0D9488),
+        ) {
+            scope.launch {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { api.askPhone(c.settings.tgDeviceId, c.settings.tgSecret) } }
+                android.widget.Toast.makeText(ctx, "Откройте Telegram и нажмите «Поделиться номером»", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+}
 
 /** Строка-переключатель в том же виде, что и остальные: цветной значок, название, подпись. */
 @Composable

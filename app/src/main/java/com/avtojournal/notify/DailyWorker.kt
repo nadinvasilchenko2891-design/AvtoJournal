@@ -123,6 +123,10 @@ class DailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             if (lines.isNotEmpty()) {
                 Notifier.showService(app, v.id, v.name, lines)
                 keys.forEach { s.setNotified(it, t) }
+                // дублем в Telegram — доходит, даже если телефон «усыпил» приложение (если подключено и включено)
+                if (s.tgName.value != null) runCatching {
+                    com.avtojournal.data.MastersApi().forwardReminder("${v.name}: " + lines.joinToString("; "), s.tgDeviceId, s.tgSecret)
+                }
             }
 
             // --- просьба обновить пробег ---

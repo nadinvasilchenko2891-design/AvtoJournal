@@ -88,6 +88,16 @@ class AppSettings(context: Context) {
         _partsEnabled.value = f.enabled; _partsPilot.value = f.pilot
         partsCity = f.city.ifBlank { partsCity }; partsShops = f.shops
     }
+    // ---------- запись к мастеру ----------
+    private val _mastersEnabled = bool("masters.enabled", false)
+    val mastersEnabled: StateFlow<Boolean> = _mastersEnabled.asStateFlow()
+    private val _mastersPilot = bool("masters.pilot", true)
+    val mastersPilot: StateFlow<Boolean> = _mastersPilot.asStateFlow()
+    fun setMastersFeature(f: com.avtojournal.data.MastersFeature) {
+        prefs.edit().putBoolean("masters.enabled", f.enabled).putBoolean("masters.pilot", f.pilot).apply()
+        _mastersEnabled.value = f.enabled; _mastersPilot.value = f.pilot
+    }
+
     /** Имя и телефон для «Беру — отложите» (магазин видит только выбранный). */
     var partsName: String
         get() = prefs.getString("parts.name", "") ?: ""

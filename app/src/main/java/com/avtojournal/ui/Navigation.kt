@@ -32,6 +32,12 @@ object Routes {
     fun partsAsk(vehicleId: String, what: String? = null) =
         "parts_ask/$vehicleId" + (what?.let { "?what=" + android.net.Uri.encode(it) } ?: "")
     fun partsRequest(vehicleId: String, rid: Long) = "parts_request/$vehicleId/$rid"
+    const val MASTERS = "masters/{vehicleId}"
+    const val MASTER = "master/{vehicleId}/{mid}"
+    const val BOOKING = "booking/{vehicleId}/{bid}"
+    fun masters(vehicleId: String) = "masters/$vehicleId"
+    fun master(vehicleId: String, mid: Long) = "master/$vehicleId/$mid"
+    fun booking(vehicleId: String, bid: Long) = "booking/$vehicleId/$bid"
 
     fun vehicle(id: String) = "vehicle/$id"
     fun vehicleEdit(id: String? = null, focus: String? = null) =
@@ -111,7 +117,26 @@ fun AppNavHost(
                 onNavSettings = { nav.navigate(Routes.NAV_SETTINGS) },
                 onAskParts = { w -> nav.navigate(Routes.partsAsk(id, w)) },
                 onOpenPartsRequest = { r -> nav.navigate(Routes.partsRequest(id, r)) },
+                onMasters = { nav.navigate(Routes.masters(id)) },
             )
+        }
+        composable(Routes.MASTERS) { entry ->
+            val vid = entry.arguments?.getString("vehicleId")!!
+            com.avtojournal.ui.masters.MastersScreen(
+                vehicleId = vid, onBack = { nav.popBackStack() },
+                onMaster = { nav.navigate(Routes.master(vid, it)) }, onBooking = { nav.navigate(Routes.booking(vid, it)) },
+            )
+        }
+        composable(Routes.MASTER) { entry ->
+            val vid = entry.arguments?.getString("vehicleId")!!
+            com.avtojournal.ui.masters.MasterScreen(
+                vehicleId = vid, masterId = entry.arguments?.getString("mid")!!.toLong(), onBack = { nav.popBackStack() },
+                onBooked = { bid -> nav.popBackStack(); nav.navigate(Routes.booking(vid, bid)) },
+            )
+        }
+        composable(Routes.BOOKING) { entry ->
+            val vid = entry.arguments?.getString("vehicleId")!!
+            com.avtojournal.ui.masters.BookingScreen(vehicleId = vid, bookingId = entry.arguments?.getString("bid")!!.toLong(), onBack = { nav.popBackStack() })
         }
         composable(Routes.PARTS_ASK, arguments = listOf(optional("what"))) { entry ->
             val vid = entry.arguments?.getString("vehicleId")!!

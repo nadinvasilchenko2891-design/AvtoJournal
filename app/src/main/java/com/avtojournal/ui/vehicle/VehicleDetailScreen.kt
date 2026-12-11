@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CarRepair
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -77,6 +78,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.LaunchedEffect
 import com.avtojournal.data.CarDocument
 import com.avtojournal.data.CarRecord
 import com.avtojournal.data.DAY_MS
@@ -117,6 +119,7 @@ fun VehicleDetailScreen(
     onNavSettings: () -> Unit,
     onAskParts: (String?) -> Unit = {},
     onOpenPartsRequest: (Long) -> Unit = {},
+    onMasters: () -> Unit = {},
 ) {
     val container = LocalAppContainer.current
     val vm = appViewModel { VehicleDetailViewModel(it.repository, vehicleId) }
@@ -185,6 +188,15 @@ fun VehicleDetailScreen(
         onBack()
     }
     androidx.activity.compose.BackHandler(enabled = true) { goBack() }
+    // что включено на сервере (магазины, мастера) — тихо, без ошибок на экране
+    val mastersOn by container.settings.mastersEnabled.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { com.avtojournal.data.MastersApi().features() }.onSuccess {
+                container.settings.setPartsFeature(it.parts); container.settings.setMastersFeature(it.masters)
+            }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -342,6 +354,10 @@ fun VehicleDetailScreen(
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
         ) {
             Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(bottom = 24.dp)) {
+                if (mastersOn) {
+                    MenuHeader("Сервис")
+                    MenuRow(Icons.Filled.CarRepair, "Записаться к мастеру", tile = androidx.compose.ui.graphics.Color(0xFFF97316)) { menu = false; onMasters() }
+                }
                 val others = CarSection.entries.filter { it !in slots && it != CarSection.MENU }
                 others.groupBy { it.group }.forEach { (g, list) ->
                     MenuHeader(g)
