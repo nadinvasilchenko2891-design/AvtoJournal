@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import hashlib
 import hmac
 import html
@@ -914,6 +915,22 @@ MODE_BUTTONS = [[{"text": "Только заявки", "callback_data": "mt:mode
                 [{"text": "Почасово", "callback_data": "mt:mode:hourly"}]]
 
 
+_CB_MSG: contextvars.ContextVar = contextvars.ContextVar("cb_msg", default=None)
+
+
+async def _redraw(chat_id: int, text: str, buttons: list) -> None:
+    """Переключатели (✓) — правим то же сообщение, а не шлём новое."""
+    api = telegram.api()
+    mid = _CB_MSG.get()
+    if mid:
+        try:
+            await api.edit_text(chat_id, mid, text, buttons)
+            return
+        except Exception as e:
+            log.info("Не удалось обновить сообщение: %s", e)
+    await api.send_buttons(chat_id, text, buttons)
+
+
 async def _start_master(c, chat_id: int, code: str) -> None:
     api = telegram.api()
     m = await c.fetchrow("SELECT * FROM masters WHERE chat_id=$1", chat_id)
@@ -978,7 +995,7 @@ async def _reg_callback(c, m, data: str, cid: str) -> None:
         sel = [x for x in sel if x != k] if k in sel else sel + [k]
         await c.execute("UPDATE masters SET specs=$2 WHERE id=$1", m["id"], sel)
         await api.answer_callback(cid, "")
-        await api.send_buttons(m["chat_id"], "Отмечено: " + (", ".join(SPECS[x] for x in sel) or "ничего"), specs_buttons(sel))
+        await _redraw(m["chat_id"], "Что делаете? Отметьте и нажмите «Готово».\nОтмечено: " + (", ".join(SPECS[x] for x in sel) or "ничего"), specs_buttons(sel))
     elif data == "mt:spd" and m["reg_step"] == "specs":
         if not m["specs"]:
             await api.answer_callback(cid, "Отметьте хотя бы одно")
@@ -1122,6 +1139,7 @@ async def handle_callback(c, cq: dict) -> bool:
     api = telegram.api()
     cid = cq.get("id", "")
     who = (cq.get("from") or {}).get("id")
+    _CB_MSG.set((cq.get("message") or {}).get("message_id"))
     if data.startswith("ms:"):
         if not is_admin(who):
             await api.answer_callback(cid, "Только для владельца")
@@ -1635,7 +1653,7 @@ def parse_done_lines(text: str) -> list[dict]:
     return out
 
 
-async def done_ticks(c, m, bid: int, sel: list[int]) -> None:
+async def done_ticks(c, m, bid: int, sel: list[int], redraw: bool = False) -> None:
     b = await c.fetchrow("SELECT * FROM bookings WHERE id=$1 AND master_id=$2", bid, m["id"])
     if b is None:
         return
@@ -1643,7 +1661,8 @@ async def done_ticks(c, m, bid: int, sel: list[int]) -> None:
     items = items_of(b) + extras
     rows = [[{"text": ("✓ " if i in sel else "") + it[:30], "callback_data": f"dn:t:{bid}:{i}"}] for i, it in enumerate(items[:8])]
     rows.append([{"text": "Дальше →", "callback_data": f"dn:n:{bid}"}])
-    await _to_master(m, f"🏁 <b>{html.escape(car_line(b))} — готово?</b>\nОтметьте, что сделали — водителю придёт запись в журнал.", rows)
+    text = f"🏁 <b>{html.escape(car_line(b))} — готово?</b>\nОтметьте, что сделали — водителю придёт запись в журнал."
+    await (_redraw(m["chat_id"], text, rows) if redraw else _to_master(m, text, rows))
 
 
 async def finish_done(c, m, st: dict, odometer: int | None) -> None:
@@ -1768,7 +1787,7 @@ async def build2_callback(c, m, data: str, cid: str) -> bool:
             await _to_master(m, "Что меняли и сколько всего? Одним сообщением:\n<b>стойка стабилизатора 650, антифриз 1200, работа 1600</b>\nили «пропустить»")
             return True
         await c.execute("UPDATE masters SET await_state=$2::jsonb WHERE id=$1", m["id"], json.dumps(st))
-        await done_ticks(c, m, bid, st["sel"])
+        await done_ticks(c, m, bid, st["sel"], redraw=p[1] == "t")
         return True
     return False
 

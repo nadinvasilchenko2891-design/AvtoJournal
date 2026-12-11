@@ -133,8 +133,10 @@ def register_master(cl, fake, tg):
     code = fake.last(ADMIN).split("start=master_")[1].strip()
     say(cl, tg, MASTER, f"/start master_{code}")
     say(cl, tg, MASTER, "Сергей · СТО «Мотор»")
+    n = len(fake.buttons)
     press(cl, tg, MASTER, "mt:sp:chassis")
     press(cl, tg, MASTER, "mt:sp:engine")
+    assert len(fake.buttons) == n  # галочки правят то же сообщение, новых не шлём
     press(cl, tg, MASTER, "mt:spd")
     say(cl, tg, MASTER, location={"latitude": 45.35, "longitude": 28.84})
     say(cl, tg, MASTER, "ул. Болградская, 12")
