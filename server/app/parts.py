@@ -21,6 +21,7 @@ import html
 import io
 import logging
 import os
+import json
 import re
 import secrets
 from decimal import Decimal
@@ -287,6 +288,11 @@ def _rows_from_file(filename: str, content: bytes) -> list[list]:
 
 
 def parse_prices(filename: str, content: bytes) -> list[dict]:
+    return parse_prices_ex(filename, content)[0]
+
+
+def parse_prices_ex(filename: str, content: bytes) -> tuple[list[dict], list[str]]:
+    """Строки прайса и пропущенные строки (без цены или без названия/артикула) — для кабинета."""
     rows = _rows_from_file(filename, content)
     # ищем строку заголовков среди первых 30
     cols: dict[str, int] = {}
@@ -307,6 +313,7 @@ def parse_prices(filename: str, content: bytes) -> list[dict]:
     if not cols:
         raise PartsError(400, "Не нашёл колонки. Нужна строка заголовков: «Артикул», «Наименование», «Цена» (и по желанию «Бренд», «Остаток»)")
     out = []
+    skipped: list[str] = []
     for r in rows[start:]:
         def g(k):
             j = cols.get(k)
@@ -315,6 +322,8 @@ def parse_prices(filename: str, content: bytes) -> list[dict]:
         name = " ".join(str(g("name") or "").split())[:200]
         art = " ".join(str(g("article") or "").split())[:60]
         if not price or price <= 0 or (not name and not art):
+            if any(str(x or "").strip() for x in r):
+                skipped.append(" · ".join(str(x).strip() for x in r if str(x or "").strip())[:120])
             continue
         cross = " ".join(dict.fromkeys(n for n in (norm_article(x) for x in re.split(r"[;,/|\n]+", str(g("cross") or ""))) if len(n) >= 4))
         out.append({
@@ -324,7 +333,7 @@ def parse_prices(filename: str, content: bytes) -> list[dict]:
         })
     if not out:
         raise PartsError(400, "В файле не нашлось строк с ценой")
-    return out[:100_000]
+    return out[:100_000], skipped
 
 
 async def save_prices(c: asyncpg.Connection, shop_id: int, items: list[dict]) -> int:
@@ -401,6 +410,8 @@ def request_buttons(rid: int, similar: list | None = None) -> list:
     ]]
     for p in similar or []:
         rows.append([{"text": f"📋 {money(p['price'])} · {price_note(p)[:40]}", "callback_data": f"pp:{rid}:{p['id']}"}])
+    from .cabinet import open_button
+    rows.append(open_button(f"r{rid}"))
     return rows
 
 
@@ -734,6 +745,8 @@ async def _registration(c, shop, msg: dict) -> None:
             edits.check_phone(phone)
             await c.execute("UPDATE shops SET phone=$2, reg_step=NULL WHERE id=$1", shop["id"], phone[:32])
             await api.send_message(chat_id, REG_DONE)
+            from .cabinet import set_menu
+            await set_menu(chat_id)
             if edits.admin_chat() and edits.admin_chat() != chat_id:
                 s = await c.fetchrow("SELECT * FROM shops WHERE id=$1", shop["id"])
                 await api.send_message(edits.admin_chat(), f"🏪 Подключился магазин: <b>{html.escape(s['name'])}</b>\n{html.escape(s['address'])} · {html.escape(s['phone'])}")
@@ -830,9 +843,12 @@ async def _shop_document(c, shop, msg: dict) -> None:
         return
     try:
         content = await api.download(doc["file_id"])
-        items = parse_prices(name, content)
+        items, skipped = parse_prices_ex(name, content)
         n = await save_prices(c, shop["id"], items)
-        await api.send_message(chat_id, f"📎 Принято {n} позиций. По точному артикулу отвечаю водителям сам. Обновляйте раз в неделю — напомню в понедельник.")
+        await c.execute("UPDATE shops SET prices_skipped=$2, prices_skipped_rows=$3::jsonb WHERE id=$1", shop["id"], len(skipped), json.dumps(skipped[:50], ensure_ascii=False))
+        from .cabinet import open_button
+        await api.send_buttons(chat_id, f"📎 Принято {n} позиций" + (f", пропущено {len(skipped)} (без цены или названия)" if skipped else "") +
+                               ". По точному артикулу отвечаю водителям сам. Обновляйте раз в неделю — напомню в понедельник.", [open_button("prices", "🗂 Мой прайс в кабинете")])
     except PartsError as e:
         await api.send_message(chat_id, e.message)
     except Exception as e:

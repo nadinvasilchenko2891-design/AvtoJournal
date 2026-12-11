@@ -724,6 +724,7 @@ def booking_buttons(bid: int) -> list:
     return [
         [{"text": "✅ Подтвердить", "callback_data": f"bk:c:{bid}"}, {"text": "📞 Перезвоню", "callback_data": f"bk:r:{bid}"}],
         [{"text": "🕒 Другое время", "callback_data": f"bk:p:{bid}"}, {"text": "❌ Занят", "callback_data": f"bk:x:{bid}"}],
+        [{"text": "🗂 Открыть в кабинете", "web_app": {"url": telegram.public_url() + f"/mini/cabinet#b{bid}"}}],
     ]
 
 
@@ -853,6 +854,13 @@ async def handle_admin(c, chat_id: int, text: str) -> bool:
         await c.execute("INSERT INTO master_invites (code) VALUES ($1)", code)
         await api.send_message(chat_id, "Ссылка для мастера (одноразовая) — перешлите ему:\n"
                                         f"https://t.me/{telegram.bot_username()}?start=master_{code}")
+        return True
+    if text.startswith("/cabinet_menu"):
+        from .cabinet import set_menu
+        chats = [r["chat_id"] for r in await c.fetch("SELECT chat_id FROM masters WHERE reg_step IS NULL UNION SELECT chat_id FROM shops WHERE reg_step IS NULL")]
+        for ch in chats:
+            await set_menu(ch)
+        await api.send_message(chat_id, f"Кнопка «Кабинет» поставлена партнёрам: {len(chats)}")
         return True
     if text.startswith("/masters"):
         arg = text.split(maxsplit=1)[1].strip().lower() if len(text.split()) > 1 else ""
@@ -987,6 +995,8 @@ async def _reg_callback(c, m, data: str, cid: str) -> None:
         await api.answer_callback(cid, "Готово")
         if first:
             await api.send_buttons(m["chat_id"], DONE, schedule_button())
+            from .cabinet import set_menu
+            await set_menu(m["chat_id"])
             if edits.admin_chat() and edits.admin_chat() != m["chat_id"]:
                 x = await c.fetchrow("SELECT * FROM masters WHERE id=$1", m["id"])
                 await api.send_message(edits.admin_chat(), f"🔧 Подключился мастер: <b>{html.escape(x['name'])}</b>\n{html.escape(x['address'])} · "
@@ -1362,7 +1372,8 @@ fetch("/v1/master/schedule",{headers:H}).then(async r=>{const j=await r.json();i
 # ======================= сборка 2: даты, задержки, «закончил / уехал», доп. работа, «сделано» =======================
 
 def work_buttons(bid: int) -> list:
-    return [[{"text": "➕ Нашли ещё работу", "callback_data": f"ex:new:{bid}"}, {"text": "🏁 Готово", "callback_data": f"dn:s:{bid}"}]]
+    return [[{"text": "➕ Нашли ещё работу", "callback_data": f"ex:new:{bid}"}, {"text": "🏁 Готово", "callback_data": f"dn:s:{bid}"}],
+            [{"text": "🗂 В кабинете", "web_app": {"url": telegram.public_url() + f"/mini/cabinet#b{bid}"}}]]
 
 
 DAY_BUTTONS = [[{"text": "⏱ Задерживаюсь", "callback_data": "dl:menu"}, {"text": "🏁 Закончил на сегодня", "callback_data": "fin:ask"}],

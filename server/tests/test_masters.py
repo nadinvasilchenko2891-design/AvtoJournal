@@ -394,3 +394,57 @@ def test_mini_days(env):
     assert r[2]["kind"] == "off"
     r = cl.post("/v1/master/days", headers={"X-Tg-Init": init}, json={"copy_week": True}).json()["items"]
     assert len(r) == 14
+
+
+# ---------------- кабинет ----------------
+
+@db_only
+def test_cabinet(env):
+    cl, fake, tg = env
+    assert cl.get("/v1/cab/me", headers={"X-Tg-Init": "bad"}).status_code == 401
+    assert "Кабинет" in cl.get("/mini/cabinet").text
+    register_master(cl, fake, tg)
+    register_shop(cl, fake, tg)
+    H = lambda u: {"X-Tg-Init": make_init(u)}
+    assert cl.get("/v1/cab/me", headers=H(SHOP)).json()["roles"] == ["shop"]
+    assert cl.get("/v1/cab/me", headers=H(MASTER)).json()["roles"] == ["master"]
+    assert cl.get("/v1/cab/me", headers=H(DRIVER)).json()["roles"] == ["driver"]
+    assert cl.get("/v1/cab/shop/week", headers=H(MASTER)).status_code == 403
+
+    # магазин: новый запрос → ответ из кабинета → второй вариант → «отвечено»
+    rid = cl.post("/v1/parts/requests", json={"what": "Шаровая опора левая"}, headers=DEV).json()["id"]
+    assert any(b.get("web_app") for row in fake.buttons[-1][2] for b in row)
+    new = cl.get("/v1/cab/shop/requests", params={"tab": "new"}, headers=H(SHOP)).json()["items"]
+    assert new[0]["id"] == rid
+    r = cl.post(f"/v1/cab/shop/request/{rid}/answer", json={"status": "have", "price": "1 250", "note": "Lemforder"}, headers=H(SHOP)).json()
+    assert r["mine"][0]["price"] == 1250.0 and r["can_add"]
+    r = cl.post(f"/v1/cab/shop/request/{rid}/answer", json={"status": "order", "price": 2350, "note": "VAG"}, headers=H(SHOP)).json()
+    assert [a["variant"] for a in r["mine"]] == [1, 2]
+    assert cl.get("/v1/cab/shop/requests", params={"tab": "answered"}, headers=H(SHOP)).json()["items"][0]["id"] == rid
+    assert cl.post(f"/v1/cab/shop/request/{rid}/answer", json={"status": "have", "price": "abc"}, headers=H(SHOP)).status_code == 400
+    w = cl.get("/v1/cab/shop/week", headers=H(SHOP)).json()
+    assert w["got"] == 1 and w["answered"] == 1
+    pr = cl.get("/v1/cab/shop/prices", params={"q": "фильтр"}, headers=H(SHOP)).json()
+    assert pr["count"] == 0 and pr["found"] == []
+    p = cl.post("/v1/cab/shop/profile", json={"active": False}, headers=H(SHOP)).json()
+    assert p["active"] is False and p["name"]
+
+    # мастер: записи, ждут ответа, запись целиком, неделя
+    mid = cl.get("/v1/masters", headers=DEV).json()["items"][0]["id"]
+    today = masters.kyiv_now().date().isoformat()
+    bid = cl.post("/v1/bookings", json={"master_id": mid, "items": ["ТО"], "date": today, "part": "pm",
+                                        "phone": "+380 67 000 00 12", "vehicle": "car-A", "car": CAR}, headers=DEV).json()["id"]
+    j = cl.get("/v1/cab/master/bookings", params={"tab": "pending"}, headers=H(MASTER)).json()
+    assert j["pending"] == 1 and j["items"][0]["id"] == bid
+    press(cl, tg, MASTER, f"bk:c:{bid}")
+    j = cl.get("/v1/cab/master/bookings", params={"tab": "today"}, headers=H(MASTER)).json()
+    assert j["items"][0]["state"] == "confirmed"
+    one = cl.get(f"/v1/cab/master/booking/{bid}", headers=H(MASTER)).json()
+    assert one["history"] == [] and one["items"] == ["ТО"]
+    assert "Предупредил" in cl.post("/v1/cab/master/action", json={"action": "delay", "minutes": 30}, headers=H(MASTER)).json()["text"]
+    assert cl.get("/v1/cab/master/week", headers=H(MASTER)).json()["got"] == 1
+    assert cl.post("/v1/cab/master/profile", json={"phone": "+380 67 999"}, headers=H(MASTER)).json()["phone"] == "+380 67 999"
+
+    # водитель: только чтение
+    d = cl.get("/v1/cab/driver", headers=H(DRIVER)).json()
+    assert d["requests"][0]["id"] == rid and d["bookings"][0]["id"] == bid

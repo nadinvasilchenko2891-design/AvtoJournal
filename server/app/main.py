@@ -15,7 +15,7 @@ import os
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from pydantic import BaseModel
 
-from . import db, edits, masters, parts, telegram
+from . import cabinet, db, edits, masters, parts, telegram
 from .osm import FUELS, KINDS, SERVICES
 
 VERSION = "0.7.0"
@@ -33,6 +33,7 @@ async def lifespan(app: FastAPI):
             await c.execute(edits.SCHEMA)
             await c.execute(parts.SCHEMA)
             await c.execute(masters.SCHEMA)
+            await c.execute(cabinet.SCHEMA)
     if telegram.token() and os.environ.get("TG_SET_WEBHOOK", "1") != "0":
         try:
             res = await telegram.api().set_webhook(telegram.public_url() + "/tg/webhook", telegram.webhook_secret())
@@ -627,3 +628,97 @@ async def mini_days_set(body: dict, x_tg_init: str | None = Header(None)):
             return {"items": await masters.mini_set_day(c, m, body)}
         except masters.MasterError as e:
             _merr(e)
+
+
+# ---------- кабинет партнёра и водителя (мини-приложение /mini/cabinet) ----------
+
+@app.get("/mini/cabinet")
+async def mini_cabinet():
+    from fastapi.responses import HTMLResponse
+    from .cabinet_html import HTML
+    return HTMLResponse(HTML)
+
+
+async def _cab(fn, *args):
+    async with app.state.pool.acquire() as c:
+        try:
+            return await fn(c, *args)
+        except cabinet.CabError as e:
+            raise HTTPException(e.status, e.message)
+        except masters.MasterError as e:
+            _merr(e)
+
+
+@app.get("/v1/cab/me")
+async def cab_me(x_tg_init: str | None = Header(None)):
+    return await _cab(cabinet.me, x_tg_init or "")
+
+
+@app.get("/v1/cab/shop/requests")
+async def cab_shop_requests(tab: str = Query("new", max_length=16), x_tg_init: str | None = Header(None)):
+    return {"items": await _cab(cabinet.shop_requests, x_tg_init or "", tab)}
+
+
+@app.get("/v1/cab/shop/request/{rid}")
+async def cab_shop_request(rid: int, x_tg_init: str | None = Header(None)):
+    return await _cab(cabinet.shop_request, x_tg_init or "", rid)
+
+
+@app.post("/v1/cab/shop/request/{rid}/answer")
+async def cab_shop_answer(rid: int, body: dict, x_tg_init: str | None = Header(None)):
+    return await _cab(cabinet.shop_answer, x_tg_init or "", rid, body)
+
+
+@app.get("/v1/cab/shop/prices")
+async def cab_shop_prices(q: str = Query("", max_length=60), x_tg_init: str | None = Header(None)):
+    return await _cab(cabinet.shop_prices, x_tg_init or "", q)
+
+
+@app.get("/v1/cab/shop/week")
+async def cab_shop_week(x_tg_init: str | None = Header(None)):
+    return await _cab(cabinet.shop_week, x_tg_init or "")
+
+
+@app.get("/v1/cab/shop/profile")
+async def cab_shop_profile(x_tg_init: str | None = Header(None)):
+    return await _cab(cabinet.shop_profile, x_tg_init or "", None)
+
+
+@app.post("/v1/cab/shop/profile")
+async def cab_shop_profile_set(body: dict, x_tg_init: str | None = Header(None)):
+    return await _cab(cabinet.shop_profile, x_tg_init or "", body)
+
+
+@app.get("/v1/cab/master/bookings")
+async def cab_master_bookings(tab: str = Query("today", max_length=16), x_tg_init: str | None = Header(None)):
+    return await _cab(cabinet.master_bookings, x_tg_init or "", tab)
+
+
+@app.get("/v1/cab/master/booking/{bid}")
+async def cab_master_booking(bid: int, x_tg_init: str | None = Header(None)):
+    return await _cab(cabinet.master_booking, x_tg_init or "", bid)
+
+
+@app.post("/v1/cab/master/action")
+async def cab_master_action(body: dict, x_tg_init: str | None = Header(None)):
+    return await _cab(cabinet.master_action, x_tg_init or "", body)
+
+
+@app.get("/v1/cab/master/week")
+async def cab_master_week(x_tg_init: str | None = Header(None)):
+    return await _cab(cabinet.master_week, x_tg_init or "")
+
+
+@app.get("/v1/cab/master/profile")
+async def cab_master_profile(x_tg_init: str | None = Header(None)):
+    return await _cab(cabinet.master_profile, x_tg_init or "", None)
+
+
+@app.post("/v1/cab/master/profile")
+async def cab_master_profile_set(body: dict, x_tg_init: str | None = Header(None)):
+    return await _cab(cabinet.master_profile, x_tg_init or "", body)
+
+
+@app.get("/v1/cab/driver")
+async def cab_driver(x_tg_init: str | None = Header(None)):
+    return await _cab(cabinet.driver, x_tg_init or "")
