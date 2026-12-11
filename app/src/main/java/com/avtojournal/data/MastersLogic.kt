@@ -35,7 +35,7 @@ import java.net.URL
 @Serializable data class MasterRec(val id: Long, val text: String, val price: Double? = null, val master_id: Long, val master: String = "", val created_at: Long = 0)
 @Serializable private data class MasterRecs(val items: List<MasterRec> = emptyList())
 @Serializable private data class ExtraAnswer(val answer: String)
-@Serializable private data class RateBody(val stars: Int? = null, val price_ok: Boolean? = null)
+@Serializable private data class VisitRateBody(val stars: Int? = null, val price_ok: Boolean? = null)
 @Serializable private data class Bookings(val items: List<Booking> = emptyList())
 
 @Serializable data class BookingBody(
@@ -152,7 +152,7 @@ class MastersApi(private val base: String = "https://api.avtojournal.shop") {
         call("POST", "/v1/extras/$eid/answer", id, s, json.encodeToString(ExtraAnswer.serializer(), ExtraAnswer(answer)))
     }
     fun rate(bid: Long, stars: Int?, priceOk: Boolean?, id: String, s: String) {
-        call("POST", "/v1/bookings/$bid/rate", id, s, json.encodeToString(RateBody.serializer(), RateBody(stars, priceOk)))
+        call("POST", "/v1/bookings/$bid/rate", id, s, json.encodeToString(VisitRateBody.serializer(), VisitRateBody(stars, priceOk)))
     }
     fun forwardReminder(text: String, id: String, s: String) {
         call("POST", "/v1/notify/reminder", id, s, json.encodeToString(ReminderBody.serializer(), ReminderBody(text)))
