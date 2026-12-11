@@ -452,3 +452,21 @@ def test_cabinet(env):
     # водитель: только чтение
     d = cl.get("/v1/cab/driver", headers=H(DRIVER)).json()
     assert d["requests"][0]["id"] == rid and d["bookings"][0]["id"] == bid
+
+
+@db_only
+def test_same_chat_master_and_shop(env):
+    """Один Telegram — и мастер, и магазин: цены, прайс и роли в кабинете не путаются."""
+    cl, fake, tg = env
+    register_shop(cl, fake, tg, chat=MASTER)
+    register_master(cl, fake, tg)
+    assert cl.get("/v1/cab/me", headers={"X-Tg-Init": make_init(MASTER)}).json()["roles"] == ["shop", "master"]
+    rid = cl.post("/v1/parts/requests", json={"what": "Колодки передние"}, headers=DEV).json()["id"]
+    press(cl, tg, MASTER, f"pa:h:{rid}")
+    say(cl, tg, MASTER, "1250 Bosch")
+    assert any(a["price"] == 1250 for a in cl.get(f"/v1/parts/requests/{rid}", headers=DEV).json()["answers"])
+    say(cl, tg, MASTER, "пн-пт 9-18")          # график мастера по-прежнему понимается
+    assert "Записал" in fake.buttons[-1][1]
+    fake.files["F9"] = "Артикул;Наименование;Цена\nA1;Фильтр;100\n".encode()
+    say(cl, tg, MASTER, document={"file_id": "F9", "file_name": "p.csv", "file_size": 50})
+    assert "Принято 1" in fake.last(MASTER)

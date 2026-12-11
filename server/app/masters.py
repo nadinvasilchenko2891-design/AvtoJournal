@@ -1003,39 +1003,39 @@ async def _reg_callback(c, m, data: str, cid: str) -> None:
                                        + ", ".join(SPECS.get(s, s) for s in x["specs"]))
 
 
-async def _master_text(c, m, msg: dict) -> None:
+async def _master_text(c, m, msg: dict, also_shop: bool = False) -> bool:
     api = telegram.api()
     text = (msg.get("text") or "").strip()
     st = m["await_state"]
     st = st if isinstance(st, dict) else (json.loads(st) if st else None)
     if st and st.get("kind") not in (None, "time", "wk", "extra_photo") or (st and st.get("kind") == "extra_photo" and msg.get("photo")):
         if await build2_text(c, m, st, text, msg):
-            return
+            return True
     if st and st.get("kind") == "time":
         t = hm(text.replace(".", ":"))
         if t is None:
             await api.send_message(m["chat_id"], "Напишите время так: <b>15:30</b>")
-            return
+            return True
         await c.execute("UPDATE masters SET await_state=NULL WHERE id=$1", m["id"])
         await set_time(c, m, int(st["bid"]), datetime.strptime(st["date"], "%Y%m%d").date(), fmt_hm(t), st["action"])
-        return
+        return True
     low = text.lower()
     if low.startswith("/pause"):
         await c.execute("UPDATE masters SET active=false WHERE id=$1", m["id"])
         await api.send_message(m["chat_id"], "Пауза: водители вас не видят. Вернуть — /resume")
-        return
+        return True
     if low.startswith("/resume"):
         await c.execute("UPDATE masters SET active=true WHERE id=$1", m["id"])
         await api.send_message(m["chat_id"], "Снова принимаю заявки ✅")
-        return
+        return True
     if low.startswith(("/schedule", "/grafik", "график")):
         await api.send_buttons(m["chat_id"], "Обычная неделя:\n" + week_summary(m), schedule_button())
-        return
+        return True
     if low.startswith("/today") or low == "сегодня":
         await send_day(c, m, kyiv_now().date())
-        return
+        return True
     if await build2_text(c, m, None, text, msg):
-        return
+        return True
     # строки графика: «пн-чт 10-18», «обед 13-14» — можно несколько строк сразу
     changes = [parse_week_text(line) for line in re.split(r"[\n;,]+", text) if line.strip()]
     if changes and all(changes):
@@ -1055,7 +1055,9 @@ async def _master_text(c, m, msg: dict) -> None:
         await c.execute("UPDATE masters SET week=$2::jsonb, lunch_from=$3, lunch_to=$4 WHERE id=$1", m["id"], json.dumps(week), lf, lt)
         m2 = await c.fetchrow("SELECT * FROM masters WHERE id=$1", m["id"])
         await api.send_buttons(m["chat_id"], "Записал ✅ Обычная неделя:\n" + week_summary(m2), schedule_button())
-        return
+        return True
+    if also_shop:
+        return False
     await api.send_buttons(
         m["chat_id"],
         "Заявки водителей приходят сюда сами.\nГрафик — кнопка ниже или сообщением: <b>пн-чт 10-18</b>, <b>обед 13-14</b>, "
@@ -1063,6 +1065,7 @@ async def _master_text(c, m, msg: dict) -> None:
         "Записи на сегодня, «задерживаюсь», «закончил» — /today · пауза — /pause",
         schedule_button(),
     )
+    return True
 
 
 async def handle_update(c, upd: dict) -> bool:
@@ -1095,8 +1098,21 @@ async def handle_update(c, upd: dict) -> bool:
         return True
     if text.startswith("/") and not text.startswith(("/pause", "/resume", "/schedule", "/today", "/grafik")):
         return False
-    await _master_text(c, m, msg)
-    return True
+    # один чат может быть и мастером, и магазином: магазину отдаём прайсы, ответы с ценой и всё, что мастер не понял
+    shop = await c.fetchrow("SELECT * FROM shops WHERE chat_id=$1 AND reg_step IS NULL", chat_id)
+    if shop is not None:
+        st = m["await_state"]
+        st = st if isinstance(st, dict) else (json.loads(st) if st else None)
+        if msg.get("document") or (not st and shop["await_request"]):
+            return False
+        if text.lower().startswith(("/pause", "/resume")):
+            on = text.lower().startswith("/resume")
+            await c.execute("UPDATE masters SET active=$2 WHERE id=$1", m["id"], on)
+            await c.execute("UPDATE shops SET active=$2 WHERE id=$1", shop["id"], on)
+            await telegram.api().send_message(chat_id, "Снова принимаю заявки и запросы ✅" if on else
+                                              "Пауза: не присылаю ни заявки к мастеру, ни запросы запчастей. Вернуть — /resume")
+            return True
+    return await _master_text(c, m, msg, shop is not None)
 
 
 async def handle_callback(c, cq: dict) -> bool:
