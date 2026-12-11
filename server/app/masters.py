@@ -288,7 +288,9 @@ def availability(m, taken: list, start: date, days: int = 7, now_min: int | None
             for p in ("am", "pm"):
                 free = cap[p] - sum(1 for x in busy if x == p)
                 a, b = sp[p]
-                if b <= cutoff or a >= w["to"] or (_busy_at(w, a, b) and all(_busy_at(w, t, t + 30) for t in range(a, b, 30))):
+                st_, en_ = max(a, cutoff), min(b, w["to"])
+                left = [t for t in range(st_ - st_ % 30 + (30 if st_ % 30 else 0), en_, 30) if t + 30 <= en_ and not _busy_at(w, t, t + 30)]
+                if en_ - st_ < 60 or len(left) < 2:
                     free = 0
                 item["parts"].append({"key": p, "title": ("Утро" if p == "am" else "После обеда") + f" · {fmt_hm(a)}–{fmt_hm(b)}", "free": max(0, free)})
         else:
