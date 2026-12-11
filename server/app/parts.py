@@ -576,7 +576,10 @@ async def choose(c: asyncpg.Connection, answer_id: int, device_id: str, name: st
             f"Водитель: {html.escape(who)}\nЗаберёт {until}"
         )
         try:
-            await telegram.api().send_buttons(shop["chat_id"], text, [[{"text": "✅ Продано", "callback_data": f"ps:{answer_id}"}]])
+            btns = [{"text": "✅ Продано", "callback_data": f"ps:{answer_id}"}]
+            if a["status"] == "order":
+                btns.insert(0, {"text": "📦 Пришло", "callback_data": f"pr:{answer_id}"})
+            await telegram.api().send_buttons(shop["chat_id"], text, [btns])
         except Exception as ex:
             log.warning("Магазин %s: не отправилось «выбрали»: %s", shop["id"], ex)
     return {"ok": True, "shop": {"name": shop["name"], "address": shop["address"], "phone": shop["phone"], "lat": shop["lat"], "lon": shop["lon"]}}
@@ -767,6 +770,9 @@ async def _answer(c, shop, rid: int, status: str, price, note: str, auto: bool =
                note=EXCLUDED.note, auto=EXCLUDED.auto, created_at=now()""",
         rid, shop["id"], variant, status, Decimal(str(price)) if price is not None else None, note, auto,
     )
+    if status != "none":
+        from . import masters  # уведомить водителя в Telegram (без циклического импорта)
+        await masters.on_shop_answer(c, rid)
     return ""
 
 

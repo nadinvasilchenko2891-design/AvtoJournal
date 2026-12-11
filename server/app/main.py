@@ -15,10 +15,10 @@ import os
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from pydantic import BaseModel
 
-from . import db, edits, parts, telegram
+from . import db, edits, masters, parts, telegram
 from .osm import FUELS, KINDS, SERVICES
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 log = logging.getLogger("avtojournal")
 
 
@@ -32,6 +32,7 @@ async def lifespan(app: FastAPI):
             await c.execute(telegram.SCHEMA)
             await c.execute(edits.SCHEMA)
             await c.execute(parts.SCHEMA)
+            await c.execute(masters.SCHEMA)
     if telegram.token() and os.environ.get("TG_SET_WEBHOOK", "1") != "0":
         try:
             res = await telegram.api().set_webhook(telegram.public_url() + "/tg/webhook", telegram.webhook_secret())
@@ -42,9 +43,11 @@ async def lifespan(app: FastAPI):
     if os.environ.get("PARTS_WEEKLY", "1") != "0":
         import asyncio
         weekly = asyncio.create_task(parts.weekly_loop(app.state.pool))
+        mloop = asyncio.create_task(masters.loop(app.state.pool))
     yield
     if weekly:
         weekly.cancel()
+        mloop.cancel()
     await app.state.pool.close()
 
 
@@ -222,9 +225,9 @@ async def tg_webhook(request: Request, x_telegram_bot_api_secret_token: str | No
     async with app.state.pool.acquire() as c:
         try:
             if upd.get("callback_query"):
-                if not await parts.handle_callback(c, upd["callback_query"]):
+                if not await masters.handle_callback(c, upd["callback_query"]) and not await parts.handle_callback(c, upd["callback_query"]):
                     await edits.handle_callback(c, upd["callback_query"])
-            elif not await parts.handle_update(c, upd):
+            elif not await masters.handle_update(c, upd) and not await parts.handle_update(c, upd):
                 await telegram.handle_update(c, upd)
         except Exception as e:
             log.warning("Ошибка обработки сообщения бота: %s", e)
@@ -304,7 +307,9 @@ async def my_edits(x_device_id: str | None = Header(None), x_device_secret: str 
 async def features():
     """Что сейчас включено на сервере (переключатель у владельца в боте: /parts on|pilot|off)."""
     async with app.state.pool.acquire() as c:
-        return await parts.features(c)
+        f = await parts.features(c)
+        f["masters"] = await masters.features(c)
+        return f
 
 
 class CarIn(BaseModel):
@@ -401,3 +406,155 @@ async def parts_rate(aid: int, body: RateIn, x_device_id: str | None = Header(No
             return await parts.rate(c, aid, x_device_id, body.price_ok)
         except parts.PartsError as e:
             raise HTTPException(e.status, e.message)
+
+
+# ======================= Запись к мастеру и уведомления водителю =======================
+
+def _merr(e):
+    raise HTTPException(e.status, e.message)
+
+
+@app.get("/v1/masters")
+async def masters_list(x_device_id: str | None = Header(None), x_device_secret: str | None = Header(None)):
+    async with app.state.pool.acquire() as c:
+        await _parts_dev(c, x_device_id, x_device_secret)
+        return {"items": await masters.list_masters(c)}
+
+
+@app.get("/v1/masters/{mid}")
+async def master_get(mid: int, x_device_id: str | None = Header(None), x_device_secret: str | None = Header(None)):
+    async with app.state.pool.acquire() as c:
+        await _parts_dev(c, x_device_id, x_device_secret)
+        try:
+            return await masters.master_card(c, mid)
+        except masters.MasterError as e:
+            _merr(e)
+
+
+class BookingIn(BaseModel):
+    master_id: int
+    items: list[str] = []
+    date: str | None = None
+    part: str | None = None
+    name: str | None = None
+    phone: str | None = None
+    vehicle: str | None = None
+    car: dict | None = None
+
+
+@app.post("/v1/bookings")
+async def booking_create(body: BookingIn, x_device_id: str | None = Header(None), x_device_secret: str | None = Header(None)):
+    async with app.state.pool.acquire() as c:
+        dev = await _parts_dev(c, x_device_id, x_device_secret)
+        try:
+            return await masters.create_booking(c, dev, body.model_dump())
+        except masters.MasterError as e:
+            _merr(e)
+
+
+@app.get("/v1/bookings")
+async def bookings_mine(vehicle: str | None = Query(None, max_length=64), x_device_id: str | None = Header(None), x_device_secret: str | None = Header(None)):
+    async with app.state.pool.acquire() as c:
+        await _parts_dev(c, x_device_id, x_device_secret)
+        return {"items": await masters.my_bookings(c, x_device_id, vehicle)}
+
+
+@app.get("/v1/bookings/{bid}")
+async def booking_view(bid: int, x_device_id: str | None = Header(None), x_device_secret: str | None = Header(None)):
+    async with app.state.pool.acquire() as c:
+        await _parts_dev(c, x_device_id, x_device_secret)
+        try:
+            return await masters.booking_get(c, bid, x_device_id)
+        except masters.MasterError as e:
+            _merr(e)
+
+
+@app.post("/v1/bookings/{bid}/accept")
+async def booking_accept(bid: int, x_device_id: str | None = Header(None), x_device_secret: str | None = Header(None)):
+    async with app.state.pool.acquire() as c:
+        await _parts_dev(c, x_device_id, x_device_secret)
+        try:
+            return await masters.driver_accept(c, bid, x_device_id)
+        except masters.MasterError as e:
+            _merr(e)
+
+
+@app.post("/v1/bookings/{bid}/cancel")
+async def booking_cancel(bid: int, x_device_id: str | None = Header(None), x_device_secret: str | None = Header(None)):
+    async with app.state.pool.acquire() as c:
+        await _parts_dev(c, x_device_id, x_device_secret)
+        try:
+            return await masters.driver_cancel(c, bid, x_device_id)
+        except masters.MasterError as e:
+            _merr(e)
+
+
+class PrefsIn(BaseModel):
+    parts: bool | None = None
+    masters: bool | None = None
+    reminders: bool | None = None
+
+
+@app.get("/v1/me/notify")
+async def notify_get(x_device_id: str | None = Header(None), x_device_secret: str | None = Header(None)):
+    async with app.state.pool.acquire() as c:
+        await _parts_dev(c, x_device_id, x_device_secret)
+        return await masters.prefs(c, x_device_id)
+
+
+@app.post("/v1/me/notify")
+async def notify_set(body: PrefsIn, x_device_id: str | None = Header(None), x_device_secret: str | None = Header(None)):
+    async with app.state.pool.acquire() as c:
+        await _parts_dev(c, x_device_id, x_device_secret)
+        return await masters.set_prefs(c, x_device_id, body.model_dump())
+
+
+@app.post("/v1/me/phone")
+async def phone_ask(x_device_id: str | None = Header(None), x_device_secret: str | None = Header(None)):
+    async with app.state.pool.acquire() as c:
+        await _parts_dev(c, x_device_id, x_device_secret)
+        try:
+            return await masters.ask_phone(c, x_device_id)
+        except masters.MasterError as e:
+            _merr(e)
+
+
+class ReminderIn(BaseModel):
+    text: str
+
+
+@app.post("/v1/notify/reminder")
+async def reminder_forward(body: ReminderIn, x_device_id: str | None = Header(None), x_device_secret: str | None = Header(None)):
+    async with app.state.pool.acquire() as c:
+        await _parts_dev(c, x_device_id, x_device_secret)
+        try:
+            return await masters.forward_reminder(c, x_device_id, body.text)
+        except masters.MasterError as e:
+            _merr(e)
+
+
+# ---------- мини-приложение мастера (открывается кнопкой «📅 График» в боте) ----------
+
+@app.get("/mini/schedule")
+async def mini_schedule():
+    from fastapi.responses import HTMLResponse
+    return HTMLResponse(masters.MINI_HTML)
+
+
+@app.get("/v1/master/schedule")
+async def mini_get(x_tg_init: str | None = Header(None)):
+    async with app.state.pool.acquire() as c:
+        try:
+            return masters.mini_state(await masters.mini_master(c, x_tg_init or ""))
+        except masters.MasterError as e:
+            _merr(e)
+
+
+@app.post("/v1/master/schedule")
+async def mini_post(body: dict, x_tg_init: str | None = Header(None)):
+    async with app.state.pool.acquire() as c:
+        try:
+            m = await masters.mini_master(c, x_tg_init or "")
+            return await masters.mini_save(c, m, body)
+        except masters.MasterError as e:
+            _merr(e)

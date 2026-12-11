@@ -1,0 +1,281 @@
+"""Запись к мастеру: график, свободное время, заявка → ответ мастера → уведомление водителю."""
+import asyncio
+import hashlib
+import hmac
+import json
+import os
+import time
+from datetime import date, timedelta
+from urllib.parse import urlencode
+
+import pytest
+
+from app import masters
+from tests.test_parts import ADMIN, DEV, SHOP, FakeTg, db_only, press, register_shop, say
+
+MASTER = 444
+DRIVER = 333
+
+
+# ---------------- без базы ----------------
+
+def M(**kw):
+    base = {"mode": "days", "horizon": 3, "per_day": 4, "lunch_from": "13:00", "lunch_to": "14:00",
+            "week": {str(i): {"on": i <= 4, "from": "10:00", "to": "18:00", "lunch": True} for i in range(1, 8)}}
+    base["week"]["5"] = {"on": True, "from": "10:00", "to": "15:00", "lunch": False}
+    base.update(kw)
+    return base
+
+
+def test_parse_week_text():
+    assert masters.parse_week_text("пн-чт 10-18") == {"days": [1, 2, 3, 4], "from": "10:00", "to": "18:00"}
+    assert masters.parse_week_text("Пт 10:00–15:00") == {"days": [5], "from": "10:00", "to": "15:00"}
+    assert masters.parse_week_text("сб выходной") == {"days": [6], "off": True}
+    assert masters.parse_week_text("будни с 9 до 17") == {"days": [1, 2, 3, 4, 5], "from": "9:00", "to": "17:00"}
+    assert masters.parse_week_text("обед 13-14") == {"lunch": ("13:00", "14:00")}
+    assert masters.parse_week_text("без обеда") == {"lunch": None}
+    assert masters.parse_week_text("пн 18-10") is None
+    assert masters.parse_week_text("привет") is None
+
+
+def test_split_and_slots():
+    m = M()
+    mon = date(2026, 12, 14)
+    assert masters.split_day(m, mon) == {"am": (600, 780), "pm": (840, 1080)}          # обед — граница
+    fri = date(2026, 12, 18)
+    assert masters.split_day(m, fri) == {"am": (600, 750), "pm": (750, 900)}          # без обеда — середина
+    assert masters.week_day(m, date(2026, 12, 19)) is None                           # суббота — выходной
+    assert masters.hourly_slots(m, mon) == ["10:00", "11:00", "12:00", "14:00", "15:00", "16:00", "17:00"]
+
+
+def test_availability():
+    m = M()
+    start = date(2026, 12, 14)  # пн
+    av = masters.availability(m, [(start, "am"), (start, "am")], start, 7, now_min=None)
+    assert av[0]["state"] == "open" and av[0]["parts"][0]["free"] == 0 and av[0]["parts"][1]["free"] == 2
+    assert av[3]["state"] == "request"            # дальше 3 дней — по заявке
+    assert av[5]["state"] == "off"                # суббота
+    full = masters.availability(m, [(start, "am")] * 2 + [(start, "pm")] * 2, start, 1)
+    assert full[0]["state"] == "full"
+    hourly = masters.availability(M(mode="hourly"), [(start, "10:00")], start, 1, now_min=11 * 60 + 30)
+    free = [p["key"] for p in hourly[0]["parts"] if p["free"]]
+    assert free == ["12:00", "14:00", "15:00", "16:00", "17:00"]
+    req = masters.availability(M(mode="requests"), [], start, 2)
+    assert [d["state"] for d in req] == ["request", "request"]
+    assert masters.next_free_text(av) == "пн 14.12 — после обеда" or "после обеда" in masters.next_free_text(av)
+
+
+def test_init_data(monkeypatch):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123456:TEST")
+    fields = {"auth_date": str(int(time.time())), "user": json.dumps({"id": MASTER}), "query_id": "x"}
+    check = "\n".join(f"{k}={v}" for k, v in sorted(fields.items()))
+    key = hmac.new(b"WebAppData", b"123456:TEST", hashlib.sha256).digest()
+    fields["hash"] = hmac.new(key, check.encode(), hashlib.sha256).hexdigest()
+    good = urlencode(fields)
+    assert masters.check_init_data(good) == MASTER
+    assert masters.check_init_data(good.replace("query_id=x", "query_id=y")) is None
+
+
+def make_init(uid: int) -> str:
+    fields = {"auth_date": str(int(time.time())), "user": json.dumps({"id": uid})}
+    check = "\n".join(f"{k}={v}" for k, v in sorted(fields.items()))
+    key = hmac.new(b"WebAppData", b"123456:TEST", hashlib.sha256).digest()
+    fields["hash"] = hmac.new(key, check.encode(), hashlib.sha256).hexdigest()
+    return urlencode(fields)
+
+
+# ---------------- с базой ----------------
+
+@pytest.fixture()
+def env(monkeypatch):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123456:TEST")
+    monkeypatch.setenv("TELEGRAM_ADMIN_CHAT_ID", str(ADMIN))
+    monkeypatch.setenv("TG_SET_WEBHOOK", "0")
+    monkeypatch.setenv("PARTS_WEEKLY", "0")
+    import asyncpg
+    from fastapi.testclient import TestClient
+
+    from app import db, edits, parts, telegram
+    from app.main import app
+
+    async def prepare():
+        c = await asyncpg.connect(db.database_url())
+        await c.execute(db.SCHEMA)
+        await c.execute(edits.SCHEMA)
+        await c.execute(telegram.SCHEMA)
+        await c.execute(parts.SCHEMA)
+        await c.execute(masters.SCHEMA)
+        await c.execute("""DELETE FROM app_flags; DELETE FROM master_invites; DELETE FROM masters; DELETE FROM bookings;
+                           DELETE FROM shop_invites; DELETE FROM shops; DELETE FROM part_requests; DELETE FROM part_sends;
+                           DELETE FROM part_answers; DELETE FROM shop_prices; DELETE FROM edit_devices; DELETE FROM tg_devices""")
+        # телефон водителя привязан к Telegram (как после «Копия в Telegram → Подключить»)
+        await c.execute("INSERT INTO tg_devices (device_id, secret_hash, chat_id) VALUES ($1,$2,$3)",
+                        DEV["X-Device-Id"], telegram.hash_secret(DEV["X-Device-Secret"]), DRIVER)
+        await c.close()
+
+    asyncio.run(prepare())
+    fake = FakeTg()
+
+    async def call(method, **data):
+        fake.msgs.append((data.get("chat_id"), data.get("text", "")))
+        return {"ok": True}
+    fake.call = call
+    telegram.set_api(fake)
+    with TestClient(app) as cl:
+        yield cl, fake, telegram
+
+
+def register_master(cl, fake, tg):
+    say(cl, tg, ADMIN, "/invite_master")
+    code = fake.last(ADMIN).split("start=master_")[1].strip()
+    say(cl, tg, MASTER, f"/start master_{code}")
+    say(cl, tg, MASTER, "Сергей · СТО «Мотор»")
+    press(cl, tg, MASTER, "mt:sp:chassis")
+    press(cl, tg, MASTER, "mt:sp:engine")
+    press(cl, tg, MASTER, "mt:spd")
+    say(cl, tg, MASTER, location={"latitude": 45.35, "longitude": 28.84})
+    say(cl, tg, MASTER, "ул. Болградская, 12")
+    say(cl, tg, MASTER, "+380 67 111 22 33")
+    press(cl, tg, MASTER, "mt:mode:days")
+    assert "Вы подключены" in fake.buttons[-1][1]
+    # все дни рабочие, чтобы тест не зависел от дня недели
+    say(cl, tg, MASTER, "пн-вс 0-24\nбез обеда")
+    assert "Записал" in fake.buttons[-1][1]
+
+
+CAR = {"brand": "Skoda", "model": "Octavia A7", "year": "2016", "engine": "1.6 TDI"}
+
+
+@db_only
+def test_booking_flow(env):
+    cl, fake, tg = env
+    assert cl.get("/v1/features").json()["masters"]["enabled"] is False
+    register_master(cl, fake, tg)
+    assert cl.get("/v1/features").json()["masters"]["enabled"] is True
+    lst = cl.get("/v1/masters", headers=DEV).json()["items"]
+    assert lst[0]["name"] == "Сергей · СТО «Мотор»" and "Ходовая" in lst[0]["specs"]
+    card = cl.get(f"/v1/masters/{lst[0]['id']}", headers=DEV).json()
+    tomorrow = (masters.kyiv_now().date() + timedelta(days=1)).isoformat()
+    day = next(d for d in card["days"] if d["date"] == tomorrow)
+    assert day["state"] == "open"
+
+    # водитель: заявка на завтра после обеда
+    r = cl.post("/v1/bookings", json={"master_id": lst[0]["id"], "items": ["Стук справа спереди на ямах", "Замена антифриза"],
+                                       "date": tomorrow, "part": "pm", "name": "Олег", "phone": "+380 67 000 00 12",
+                                       "vehicle": "car-A", "car": CAR}, headers=DEV)
+    assert r.status_code == 200, r.text
+    bid = r.json()["id"]
+    chat, text, btns = fake.buttons[-1]
+    assert chat == MASTER and "Стук справа" in text and "Octavia" in text and "+380 67 000 00 12" in text
+
+    # мастер: «Другое время» → день → утро → водителю предложение с кнопками
+    press(cl, tg, MASTER, f"bk:p:{bid}")
+    day_btn = next(b for row in fake.buttons[-1][2] for b in row if b["callback_data"].endswith(masters.kyiv_now().date().strftime("%Y%m%d") + ":p"))
+    press(cl, tg, MASTER, day_btn["callback_data"])
+    am = fake.buttons[-1][2][0][0]["callback_data"]
+    assert ":am:p" in am
+    press(cl, tg, MASTER, am)
+    v = cl.get(f"/v1/bookings/{bid}", headers=DEV).json()
+    assert v["state"] == "proposed" and "утро" in v["when"]
+    assert fake.buttons[-1][0] == DRIVER and "предложил другое время" in fake.buttons[-1][1]
+
+    # водитель в Telegram: «Подходит»
+    press(cl, tg, DRIVER, f"dv:y:{bid}")
+    assert cl.get(f"/v1/bookings/{bid}", headers=DEV).json()["state"] == "confirmed"
+    assert "Водитель согласен" in fake.last(MASTER)
+    mine = cl.get("/v1/bookings", params={"vehicle": "car-A"}, headers=DEV).json()["items"]
+    assert mine[0]["id"] == bid and mine[0]["master"]["phone"]
+
+    # отмена водителем — мастеру сообщение
+    assert cl.post(f"/v1/bookings/{bid}/cancel", headers=DEV).json()["state"] == "cancelled"
+    assert "отменил" in fake.last(MASTER)
+
+
+@db_only
+def test_callback_and_reminder(env):
+    cl, fake, tg = env
+    register_master(cl, fake, tg)
+    mid = cl.get("/v1/masters", headers=DEV).json()["items"][0]["id"]
+    bid = cl.post("/v1/bookings", json={"master_id": mid, "items": ["Диагностика"], "phone": "+380 67 000 00 12"}, headers=DEV).json()["id"]
+    assert "когда удобно мастеру" in fake.buttons[-1][1]
+    press(cl, tg, MASTER, f"bk:r:{bid}")
+    assert "Мастер перезвонит" in fake.last(DRIVER)
+    press(cl, tg, MASTER, f"bk:ok:{bid}")
+    tomorrow = (masters.kyiv_now().date() + timedelta(days=1)).strftime("%Y%m%d")
+    press(cl, tg, MASTER, f"bd:{bid}:{tomorrow}:c")
+    press(cl, tg, MASTER, f"bt:{bid}:{tomorrow}:c")          # «Своё время»
+    say(cl, tg, MASTER, "15.30")
+    v = cl.get(f"/v1/bookings/{bid}", headers=DEV).json()
+    assert v["state"] == "confirmed" and v["part"] == "15:30"
+    assert "Запись подтверждена" in fake.last(DRIVER)
+
+    # «Будете?» накануне и ответ водителя
+    import asyncpg
+    from app import db
+
+    async def run_tick():
+        c = await asyncpg.connect(db.database_url())
+        await c.execute("UPDATE bookings SET date=$1 WHERE id=$2", masters.kyiv_now().date() + timedelta(days=1), bid)
+        orig = masters.kyiv_now
+        masters.kyiv_now = lambda: orig().replace(hour=19)
+        try:
+            await masters.tick(c)
+        finally:
+            masters.kyiv_now = orig
+        await c.close()
+    asyncio.run(run_tick())
+    assert "Будете?" in fake.buttons[-1][1] and fake.buttons[-1][0] == DRIVER
+    press(cl, tg, DRIVER, f"dr:y:{bid}")
+    assert "мастер видит" in fake.answers[-1]
+
+
+@db_only
+def test_switch_prefs_and_shop_notify(env):
+    cl, fake, tg = env
+    register_master(cl, fake, tg)
+    say(cl, tg, ADMIN, "/masters off")
+    assert cl.get("/v1/features").json()["masters"]["enabled"] is False
+    say(cl, tg, ADMIN, "/masters pilot")
+
+    p = cl.get("/v1/me/notify", headers=DEV).json()
+    assert p["linked"] and p["parts"] and p["masters"]
+    assert cl.post("/v1/me/notify", json={"reminders": False}, headers=DEV).json()["reminders"] is False
+    assert cl.post("/v1/notify/reminder", json={"text": "Масло — осталось 500 км"}, headers=DEV).json()["sent"] is False
+    cl.post("/v1/me/notify", json={"reminders": True}, headers=DEV)
+    assert cl.post("/v1/notify/reminder", json={"text": "Масло — осталось 500 км"}, headers=DEV).json()["sent"] is True
+    assert "Масло" in fake.last(DRIVER)
+
+    # номер через Telegram
+    assert cl.post("/v1/me/phone", headers=DEV).status_code == 200
+    say(cl, tg, DRIVER, contact={"phone_number": "+380670000012", "user_id": DRIVER})
+    assert cl.get("/v1/me/notify", headers=DEV).json()["phone"] == "+380670000012"
+
+    # магазин ответил — водителю сообщение; «под заказ» → «Пришло»
+    register_shop(cl, fake, tg)
+    rid = cl.post("/v1/parts/requests", json={"what": "Шаровая опора левая"}, headers=DEV).json()["id"]
+    press(cl, tg, SHOP, f"pa:o:{rid}")
+    say(cl, tg, SHOP, "2350 VAG 5Q0698151 завтра")
+    assert "Шаровая опора" in fake.last(DRIVER) and "предложений: 1" in fake.last(DRIVER)
+    aid = cl.get(f"/v1/parts/requests/{rid}", headers=DEV).json()["answers"][0]["id"]
+    cl.post(f"/v1/parts/answers/{aid}/choose", json={}, headers=DEV)
+    assert fake.buttons[-1][2][0][0]["callback_data"] == f"pr:{aid}"
+    press(cl, tg, SHOP, f"pr:{aid}")
+    press(cl, tg, SHOP, f"ph:{aid}:m")
+    assert "Деталь пришла" in fake.last(DRIVER)
+
+
+@db_only
+def test_mini_app(env):
+    cl, fake, tg = env
+    register_master(cl, fake, tg)
+    init = make_init(MASTER)
+    assert cl.get("/mini/schedule").status_code == 200
+    assert cl.get("/v1/master/schedule", headers={"X-Tg-Init": "bad"}).status_code == 401
+    st = cl.get("/v1/master/schedule", headers={"X-Tg-Init": init}).json()
+    st["mode"] = "hourly"
+    st["week"]["5"] = {"on": True, "from": "10:00", "to": "15:00", "lunch": False}
+    st["lunch_from"], st["lunch_to"] = "13:00", "14:00"
+    r = cl.post("/v1/master/schedule", headers={"X-Tg-Init": init}, json=st)
+    assert r.status_code == 200 and r.json()["mode"] == "hourly" and r.json()["week"]["5"]["to"] == "15:00"
+    st["week"]["1"] = {"on": True, "from": "18:00", "to": "10:00"}
+    assert cl.post("/v1/master/schedule", headers={"X-Tg-Init": init}, json=st).status_code == 400
