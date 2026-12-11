@@ -279,3 +279,118 @@ def test_mini_app(env):
     assert r.status_code == 200 and r.json()["mode"] == "hourly" and r.json()["week"]["5"]["to"] == "15:00"
     st["week"]["1"] = {"on": True, "from": "18:00", "to": "10:00"}
     assert cl.post("/v1/master/schedule", headers={"X-Tg-Init": init}, json=st).status_code == 400
+
+
+# ---------------- сборка 2 ----------------
+
+def test_parse_build2():
+    t = date(2026, 12, 11)  # пт
+    assert masters.parse_day_text("завтра 11-16", t) == {"date": date(2026, 12, 12), "kind": "hours", "from": "11:00", "to": "16:00"}
+    assert masters.parse_day_text("сегодня до 12", t)["kind"] == "until"
+    assert masters.parse_day_text("22 с 6 до 12", t)["date"] == date(2026, 12, 22)
+    assert masters.parse_day_text("вт выходной", t) == {"weekday": 2, "date": date(2026, 12, 15), "kind": "off"}
+    assert masters.parse_day_text("следующая неделя как эта", t) == {"copy_week": True}
+    assert masters.parse_day_text("пн-чт 10-18", t) is None
+    assert [masters.parse_minutes(x) for x in ("40 мин", "1.5 ч", "1:15", "полчаса")] == [40, 90, 75, 30]
+    assert masters.parse_done_lines("стойка 650, антифриз 1200\nработа 1600") == [
+        {"name": "стойка", "price": 650}, {"name": "антифриз", "price": 1200}, {"name": "работа", "price": 1600}]
+
+
+def test_overrides_availability():
+    m = M(mode="hourly")
+    d = date(2026, 12, 14)
+    m["days_ov"] = {d.isoformat(): {"kind": "hours", "t_from": "6:00", "t_to": "12:00", "lunch": False, "closed_from": None, "away_from": "8:00", "away_to": "10:00"}}
+    av = masters.availability(m, [], d, 1)
+    assert [p["key"] for p in av[0]["parts"] if p["free"]] == ["6:00", "7:00", "10:00", "11:00"]
+    m["days_ov"][d.isoformat()] = {"kind": "tpl", "t_from": None, "t_to": None, "lunch": True, "closed_from": "12:00", "away_from": None, "away_to": None}
+    av = masters.availability(m, [], d, 1, now_min=11 * 60 + 30)
+    assert av[0]["state"] == "closed"
+
+
+def _confirmed_today(cl, fake, tg):
+    mid = cl.get("/v1/masters", headers=DEV).json()["items"][0]["id"]
+    today = masters.kyiv_now().date().isoformat()
+    bid = cl.post("/v1/bookings", json={"master_id": mid, "items": ["Стук справа", "Антифриз"], "date": today, "part": "pm",
+                                        "phone": "+380 67 000 00 12", "vehicle": "car-A", "car": CAR}, headers=DEV).json()["id"]
+    press(cl, tg, MASTER, f"bk:c:{bid}")
+    assert cl.get(f"/v1/bookings/{bid}", headers=DEV).json()["state"] == "confirmed"
+    return bid
+
+
+@db_only
+def test_delay_finish_and_dates(env):
+    cl, fake, tg = env
+    register_master(cl, fake, tg)
+    bid = _confirmed_today(cl, fake, tg)
+    say(cl, tg, MASTER, "/today")
+    assert any(b[2] == masters.DAY_BUTTONS for b in fake.buttons if b[0] == MASTER)
+    press(cl, tg, MASTER, "dl:own")
+    say(cl, tg, MASTER, "40 мин")
+    assert "Мастер задерживается" in fake.buttons[-2][1] or "Мастер задерживается" in fake.buttons[-1][1] or any("задерживается" in b[1] for b in fake.buttons if b[0] == DRIVER)
+    press(cl, tg, DRIVER, f"dly:y:{bid}")
+    assert "согласен на новое время" in fake.last(MASTER)
+
+    press(cl, tg, MASTER, "fin:ask")
+    mv = next(b for row in fake.buttons[-1][2] for b in row if b["callback_data"].startswith("cl:mv:"))
+    press(cl, tg, MASTER, mv["callback_data"])
+    assert cl.get(f"/v1/bookings/{bid}", headers=DEV).json()["state"] == "declined"
+    assert "сегодня не сможет" in fake.last(DRIVER)
+    card = cl.get(f"/v1/masters/{cl.get('/v1/masters', headers=DEV).json()['items'][0]['id']}", headers=DEV).json()
+    assert card["days"][0]["state"] in ("closed", "full")
+
+    # конкретные даты сообщением
+    say(cl, tg, MASTER, "завтра 11-16")
+    tomorrow = (masters.kyiv_now().date() + timedelta(days=1)).isoformat()
+    card = cl.get(f"/v1/masters/{card['id']}", headers=DEV).json()
+    assert next(d for d in card["days"] if d["date"] == tomorrow)["hours"] == "11:00–16:00"
+    say(cl, tg, MASTER, "вт выходной")
+    assert "Только" in fake.buttons[-1][1]
+    press(cl, tg, MASTER, "wk:all")
+    assert "Вт выходной" in fake.buttons[-1][1]
+    say(cl, tg, MASTER, "следующая неделя как эта")
+    assert "Скопировал" in fake.buttons[-1][1]
+
+
+@db_only
+def test_extra_and_done(env):
+    cl, fake, tg = env
+    register_master(cl, fake, tg)
+    bid = _confirmed_today(cl, fake, tg)
+    press(cl, tg, MASTER, f"ex:new:{bid}")
+    say(cl, tg, MASTER, "шаровая левая люфт, деталь 900 работа 400")
+    chat, text, btns = fake.buttons[-1]
+    assert chat == DRIVER and "1 300" in text
+    eid = int(btns[0][0]["callback_data"].split(":")[2])
+    press(cl, tg, DRIVER, f"exa:l:{eid}")
+    assert "не сейчас" in fake.last(MASTER)
+    recs = cl.get("/v1/recommendations", params={"vehicle": "car-A"}, headers=DEV).json()["items"]
+    assert recs[0]["text"].startswith("шаровая") and recs[0]["price"] == 1300.0
+    assert cl.post(f"/v1/recommendations/{eid}/dismiss", headers=DEV).status_code == 200
+    assert cl.get("/v1/recommendations", headers=DEV).json()["items"] == []
+
+    press(cl, tg, MASTER, f"dn:s:{bid}")
+    press(cl, tg, MASTER, f"dn:t:{bid}:1")          # снять «Антифриз»
+    press(cl, tg, MASTER, f"dn:n:{bid}")
+    say(cl, tg, MASTER, "стойка стабилизатора 650, работа 1600")
+    say(cl, tg, MASTER, "196742")
+    v = cl.get(f"/v1/bookings/{bid}", headers=DEV).json()
+    assert v["state"] == "done" and v["done"]["total"] == 2250 and v["done"]["odometer"] == 196742
+    assert v["done"]["ticked"] == ["Стук справа"]
+    assert "Работа выполнена" in fake.last(DRIVER)
+    assert cl.post(f"/v1/bookings/{bid}/rate", json={"stars": 5, "price_ok": True}, headers=DEV).status_code == 200
+
+
+@db_only
+def test_mini_days(env):
+    cl, fake, tg = env
+    register_master(cl, fake, tg)
+    init = make_init(MASTER)
+    days = cl.get("/v1/master/days", headers={"X-Tg-Init": init}).json()["items"]
+    assert len(days) == 14 and days[0]["kind"] == "tpl"
+    d = days[2]["date"]
+    r = cl.post("/v1/master/days", headers={"X-Tg-Init": init}, json={"date": d, "kind": "hours", "from": "6:00", "to": "12:00", "lunch": False}).json()["items"]
+    assert r[2]["kind"] == "own" and r[2]["hours"] == "6:00–12:00"
+    r = cl.post("/v1/master/days", headers={"X-Tg-Init": init}, json={"date": d, "kind": "off"}).json()["items"]
+    assert r[2]["kind"] == "off"
+    r = cl.post("/v1/master/days", headers={"X-Tg-Init": init}, json={"copy_week": True}).json()["items"]
+    assert len(r) == 14

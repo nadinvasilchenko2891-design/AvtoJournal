@@ -18,7 +18,7 @@ from pydantic import BaseModel
 from . import db, edits, masters, parts, telegram
 from .osm import FUELS, KINDS, SERVICES
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 log = logging.getLogger("avtojournal")
 
 
@@ -556,5 +556,74 @@ async def mini_post(body: dict, x_tg_init: str | None = Header(None)):
         try:
             m = await masters.mini_master(c, x_tg_init or "")
             return await masters.mini_save(c, m, body)
+        except masters.MasterError as e:
+            _merr(e)
+
+
+# ---------- сборка 2: оценка, доп. работа, «рекомендовано мастером», даты в мини-приложении ----------
+
+class RateBookingIn(BaseModel):
+    stars: int | None = None
+    price_ok: bool | None = None
+
+
+@app.post("/v1/bookings/{bid}/rate")
+async def booking_rate(bid: int, body: RateBookingIn, x_device_id: str | None = Header(None), x_device_secret: str | None = Header(None)):
+    async with app.state.pool.acquire() as c:
+        await _parts_dev(c, x_device_id, x_device_secret)
+        try:
+            return await masters.rate_booking(c, bid, x_device_id, body.stars, body.price_ok)
+        except masters.MasterError as e:
+            _merr(e)
+
+
+class ExtraAnswerIn(BaseModel):
+    answer: str
+
+
+@app.post("/v1/extras/{eid}/answer")
+async def extra_answer(eid: int, body: ExtraAnswerIn, x_device_id: str | None = Header(None), x_device_secret: str | None = Header(None)):
+    async with app.state.pool.acquire() as c:
+        await _parts_dev(c, x_device_id, x_device_secret)
+        try:
+            return await masters.answer_extra(c, eid, x_device_id, body.answer)
+        except masters.MasterError as e:
+            _merr(e)
+
+
+@app.get("/v1/recommendations")
+async def recs(vehicle: str | None = Query(None, max_length=64), x_device_id: str | None = Header(None), x_device_secret: str | None = Header(None)):
+    async with app.state.pool.acquire() as c:
+        await _parts_dev(c, x_device_id, x_device_secret)
+        return {"items": await masters.recommendations(c, x_device_id, vehicle)}
+
+
+@app.post("/v1/recommendations/{eid}/dismiss")
+async def recs_dismiss(eid: int, x_device_id: str | None = Header(None), x_device_secret: str | None = Header(None)):
+    async with app.state.pool.acquire() as c:
+        await _parts_dev(c, x_device_id, x_device_secret)
+        try:
+            return await masters.dismiss_recommendation(c, eid, x_device_id)
+        except masters.MasterError as e:
+            _merr(e)
+
+
+@app.get("/v1/master/days")
+async def mini_days_get(x_tg_init: str | None = Header(None)):
+    async with app.state.pool.acquire() as c:
+        try:
+            return {"items": await masters.mini_days(c, await masters.mini_master(c, x_tg_init or ""))}
+        except masters.MasterError as e:
+            _merr(e)
+
+
+@app.post("/v1/master/days")
+async def mini_days_set(body: dict, x_tg_init: str | None = Header(None)):
+    async with app.state.pool.acquire() as c:
+        try:
+            m = await masters.mini_master(c, x_tg_init or "")
+            if body.get("copy_week"):
+                return {"items": await masters.mini_copy_week(c, m)}
+            return {"items": await masters.mini_set_day(c, m, body)}
         except masters.MasterError as e:
             _merr(e)

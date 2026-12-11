@@ -88,6 +88,32 @@ ALTER TABLE tg_devices ADD COLUMN IF NOT EXISTS reminders_day date;
 ALTER TABLE tg_devices ADD COLUMN IF NOT EXISTS reminders_n int NOT NULL DEFAULT 0;
 ALTER TABLE part_requests ADD COLUMN IF NOT EXISTS notified_at timestamptz;
 ALTER TABLE part_answers ADD COLUMN IF NOT EXISTS hold_until text NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS master_days (
+    master_id   int NOT NULL,
+    date        date NOT NULL,
+    kind        text NOT NULL DEFAULT 'tpl',
+    t_from      text,
+    t_to        text,
+    lunch       boolean NOT NULL DEFAULT true,
+    closed_from text,
+    away_from   text,
+    away_to     text,
+    PRIMARY KEY (master_id, date)
+);
+CREATE TABLE IF NOT EXISTS booking_extras (
+    id          bigserial PRIMARY KEY,
+    booking_id  bigint NOT NULL,
+    text        text NOT NULL,
+    price       numeric,
+    state       text NOT NULL DEFAULT 'asked',
+    dismissed   boolean NOT NULL DEFAULT false,
+    created_at  timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS delay_min int NOT NULL DEFAULT 0;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS done jsonb;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS stars int;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS price_ok boolean;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS note text NOT NULL DEFAULT '';
 """
 
 MODES = ("off", "pilot", "on")
@@ -167,31 +193,59 @@ def part_title(part: str | None, m=None, d: date | None = None) -> str:
 
 # ======================= график =======================
 
-def week_day(m, d: date) -> dict | None:
-    """Часы мастера на эту дату по обычной неделе: {"from":600,"to":1080,"lunch":(780,840)|None} или None — выходной."""
-    week = m["week"] if isinstance(m["week"], dict) else json.loads(m["week"] or "{}")
-    w = week.get(str(d.isoweekday()))
-    if not w or not w.get("on"):
+def _ov(m, d: date):
+    try:
+        return (m.get("days_ov") or {}).get(d.isoformat())
+    except AttributeError:
         return None
-    a, b = hm(w.get("from")), hm(w.get("to"))
+
+
+def week_day(m, d: date) -> dict | None:
+    """Часы мастера на дату: обычная неделя, поверх — конкретная дата (свои часы / выходной / закончил / уехал).
+    {"from":600,"to":1080,"lunch":(780,840)|None,"blocked":[(a,b)],"closed":bool} или None — выходной."""
+    ov = _ov(m, d)
+    if ov and ov["kind"] == "off":
+        return None
+    if ov and ov["kind"] == "hours":
+        a, b, lunch_on = hm(ov["t_from"]), hm(ov["t_to"]), ov["lunch"]
+    else:
+        week = m["week"] if isinstance(m["week"], dict) else json.loads(m["week"] or "{}")
+        w = week.get(str(d.isoweekday()))
+        if not w or not w.get("on"):
+            return None
+        a, b, lunch_on = hm(w.get("from")), hm(w.get("to")), w.get("lunch", True)
     if a is None or b is None or b <= a:
         return None
     lunch = None
-    if w.get("lunch", True) and m["lunch_from"] and m["lunch_to"]:
+    if lunch_on and m["lunch_from"] and m["lunch_to"]:
         la, lb = hm(m["lunch_from"]), hm(m["lunch_to"])
         if la is not None and lb is not None and a < la < lb < b:
             lunch = (la, lb)
-    return {"from": a, "to": b, "lunch": lunch}
+    out = {"from": a, "to": b, "lunch": lunch, "blocked": [], "closed": False, "plan_to": b}
+    if ov:
+        cf = hm(ov["closed_from"])
+        if cf is not None:
+            out["to"] = min(b, max(a, cf))
+            out["closed"] = out["to"] <= a or cf < b
+        af, at = hm(ov["away_from"]), hm(ov["away_to"])
+        if af is not None and at is not None and at > af:
+            out["blocked"].append((af, at))
+    return out
+
+
+def _busy_at(w: dict, a: int, b: int) -> bool:
+    """Интервал [a,b) попадает на «закончил» или «уехал»."""
+    return a >= w["to"] or any(a < y and b > x for x, y in w["blocked"])
 
 
 def split_day(m, d: date) -> dict | None:
-    """Утро / после обеда: граница — обед, без обеда — середина дня."""
+    """Утро / после обеда: граница — обед, без обеда — середина дня (по плановым часам)."""
     w = week_day(m, d)
     if not w:
         return None
     if w["lunch"]:
-        return {"am": (w["from"], w["lunch"][0]), "pm": (w["lunch"][1], w["to"])}
-    mid = (w["from"] + w["to"]) // 2
+        return {"am": (w["from"], w["lunch"][0]), "pm": (w["lunch"][1], w["plan_to"])}
+    mid = (w["from"] + w["plan_to"]) // 2
     mid -= mid % 30
     return {"am": (w["from"], mid), "pm": (mid, w["to"])}
 
@@ -201,7 +255,7 @@ def hourly_slots(m, d: date) -> list[str]:
     if not w:
         return []
     out, t = [], w["from"]
-    while t + 60 <= w["to"]:
+    while t + 60 <= w["plan_to"]:
         if not (w["lunch"] and t < w["lunch"][1] and t + 60 > w["lunch"][0]):
             out.append(fmt_hm(t))
         t += 60
@@ -226,19 +280,23 @@ def availability(m, taken: list, start: date, days: int = 7, now_min: int | None
             continue
         busy = [p for (bd, p) in taken if bd == d]
         cutoff = now_min if (i == 0 and now_min is not None) else -1
+        if w["closed"]:
+            item["hours"] = f"{fmt_hm(w['from'])}–{fmt_hm(w['to'])}" if w["to"] > w["from"] else None
         if m["mode"] == "days":
             sp = split_day(m, d)
             cap = {"am": (m["per_day"] + 1) // 2, "pm": m["per_day"] // 2}
             for p in ("am", "pm"):
                 free = cap[p] - sum(1 for x in busy if x == p)
-                if sp[p][1] <= cutoff:
+                a, b = sp[p]
+                if b <= cutoff or a >= w["to"] or (_busy_at(w, a, b) and all(_busy_at(w, t, t + 30) for t in range(a, b, 30))):
                     free = 0
-                item["parts"].append({"key": p, "title": ("Утро" if p == "am" else "После обеда") + f" · {fmt_hm(sp[p][0])}–{fmt_hm(sp[p][1])}", "free": max(0, free)})
+                item["parts"].append({"key": p, "title": ("Утро" if p == "am" else "После обеда") + f" · {fmt_hm(a)}–{fmt_hm(b)}", "free": max(0, free)})
         else:
             for s in hourly_slots(m, d):
-                free = 0 if (s in busy or hm(s) <= cutoff) else 1
+                t = hm(s)
+                free = 0 if (s in busy or t <= cutoff or t + 60 > w["to"] or _busy_at(w, t, t + 60)) else 1
                 item["parts"].append({"key": s, "title": s, "free": free})
-        item["state"] = "open" if any(p["free"] for p in item["parts"]) else "full"
+        item["state"] = "open" if any(p["free"] for p in item["parts"]) else ("closed" if w["closed"] and i == 0 else "full")
         out.append(item)
     return out
 
@@ -371,8 +429,17 @@ async def _taken(c, master_id: int, start: date, days: int) -> list:
     return [(r["date"], r["part"]) for r in rows]
 
 
+async def with_days(c, m) -> dict:
+    """Мастер + его конкретные даты (переопределения обычной недели)."""
+    d = dict(m)
+    rows = await c.fetch("SELECT * FROM master_days WHERE master_id=$1 AND date >= $2", m["id"], kyiv_now().date() - timedelta(days=1))
+    d["days_ov"] = {r["date"].isoformat(): dict(r) for r in rows}
+    return d
+
+
 async def master_availability(c, m, days: int = 7) -> list[dict]:
     now = kyiv_now()
+    m = await with_days(c, m)
     taken = await _taken(c, m["id"], now.date(), days)
     return availability(m, taken, now.date(), days, now.hour * 60 + now.minute)
 
@@ -418,6 +485,8 @@ def booking_view(b, m) -> dict:
         "date": b["date"].isoformat() if b["date"] else None, "part": b["part"],
         "when": (day_title(b["date"]) + ", " + part_title(b["part"], m, b["date"])) if b["date"] else None,
         "driver_reply": b["driver_reply"], "created_at": int(b["created_at"].timestamp() * 1000),
+        "note": b["note"], "delay_min": b["delay_min"], "stars": b["stars"], "price_ok": b["price_ok"],
+        "done": (b["done"] if isinstance(b["done"], dict) else json.loads(b["done"])) if b["done"] else None,
     }
 
 
@@ -499,7 +568,10 @@ async def _own(c, bid: int, device_id: str):
 async def booking_get(c, bid: int, device_id: str) -> dict:
     b = await _own(c, bid, device_id)
     m = await c.fetchrow("SELECT * FROM masters WHERE id=$1", b["master_id"])
-    return booking_view(b, m)
+    v = booking_view(b, m)
+    v["extras"] = [{"id": e["id"], "text": e["text"], "price": float(e["price"]) if e["price"] is not None else None, "state": e["state"]}
+                   for e in await c.fetch("SELECT * FROM booking_extras WHERE booking_id=$1 ORDER BY id", bid)]
+    return v
 
 
 async def driver_accept(c, bid: int, device_id: str | None = None, b=None) -> dict:
@@ -678,6 +750,7 @@ async def day_picker(c, m, bid: int, action: str) -> None:
 
 
 async def part_picker(c, m, bid: int, d: date, action: str) -> None:
+    m = await with_days(c, m)
     av = availability(m, await _taken(c, m["id"], d, 1), d, 1, None if d != kyiv_now().date() else kyiv_now().hour * 60 + kyiv_now().minute)
     opts = []
     if m["mode"] == "hourly":
@@ -701,9 +774,10 @@ async def set_time(c, m, bid: int, d: date, part: str, action: str) -> None:
         return
     state = "confirmed" if action == "c" else "proposed"
     await c.execute("UPDATE bookings SET state=$2, date=$3, part=$4, updated_at=now() WHERE id=$1", bid, state, d, part)
+    m = await with_days(c, m)
     when = f"{day_title(d)}, {part_title(part, m, d)}"
     if state == "confirmed":
-        await _to_master(m, f"Записал: <b>{when}</b>. Водителю ушло подтверждение ✅")
+        await _to_master(m, f"Записал: <b>{when}</b>. Водителю ушло подтверждение ✅", work_buttons(bid))
         await notify_driver(
             c, b["device_id"], "masters",
             f"✅ <b>Запись подтверждена</b>\n{html.escape(m['name'])}\n<b>{when}</b>\n{html.escape(m['address'])}\n"
@@ -811,8 +885,9 @@ REG = {
 }
 DONE = (
     "Готово ✅ Вы подключены.\n\nОбычная неделя сейчас: пн–пт 9:00–18:00, обед 13–14.\n"
-    "Поменять — кнопка <b>📅 График</b> или сообщением:\n<b>пн-чт 10-18</b> · <b>пт 10-15</b> · <b>сб выходной</b> · <b>обед 13-14</b> · <b>без обеда</b>\n\n"
-    "Заявки водителей будут приходить сюда. Пауза — /pause, снова — /resume."
+    "Поменять — кнопка <b>📅 График</b> или сообщением:\n<b>пн-чт 10-18</b> · <b>обед 13-14</b> · <b>без обеда</b> — обычная неделя\n"
+    "<b>завтра 11-16</b> · <b>вт выходной</b> · <b>сегодня до 12</b> · <b>следующая неделя как эта</b> — конкретные дни\n\n"
+    "Заявки водителей будут приходить сюда. На день — /today (там же «Задерживаюсь», «Закончил»). Пауза — /pause."
 )
 DEFAULT_WEEK = {str(i): {"on": i <= 5, "from": "9:00", "to": "18:00", "lunch": True} for i in range(1, 8)}
 
@@ -921,6 +996,9 @@ async def _master_text(c, m, msg: dict) -> None:
     text = (msg.get("text") or "").strip()
     st = m["await_state"]
     st = st if isinstance(st, dict) else (json.loads(st) if st else None)
+    if st and st.get("kind") not in (None, "time", "wk", "extra_photo") or (st and st.get("kind") == "extra_photo" and msg.get("photo")):
+        if await build2_text(c, m, st, text, msg):
+            return
     if st and st.get("kind") == "time":
         t = hm(text.replace(".", ":"))
         if t is None:
@@ -942,7 +1020,9 @@ async def _master_text(c, m, msg: dict) -> None:
         await api.send_buttons(m["chat_id"], "Обычная неделя:\n" + week_summary(m), schedule_button())
         return
     if low.startswith("/today") or low == "сегодня":
-        await api.send_message(m["chat_id"], await day_summary(c, m, kyiv_now().date()))
+        await send_day(c, m, kyiv_now().date())
+        return
+    if await build2_text(c, m, None, text, msg):
         return
     # строки графика: «пн-чт 10-18», «обед 13-14» — можно несколько строк сразу
     changes = [parse_week_text(line) for line in re.split(r"[\n;,]+", text) if line.strip()]
@@ -966,8 +1046,9 @@ async def _master_text(c, m, msg: dict) -> None:
         return
     await api.send_buttons(
         m["chat_id"],
-        "Заявки водителей приходят сюда сами.\nГрафик — кнопка ниже или сообщением: <b>пн-чт 10-18</b>, <b>сб выходной</b>, <b>обед 13-14</b>.\n"
-        "Записи на сегодня — /today · пауза — /pause",
+        "Заявки водителей приходят сюда сами.\nГрафик — кнопка ниже или сообщением: <b>пн-чт 10-18</b>, <b>обед 13-14</b>, "
+        "<b>завтра 11-16</b>, <b>вт выходной</b>, <b>сегодня до 12</b>, <b>следующая неделя как эта</b>.\n"
+        "Записи на сегодня, «задерживаюсь», «закончил» — /today · пауза — /pause",
         schedule_button(),
     )
 
@@ -1008,7 +1089,7 @@ async def handle_update(c, upd: dict) -> bool:
 
 async def handle_callback(c, cq: dict) -> bool:
     data = cq.get("data") or ""
-    if not re.match(r"^(bk|bd|bp|bt|mt|ms|dv|dr|pr|ph):", data):
+    if not re.match(r"^(bk|bd|bp|bt|mt|ms|dv|dr|pr|ph|dl|fin|aw|cl|ex|exa|dn|dly|wk|mvd|sch)(:|$)", data):
         return False
     api = telegram.api()
     cid = cq.get("id", "")
@@ -1029,6 +1110,24 @@ async def handle_callback(c, cq: dict) -> bool:
         p = data.split(":")
         err = await shop_arrived(c, shop, int(p[1]), p[2] if p[0] == "ph" else None)
         await api.answer_callback(cid, err)
+        return True
+    if data.startswith(("exa:", "dly:")):
+        _, act, xid = data.split(":")
+        dev = await c.fetchval("SELECT device_id FROM tg_devices WHERE chat_id=$1", who)
+        try:
+            if data.startswith("exa:"):
+                await answer_extra(c, int(xid), dev or "", act)
+                await api.answer_callback(cid, {"y": "Передал: делайте", "l": "Сохранил в План", "c": "Передал мастеру"}[act])
+            else:
+                b = await c.fetchrow("SELECT * FROM bookings WHERE id=$1", int(xid))
+                if b is None or b["device_id"] != dev:
+                    raise MasterError(404, "Запись не найдена")
+                await c.execute("UPDATE bookings SET driver_reply='yes' WHERE id=$1", b["id"])
+                mm = await c.fetchrow("SELECT * FROM masters WHERE id=$1", b["master_id"])
+                await _to_master(mm, f"✓ {html.escape(car_line(b))} — согласен на новое время ({part_title(b['part'], await with_days(c, mm), b['date'])})")
+                await api.answer_callback(cid, "Передал мастеру 👍")
+        except MasterError as e:
+            await api.answer_callback(cid, e.message)
         return True
     if data.startswith(("dv:", "dr:")):
         # ответы водителя в Telegram: принять предложение / «Будете?»
@@ -1067,6 +1166,17 @@ async def handle_callback(c, cq: dict) -> bool:
     if data.startswith("mt:"):
         await _reg_callback(c, m, data, cid)
         return True
+    if data.startswith("wk:"):
+        await wk_callback(c, m, data, cid)
+        return True
+    if data.startswith("mvd:"):
+        d = datetime.strptime(data.split(":")[1], "%Y%m%d").date()
+        rows = await c.fetch("SELECT * FROM bookings WHERE master_id=$1 AND date=$2 AND state IN ('confirmed','proposed')", m["id"], d)
+        await move_bookings(c, m, rows, f"не сможет принять {day_title(d)}")
+        await api.answer_callback(cid, f"Предупредил: {len(rows)}")
+        return True
+    if await build2_callback(c, m, data, cid):
+        return True
     await master_callback(c, m, data, cid)
     return True
 
@@ -1074,6 +1184,7 @@ async def handle_callback(c, cq: dict) -> bool:
 # ======================= расписание: утро мастера, «Будете?» водителю =======================
 
 async def day_summary(c, m, d: date) -> str:
+    m = await with_days(c, m)
     rows = await c.fetch("SELECT * FROM bookings WHERE master_id=$1 AND date=$2 AND state='confirmed' ORDER BY part", m["id"], d)
     w = week_day(m, d)
     head = f"☀️ <b>{day_title(d).capitalize()}</b>" + (f" · {fmt_hm(w['from'])}–{fmt_hm(w['to'])}" if w else " · выходной")
@@ -1086,6 +1197,14 @@ async def day_summary(c, m, d: date) -> str:
     return head + f" — {len(rows)} " + ("запись" if len(rows) == 1 else "записи" if len(rows) < 5 else "записей") + "\n\n" + "\n".join(lines)
 
 
+async def send_day(c, m, d: date) -> None:
+    """Список на день + кнопки «Задерживаюсь / Закончил / Уехал», у каждой записи — «Нашли ещё / Готово»."""
+    await _to_master(m, await day_summary(c, m, d), DAY_BUTTONS if d == kyiv_now().date() else None)
+    mm = await with_days(c, m)
+    for b in await c.fetch("SELECT * FROM bookings WHERE master_id=$1 AND date=$2 AND state='confirmed' ORDER BY part", m["id"], d):
+        await _to_master(m, f"<b>{part_title(b['part'], mm, d)}</b> · {html.escape(car_line(b))}", work_buttons(b["id"]))
+
+
 async def tick(c) -> None:
     now = kyiv_now()
     today = now.date()
@@ -1094,7 +1213,7 @@ async def tick(c) -> None:
             """UPDATE masters SET last_morning=$1 WHERE active AND reg_step IS NULL AND (last_morning IS NULL OR last_morning < $1)
                AND EXISTS (SELECT 1 FROM bookings b WHERE b.master_id=masters.id AND b.date=$1 AND b.state='confirmed') RETURNING *""", today,
         ):
-            await _to_master(m, await day_summary(c, m, today))
+            await send_day(c, m, today)
     if now.hour >= 18:
         tomorrow = today + timedelta(days=1)
         for b in await c.fetch(
@@ -1236,3 +1355,576 @@ save.onclick=async()=>{msg.textContent="Сохраняю…";const r=await fetch
 const j=await r.json();if(r.ok){S=j;draw();msg.textContent="Сохранено ✅";tg&&tg.HapticFeedback&&tg.HapticFeedback.notificationOccurred("success")}else msg.textContent=j.detail||"Ошибка"};
 fetch("/v1/master/schedule",{headers:H}).then(async r=>{const j=await r.json();if(!r.ok){document.body.innerHTML='<div class=box>'+(j.detail||"Ошибка")+'</div>';return}S=j;draw()});
 </script></body></html>"""
+
+
+# ======================= сборка 2: даты, задержки, «закончил / уехал», доп. работа, «сделано» =======================
+
+def work_buttons(bid: int) -> list:
+    return [[{"text": "➕ Нашли ещё работу", "callback_data": f"ex:new:{bid}"}, {"text": "🏁 Готово", "callback_data": f"dn:s:{bid}"}]]
+
+
+DAY_BUTTONS = [[{"text": "⏱ Задерживаюсь", "callback_data": "dl:menu"}, {"text": "🏁 Закончил на сегодня", "callback_data": "fin:ask"}],
+               [{"text": "🚗 Уехал до…", "callback_data": "aw:ask"}, {"text": "📅 График", "callback_data": "sch:open"}]]
+
+_REL = {"сегодня": 0, "завтра": 1, "послезавтра": 2}
+
+
+def parse_minutes(text: str) -> int | None:
+    """«40», «40 мин», «1.5 ч», «1:30», «полчаса», «час» → минуты."""
+    t = text.lower().replace(",", ".").strip()
+    if t in ("полчаса", "пол часа"):
+        return 30
+    if t in ("час", "1 час"):
+        return 60
+    m = re.match(r"^(\d{1,2}):(\d{2})$", t)
+    if m:
+        return int(m.group(1)) * 60 + int(m.group(2))
+    m = re.match(r"^(\d+(?:\.\d+)?)\s*(ч|час|часа|часов|h)\b", t)
+    if m:
+        return int(round(float(m.group(1)) * 60))
+    m = re.match(r"^(\d{1,3})\s*(м|мин|минут|минуты)?\.?$", t)
+    if m:
+        return int(m.group(1))
+    return None
+
+
+def parse_day_text(text: str, today: date) -> dict | None:
+    """Конкретная дата: «завтра 11-16», «сегодня до 12», «22 с 6 до 12», «22.12 выходной», «вт выходной» (спросим: только эту дату или каждую).
+    Возвращает {"date", "kind": "hours"/"off"/"until", ...} или {"weekday": n, ...} или {"copy_week": True}."""
+    t = " ".join(text.lower().replace("—", "-").replace("–", "-").split())
+    if re.match(r"^(следующая|следующую) неделя? ?(как|так же как) (эта|эту|текущая)$", t) or t in ("следующая неделя как эта", "неделя как эта"):
+        return {"copy_week": True}
+    m = re.match(r"^(сегодня|завтра|послезавтра|(\d{1,2})(?:\.(\d{1,2}))?|пн|вт|ср|чт|пт|сб|вс)\s+(.+)$", t)
+    if not m:
+        return None
+    head, rest = m.group(1), m.group(4).strip()
+    out: dict = {}
+    if head in _REL:
+        out["date"] = today + timedelta(days=_REL[head])
+    elif head in _WDN:
+        out["weekday"] = _WDN[head]
+        ahead = (_WDN[head] - today.isoweekday()) % 7
+        out["date"] = today + timedelta(days=ahead)
+    else:
+        day, mon = int(m.group(2)), int(m.group(3) or 0)
+        try:
+            if mon:
+                d = date(today.year, mon, day)
+                if d < today - timedelta(days=30):
+                    d = date(today.year + 1, mon, day)
+            else:
+                d = date(today.year, today.month, day)
+                if d < today:
+                    d = date(today.year + (today.month == 12), today.month % 12 + 1, day)
+        except ValueError:
+            return None
+        out["date"] = d
+    if rest in ("выходной", "не работаю", "нет", "отдыхаю"):
+        out["kind"] = "off"
+        return out
+    mm = re.match(rf"^до\s+{_TIME}$", rest)
+    if mm:
+        out.update({"kind": "until", "to": _t(mm.group(1), mm.group(2))})
+        return out
+    mm = re.match(rf"^(?:с\s+)?{_TIME}\s*(?:-|до)\s*{_TIME}$", rest)
+    if mm:
+        fr, to = _t(mm.group(1), mm.group(2)), _t(mm.group(3), mm.group(4))
+        if hm(to) is None or hm(fr) is None or hm(to) <= hm(fr):
+            return None
+        out.update({"kind": "hours", "from": fr, "to": to})
+        return out
+    return None
+
+
+async def set_day(c, m, d: date, kind: str, fr: str | None = None, to: str | None = None, lunch: bool = True) -> None:
+    """Конкретная дата: hours — свои часы, off — выходной, tpl — как обычно (убрать особые часы)."""
+    if kind == "tpl":
+        await c.execute("UPDATE master_days SET kind='tpl', t_from=NULL, t_to=NULL WHERE master_id=$1 AND date=$2", m["id"], d)
+        return
+    await c.execute(
+        """INSERT INTO master_days (master_id, date, kind, t_from, t_to, lunch) VALUES ($1,$2,$3,$4,$5,$6)
+           ON CONFLICT (master_id, date) DO UPDATE SET kind=EXCLUDED.kind, t_from=EXCLUDED.t_from, t_to=EXCLUDED.t_to, lunch=EXCLUDED.lunch""",
+        m["id"], d, kind, fr, to, lunch,
+    )
+
+
+async def copy_week(c, m) -> str:
+    """«Следующая неделя как эта»: часы каждого дня этой недели → такие же даты следующей."""
+    mm = await with_days(c, m)
+    today = kyiv_now().date()
+    monday = today - timedelta(days=today.weekday())
+    lines = []
+    for i in range(7):
+        d = monday + timedelta(days=i)
+        w = week_day(mm, d)
+        nd = d + timedelta(days=7)
+        if w:
+            await set_day(c, m, nd, "hours", fmt_hm(w["from"]), fmt_hm(w["plan_to"]), w["lunch"] is not None)
+            lines.append(f"{WD[i]} {fmt_hm(w['from'])}–{fmt_hm(w['plan_to'])}")
+        else:
+            await set_day(c, m, nd, "off")
+            lines.append(f"{WD[i]} выходной")
+    return f"Скопировал на {nd - timedelta(days=6):%d.%m}–{nd:%d.%m}:\n" + " · ".join(lines)
+
+
+async def bookings_after(c, m, d: date, start_min: int, end_min: int | None = None) -> list:
+    """Подтверждённые/предложенные записи на дату, попадающие в [start, end)."""
+    mm = await with_days(c, m)
+    sp = split_day(mm, d)
+    out = []
+    for b in await c.fetch("SELECT * FROM bookings WHERE master_id=$1 AND date=$2 AND state IN ('confirmed','proposed') ORDER BY id", m["id"], d):
+        p = b["part"] or ""
+        if p in ("am", "pm"):
+            if not sp:
+                continue
+            a, z = sp[p]
+        else:
+            a = hm(p)
+            if a is None:
+                continue
+            z = a + 60
+        if z > start_min and (end_min is None or a < end_min):
+            out.append(b)
+    return out
+
+
+async def move_bookings(c, m, rows: list, why: str) -> None:
+    for b in rows:
+        await c.execute("UPDATE bookings SET state='declined', note=$2, updated_at=now() WHERE id=$1", b["id"], why)
+        await notify_driver(c, b["device_id"], "masters",
+                            f"⚠️ <b>{html.escape(m['name'])}</b>: {why}.\nВыберите другой день в приложении: Записаться к мастеру → {html.escape(m['name'])}.")
+
+
+async def apply_delay(c, m, minutes: int) -> str:
+    now = kyiv_now()
+    rows = await bookings_after(c, m, now.date(), now.hour * 60 + now.minute)
+    rows = [b for b in rows if b["state"] == "confirmed"]
+    if not rows:
+        return "На сегодня дальше записей нет — предупреждать некого."
+    lines = []
+    for b in rows:
+        p = b["part"] or ""
+        await c.execute("UPDATE bookings SET delay_min=delay_min+$2, driver_reply='', updated_at=now() WHERE id=$1", b["id"], minutes)
+        if p not in ("am", "pm") and hm(p) is not None:
+            new = fmt_hm(hm(p) + minutes)
+            await c.execute("UPDATE bookings SET part=$2 WHERE id=$1", b["id"], new)
+            when = f"было <b>{p}</b> → можно к <b>{new}</b>"
+            lines.append(f"• {html.escape(car_line(b))} — к {new}")
+        else:
+            when = f"задержка примерно <b>{minutes} мин</b>"
+            lines.append(f"• {html.escape(car_line(b))} — +{minutes} мин")
+        await notify_driver(
+            c, b["device_id"], "masters",
+            f"⏱ <b>Мастер задерживается</b>\n{html.escape(m['name'])}: предыдущая машина затянулась.\n{when}",
+            [[{"text": "👍 Ок", "callback_data": f"dly:y:{b['id']}"}, {"text": "Перенести", "callback_data": f"dr:m:{b['id']}"}]],
+        )
+    return f"Предупредил водителей ({len(rows)}):\n" + "\n".join(lines) + "\nИх ответы пришлю."
+
+
+async def close_ask(c, m, kind: str, until: str | None = None) -> None:
+    """«Закончил на сегодня» (kind=fin) или «Уехал до HH:MM» (kind=aw): если есть записи — спросить, что с ними."""
+    now = kyiv_now()
+    t0 = now.hour * 60 + now.minute
+    t0 -= t0 % 5
+    end = hm(until) if until else None
+    rows = await bookings_after(c, m, now.date(), t0, end)
+    code = f"{kind}:{t0}:{end or 0}"
+    what = f"с {fmt_hm(t0)}" if kind == "fin" else f"{fmt_hm(t0)}–{until}"
+    if not rows:
+        await do_close(c, m, kind, t0, end, [], "none")
+        await _to_master(m, ("✅ Сегодня приём закрыт " if kind == "fin" else "✅ Закрыто ") + what + ". Записей на это время не было.")
+        return
+    mm = await with_days(c, m)
+    lst = "\n".join(f"• {part_title(b['part'], mm, b['date'])} — {html.escape(car_line(b))}" for b in rows)
+    await _to_master(m, f"Закрыть приём {what}?\n⚠️ На это время у вас записи ({len(rows)}):\n{lst}", [
+        [{"text": "Предложить им перенос", "callback_data": f"cl:mv:{code}"}],
+        [{"text": "Я сам позвоню", "callback_data": f"cl:me:{code}"}, {"text": "Отмена", "callback_data": "cl:no"}],
+    ])
+
+
+async def do_close(c, m, kind: str, t0: int, end: int | None, rows: list, how: str) -> None:
+    d = kyiv_now().date()
+    col = "closed_from" if kind == "fin" else "away_from"
+    await c.execute(
+        f"""INSERT INTO master_days (master_id, date, kind, {col}{", away_to" if kind == "aw" else ""}) VALUES ($1,$2,'tpl',$3{", $4" if kind == "aw" else ""})
+            ON CONFLICT (master_id, date) DO UPDATE SET {col}=EXCLUDED.{col}{", away_to=EXCLUDED.away_to" if kind == "aw" else ""}""",
+        *([m["id"], d, fmt_hm(t0)] + ([fmt_hm(end)] if kind == "aw" else [])),
+    )
+    if how == "mv":
+        await move_bookings(c, m, rows, "сегодня не сможет принять" if kind == "fin" else f"не сможет до {fmt_hm(end)}")
+
+
+async def create_extra(c, m, bid: int, text: str) -> None:
+    b = await c.fetchrow("SELECT * FROM bookings WHERE id=$1 AND master_id=$2", bid, m["id"])
+    if b is None:
+        return
+    nums = [int(x) for x in re.findall(r"\b(\d{2,6})\b", text) if int(x) >= 50]
+    total = sum(nums) if nums else None
+    clean = re.sub(r"\s+", " ", text).strip()[:300]
+    eid = await c.fetchval("INSERT INTO booking_extras (booking_id, text, price) VALUES ($1,$2,$3) RETURNING id", bid, clean, total)
+    await c.execute("UPDATE masters SET await_state=$2::jsonb WHERE id=$1", m["id"], json.dumps({"kind": "extra_photo", "eid": eid}))
+    sent = await notify_driver(
+        c, b["device_id"], "masters",
+        f"🔧 <b>Мастер нашёл ещё работу</b>\n{html.escape(m['name'])} · {html.escape(car_line(b))}\n\n<b>{html.escape(clean)}</b>"
+        + (f"\nИтого: <b>{total:,} ₴</b>".replace(",", " ") if total else "") + "\nДелать?",
+        [[{"text": "✅ Да, делайте", "callback_data": f"exa:y:{eid}"}, {"text": "⏸ Не сейчас", "callback_data": f"exa:l:{eid}"}],
+         [{"text": "📞 Позвоню мастеру", "callback_data": f"exa:c:{eid}"}]],
+    )
+    await _to_master(m, "Отправил водителю на согласование" + (f": итого <b>{total:,} ₴</b>".replace(",", " ") if total else "") +
+                     ("" if sent else "\n(Telegram у водителя не подключён — он увидит в приложении)") +
+                     "\nМожно приложить фото — пришлите следующим сообщением.")
+
+
+EXTRA_ANS = {"y": ("yes", "✅ Водитель согласовал — делайте."), "l": ("later", "⏸ Водитель: не сейчас. Работа попала ему в План как «рекомендовано мастером»."),
+             "c": ("call", "📞 Водитель хочет позвонить — ждите звонка.")}
+
+
+async def answer_extra(c, eid: int, device_id: str, ans: str) -> dict:
+    e = await c.fetchrow("SELECT e.*, b.device_id, b.master_id FROM booking_extras e JOIN bookings b ON b.id=e.booking_id WHERE e.id=$1", eid)
+    if e is None or e["device_id"] != device_id:
+        raise MasterError(404, "Не найдено")
+    if ans not in EXTRA_ANS:
+        raise MasterError(400, "Неверный ответ")
+    st, txt = EXTRA_ANS[ans]
+    await c.execute("UPDATE booking_extras SET state=$2 WHERE id=$1", eid, st)
+    m = await c.fetchrow("SELECT * FROM masters WHERE id=$1", e["master_id"])
+    await _to_master(m, f"{txt}\n<i>{html.escape(e['text'])}</i>\nответ сохранён {kyiv_now():%d.%m %H:%M}")
+    return {"ok": True, "state": st}
+
+
+def parse_done_lines(text: str) -> list[dict]:
+    out = []
+    for part in re.split(r"[\n;,]+", text):
+        p = part.strip()
+        if not p:
+            continue
+        mm = re.match(r"^(.*?)[\s\-—:]*(\d[\d\s]{0,7})\s*(?:грн|₴)?\.?$", p)
+        if mm and mm.group(1).strip():
+            out.append({"name": mm.group(1).strip()[:80], "price": int(mm.group(2).replace(" ", ""))})
+        else:
+            out.append({"name": p[:80], "price": None})
+    return out
+
+
+async def done_ticks(c, m, bid: int, sel: list[int]) -> None:
+    b = await c.fetchrow("SELECT * FROM bookings WHERE id=$1 AND master_id=$2", bid, m["id"])
+    if b is None:
+        return
+    extras = [r["text"] for r in await c.fetch("SELECT text FROM booking_extras WHERE booking_id=$1 AND state='yes' ORDER BY id", bid)]
+    items = items_of(b) + extras
+    rows = [[{"text": ("✓ " if i in sel else "") + it[:30], "callback_data": f"dn:t:{bid}:{i}"}] for i, it in enumerate(items[:8])]
+    rows.append([{"text": "Дальше →", "callback_data": f"dn:n:{bid}"}])
+    await _to_master(m, f"🏁 <b>{html.escape(car_line(b))} — готово?</b>\nОтметьте, что сделали — водителю придёт запись в журнал.", rows)
+
+
+async def finish_done(c, m, st: dict, odometer: int | None) -> None:
+    bid = int(st["bid"])
+    b = await c.fetchrow("SELECT * FROM bookings WHERE id=$1 AND master_id=$2", bid, m["id"])
+    if b is None:
+        return
+    extras = [r["text"] for r in await c.fetch("SELECT text FROM booking_extras WHERE booking_id=$1 AND state='yes' ORDER BY id", bid)]
+    items = items_of(b) + extras
+    ticked = [items[i] for i in st.get("sel", []) if i < len(items)]
+    lines = st.get("lines") or []
+    total = sum(x["price"] or 0 for x in lines) or None
+    done = {"ticked": ticked, "lines": lines, "total": total, "odometer": odometer, "at": kyiv_now().isoformat()}
+    await c.execute("UPDATE bookings SET state='done', done=$2::jsonb, updated_at=now() WHERE id=$1", bid, json.dumps(done, ensure_ascii=False))
+    await c.execute("UPDATE masters SET await_state=NULL WHERE id=$1", m["id"])
+    det = "\n".join(f"• {html.escape(x['name'])}" + (f" — {x['price']:,}".replace(",", " ") if x["price"] else "") for x in lines)
+    await _to_master(m, f"Готово ✅ Водитель получил запись" + (f" на <b>{total:,} ₴</b>".replace(",", " ") if total else "") + " с отметкой «подтверждено мастером».")
+    await notify_driver(c, b["device_id"], "masters",
+                        f"🏁 <b>Работа выполнена</b> — {html.escape(m['name'])}\n{det}" + (f"\nИтого: <b>{total:,} ₴</b>".replace(",", " ") if total else "")
+                        + "\nЗапись появится в журнале, когда откроете приложение. Оцените визит там же.")
+
+
+async def rate_booking(c, bid: int, device_id: str, stars: int | None, price_ok: bool | None) -> dict:
+    b = await _own(c, bid, device_id)
+    if b["state"] != "done":
+        raise MasterError(400, "Оценить можно после визита")
+    await c.execute("UPDATE bookings SET stars=coalesce($2, stars), price_ok=coalesce($3, price_ok) WHERE id=$1",
+                    bid, max(1, min(5, stars)) if stars else None, price_ok)
+    return {"ok": True}
+
+
+async def recommendations(c, device_id: str, vehicle: str | None) -> list[dict]:
+    rows = await c.fetch(
+        """SELECT e.*, m.id AS mid, m.name AS mname, b.vehicle FROM booking_extras e JOIN bookings b ON b.id=e.booking_id JOIN masters m ON m.id=b.master_id
+           WHERE b.device_id=$1 AND ($2::text IS NULL OR b.vehicle=$2) AND e.state='later' AND NOT e.dismissed ORDER BY e.id DESC LIMIT 20""",
+        device_id, vehicle,
+    )
+    return [{"id": r["id"], "text": r["text"], "price": float(r["price"]) if r["price"] is not None else None,
+             "master_id": r["mid"], "master": r["mname"], "created_at": int(r["created_at"].timestamp() * 1000)} for r in rows]
+
+
+async def dismiss_recommendation(c, eid: int, device_id: str) -> dict:
+    n = await c.execute("""UPDATE booking_extras e SET dismissed=true FROM bookings b WHERE b.id=e.booking_id AND e.id=$1 AND b.device_id=$2""", eid, device_id)
+    if n.endswith(" 0"):
+        raise MasterError(404, "Не найдено")
+    return {"ok": True}
+
+
+async def build2_callback(c, m, data: str, cid: str) -> bool:
+    """Кнопки мастера сборки 2. True — обработано."""
+    api = telegram.api()
+    p = data.split(":")
+    if p[0] == "sch":
+        await api.answer_callback(cid, "")
+        await api.send_buttons(m["chat_id"], "Обычная неделя:\n" + week_summary(m), schedule_button())
+        return True
+    if p[0] == "dl":
+        await api.answer_callback(cid, "")
+        if p[1] == "menu":
+            await _to_master(m, "На сколько сдвинуть следующих?", [[
+                {"text": "30 мин", "callback_data": "dl:30"}, {"text": "1 час", "callback_data": "dl:60"}, {"text": "2 часа", "callback_data": "dl:120"}],
+                [{"text": "Своё время", "callback_data": "dl:own"}]])
+        elif p[1] == "own":
+            await c.execute("UPDATE masters SET await_state=$2::jsonb WHERE id=$1", m["id"], json.dumps({"kind": "delay"}))
+            await _to_master(m, "На сколько? Например: <b>40 мин</b>, <b>1.5 ч</b> или <b>1:15</b>")
+        else:
+            await _to_master(m, await apply_delay(c, m, int(p[1])))
+        return True
+    if p[0] == "fin":
+        await api.answer_callback(cid, "")
+        await close_ask(c, m, "fin")
+        return True
+    if p[0] == "aw":
+        await api.answer_callback(cid, "")
+        if p[1] == "ask":
+            now = kyiv_now()
+            opts = [fmt_hm(h * 60) for h in range(now.hour + 1, min(now.hour + 5, 22))]
+            await _to_master(m, "До скольки не будет?", [[{"text": f"до {t}", "callback_data": f"aw:{t.replace(':', '')}"} for t in opts[:4]],
+                                                       [{"text": "Своё время", "callback_data": "aw:own"}]])
+        elif p[1] == "own":
+            await c.execute("UPDATE masters SET await_state=$2::jsonb WHERE id=$1", m["id"], json.dumps({"kind": "away"}))
+            await _to_master(m, "До скольки? Например: <b>15:30</b>")
+        else:
+            await close_ask(c, m, "aw", f"{int(p[1][:-2])}:{p[1][-2:]}")
+        return True
+    if p[0] == "cl":
+        await api.answer_callback(cid, "")
+        if p[1] == "no":
+            await _to_master(m, "Хорошо, ничего не меняю.")
+            return True
+        kind, t0, end = p[2], int(p[3]), int(p[4]) or None
+        rows = await bookings_after(c, m, kyiv_now().date(), t0, end)
+        await do_close(c, m, kind, t0, end, rows, p[1])
+        what = f"с {fmt_hm(t0)}" if kind == "fin" else f"{fmt_hm(t0)}–{fmt_hm(end)}"
+        await _to_master(m, ("✅ Сегодня закрыто " if kind == "fin" else "✅ Закрыто ") + what + ".\n" +
+                         (f"Водителям ({len(rows)}) ушло: «выберите другой день»." if p[1] == "mv" else "Записи остались — позвоните водителям сами."))
+        return True
+    if p[0] == "ex" and p[1] == "new":
+        await api.answer_callback(cid, "")
+        await c.execute("UPDATE masters SET await_state=$2::jsonb WHERE id=$1", m["id"], json.dumps({"kind": "extra", "bid": int(p[2])}))
+        await _to_master(m, "Что нашли? Работа и цена одним сообщением, например:\n<b>шаровая левая люфт, деталь 900 работа 400</b>")
+        return True
+    if p[0] == "dn":
+        await api.answer_callback(cid, "")
+        bid = int(p[2])
+        st = m["await_state"]
+        st = st if isinstance(st, dict) else (json.loads(st) if st else {})
+        if p[1] == "s":
+            b = await c.fetchrow("SELECT * FROM bookings WHERE id=$1 AND master_id=$2", bid, m["id"])
+            n = len(items_of(b)) if b else 0
+            st = {"kind": "done_tick", "bid": bid, "sel": list(range(n))}
+        elif p[1] == "t":
+            if st.get("kind") != "done_tick" or st.get("bid") != bid:
+                st = {"kind": "done_tick", "bid": bid, "sel": []}
+            i = int(p[3])
+            st["sel"] = [x for x in st["sel"] if x != i] if i in st["sel"] else st["sel"] + [i]
+        elif p[1] == "n":
+            if st.get("bid") != bid:
+                st = {"kind": "done_tick", "bid": bid, "sel": []}
+            st["kind"] = "done_sum"
+            await c.execute("UPDATE masters SET await_state=$2::jsonb WHERE id=$1", m["id"], json.dumps(st))
+            await _to_master(m, "Что меняли и сколько всего? Одним сообщением:\n<b>стойка стабилизатора 650, антифриз 1200, работа 1600</b>\nили «пропустить»")
+            return True
+        await c.execute("UPDATE masters SET await_state=$2::jsonb WHERE id=$1", m["id"], json.dumps(st))
+        await done_ticks(c, m, bid, st["sel"])
+        return True
+    return False
+
+
+async def build2_text(c, m, st: dict | None, text: str, msg: dict) -> bool:
+    """Ответы мастера в ожидаемых шагах сборки 2 и сообщения о конкретных датах. True — обработано."""
+    api = telegram.api()
+    kind = (st or {}).get("kind")
+    if kind == "delay":
+        mins = parse_minutes(text)
+        if not mins or mins > 600:
+            await _to_master(m, "Напишите так: <b>40 мин</b>, <b>1.5 ч</b> или <b>1:15</b>")
+            return True
+        await c.execute("UPDATE masters SET await_state=NULL WHERE id=$1", m["id"])
+        await _to_master(m, await apply_delay(c, m, mins))
+        return True
+    if kind == "away":
+        t = hm(text.replace(".", ":").replace("до", "").strip())
+        if t is None:
+            await _to_master(m, "Напишите время так: <b>15:30</b>")
+            return True
+        await c.execute("UPDATE masters SET await_state=NULL WHERE id=$1", m["id"])
+        await close_ask(c, m, "aw", fmt_hm(t))
+        return True
+    if kind == "extra":
+        if len(text) < 3:
+            await _to_master(m, "Опишите работу и цену одним сообщением.")
+            return True
+        await create_extra(c, m, int(st["bid"]), text)
+        return True
+    if kind == "extra_photo" and msg.get("photo"):
+        e = await c.fetchrow("SELECT e.*, b.device_id FROM booking_extras e JOIN bookings b ON b.id=e.booking_id WHERE e.id=$1", int(st["eid"]))
+        chat = await driver_chat(c, e["device_id"], "masters") if e else None
+        if chat:
+            await api.call("sendPhoto", chat_id=chat, photo=msg["photo"][-1]["file_id"], caption="📷 Фото от мастера: " + e["text"][:200])
+            await _to_master(m, "Фото отправил водителю ✅")
+        else:
+            await _to_master(m, "Фото не отправилось: у водителя не подключён Telegram.")
+        return True
+    if kind == "done_sum":
+        st["lines"] = [] if text.lower().startswith("пропус") else parse_done_lines(text)
+        st["kind"] = "done_odo"
+        await c.execute("UPDATE masters SET await_state=$2::jsonb WHERE id=$1", m["id"], json.dumps(st, ensure_ascii=False))
+        total = sum(x["price"] or 0 for x in st["lines"])
+        await _to_master(m, (f"Итого: <b>{total:,} ₴</b>\n".replace(",", " ") if total else "") + "Пробег на выезде? Числом, или «пропустить»")
+        return True
+    if kind == "done_odo":
+        digits = re.sub(r"\D", "", text)
+        odo = int(digits) if digits and not text.lower().startswith("пропус") and 0 < len(digits) <= 7 else None
+        await finish_done(c, m, st, odo)
+        return True
+    # конкретные даты: «завтра 11-16», «сегодня до 12», «22 с 6 до 12», «вт выходной», «следующая неделя как эта»
+    today = kyiv_now().date()
+    pd = parse_day_text(text, today)
+    if pd is None:
+        return False
+    if pd.get("copy_week"):
+        await _to_master(m, await copy_week(c, m) + " ✅", schedule_button())
+        return True
+    d = pd["date"]
+    if pd["kind"] == "until":
+        mm = await with_days(c, m)
+        w = week_day(mm, d)
+        if not w:
+            await _to_master(m, f"{day_title(d)} у вас и так выходной.")
+            return True
+        if d == today:
+            await close_ask(c, m, "fin") if hm(pd["to"]) <= today_min() else await set_day(c, m, d, "hours", fmt_hm(w["from"]), pd["to"], w["lunch"] is not None)
+            if hm(pd["to"]) > today_min():
+                await _to_master(m, f"Сегодня — до <b>{pd['to']}</b> ✅")
+            return True
+        await set_day(c, m, d, "hours", fmt_hm(w["from"]), pd["to"], w["lunch"] is not None)
+        await _to_master(m, f"{day_title(d).capitalize()} — {fmt_hm(w['from'])}–{pd['to']} ✅")
+        return True
+    if "weekday" in pd:
+        # «вт выходной», «пт 10-15»: только ближайшая дата или каждый такой день?
+        await c.execute("UPDATE masters SET await_state=$2::jsonb WHERE id=$1", m["id"],
+                        json.dumps({"kind": "wk", "date": d.isoformat(), "wd": pd["weekday"], "k": pd["kind"], "from": pd.get("from"), "to": pd.get("to")}))
+        what = "выходной" if pd["kind"] == "off" else f"{pd['from']}–{pd['to']}"
+        await _to_master(m, f"<b>{WD[pd['weekday'] - 1]} — {what}</b>. Только {day_title(d)} или каждый {WD_LONG[pd['weekday'] - 1]}?",
+                         [[{"text": f"Только {d:%d.%m}", "callback_data": "wk:1"}, {"text": f"Каждый {WD[pd['weekday'] - 1].lower()}", "callback_data": "wk:all"}]])
+        return True
+    await apply_day_change(c, m, d, pd["kind"], pd.get("from"), pd.get("to"))
+    return True
+
+
+def today_min() -> int:
+    n = kyiv_now()
+    return n.hour * 60 + n.minute
+
+
+async def apply_day_change(c, m, d: date, kind: str, fr: str | None, to: str | None) -> None:
+    mm = await with_days(c, m)
+    w = week_day(mm, d)
+    lunch = (w["lunch"] is not None) if w else True
+    await set_day(c, m, d, kind, fr, to, lunch)
+    what = "выходной" if kind == "off" else f"{fr}–{to}"
+    rows = []
+    if kind == "off":
+        rows = [b for b in await c.fetch("SELECT * FROM bookings WHERE master_id=$1 AND date=$2 AND state IN ('confirmed','proposed')", m["id"], d)]
+    warn = f"\n⚠️ На этот день записи ({len(rows)}) — предложить им перенос?" if rows else " Записей на этот день нет ✅"
+    await _to_master(m, f"{day_title(d).capitalize()} — <b>{what}</b>." + warn,
+                     [[{"text": "Предложить перенос", "callback_data": f"mvd:{d:%Y%m%d}"}, {"text": "Позвоню сам", "callback_data": "cl:no"}]] if rows else None)
+
+
+async def wk_callback(c, m, data: str, cid: str) -> None:
+    api = telegram.api()
+    st = m["await_state"]
+    st = st if isinstance(st, dict) else (json.loads(st) if st else {})
+    await api.answer_callback(cid, "")
+    if st.get("kind") != "wk":
+        return
+    await c.execute("UPDATE masters SET await_state=NULL WHERE id=$1", m["id"])
+    if data == "wk:1":
+        await apply_day_change(c, m, date.fromisoformat(st["date"]), st["k"], st.get("from"), st.get("to"))
+        return
+    week = m["week"] if isinstance(m["week"], dict) else json.loads(m["week"] or "{}")
+    w = dict(week.get(str(st["wd"])) or {"lunch": True})
+    if st["k"] == "off":
+        w["on"] = False
+    else:
+        w.update({"on": True, "from": st["from"], "to": st["to"]})
+    week[str(st["wd"])] = w
+    await c.execute("UPDATE masters SET week=$2::jsonb WHERE id=$1", m["id"], json.dumps(week))
+    m2 = await c.fetchrow("SELECT * FROM masters WHERE id=$1", m["id"])
+    await _to_master(m, "Записал в обычную неделю ✅\n" + week_summary(m2), schedule_button())
+
+
+# ---------- мини-приложение: конкретные даты ----------
+
+async def mini_days(c, m, days: int = 14) -> list[dict]:
+    mm = await with_days(c, m)
+    today = kyiv_now().date()
+    out = []
+    for i in range(days):
+        d = today + timedelta(days=i)
+        ov = _ov(mm, d)
+        w = week_day(mm, d)
+        if ov and ov["closed_from"] and d == today:
+            kind = "closed"
+        elif ov and ov["kind"] == "hours":
+            kind = "own"
+        elif ov and ov["kind"] == "off":
+            kind = "off"
+        elif w:
+            kind = "tpl"
+        else:
+            kind = "off_tpl"
+        out.append({"date": d.isoformat(), "title": day_title(d, today), "wd": WD[d.weekday()], "kind": kind,
+                    "hours": f"{fmt_hm(w['from'])}–{fmt_hm(w['plan_to'])}" if w else None,
+                    "from": fmt_hm(w["from"]) if w else None, "to": fmt_hm(w["plan_to"]) if w else None,
+                    "lunch": (w["lunch"] is not None) if w else True,
+                    "closed_from": ov["closed_from"] if ov else None, "away": f"{ov['away_from']}–{ov['away_to']}" if ov and ov["away_from"] else None})
+    return out
+
+
+async def mini_set_day(c, m, body: dict) -> list[dict]:
+    try:
+        d = date.fromisoformat(str(body.get("date")))
+    except ValueError:
+        raise MasterError(400, "Неверная дата")
+    kind = body.get("kind")
+    if kind not in ("tpl", "hours", "off"):
+        raise MasterError(400, "Неверный тип дня")
+    fr, to = body.get("from"), body.get("to")
+    if kind == "hours":
+        if hm(fr) is None or hm(to) is None or hm(to) <= hm(fr):
+            raise MasterError(400, "Проверьте часы")
+        fr, to = fmt_hm(hm(fr)), fmt_hm(hm(to))
+    if body.get("every"):
+        week = m["week"] if isinstance(m["week"], dict) else json.loads(m["week"] or "{}")
+        w = dict(week.get(str(d.isoweekday())) or {"lunch": True})
+        if kind == "off":
+            w["on"] = False
+        elif kind == "hours":
+            w.update({"on": True, "from": fr, "to": to, "lunch": bool(body.get("lunch", True))})
+        week[str(d.isoweekday())] = w
+        await c.execute("UPDATE masters SET week=$2::jsonb WHERE id=$1", m["id"], json.dumps(week))
+        await c.execute("DELETE FROM master_days WHERE master_id=$1 AND date >= $2 AND extract(isodow FROM date)=$3 AND closed_from IS NULL AND away_from IS NULL",
+                        m["id"], kyiv_now().date(), d.isoweekday())
+    else:
+        await set_day(c, m, d, kind, fr, to, bool(body.get("lunch", True)))
+    return await mini_days(c, await c.fetchrow("SELECT * FROM masters WHERE id=$1", m["id"]))
+
+
+async def mini_copy_week(c, m) -> list[dict]:
+    await copy_week(c, m)
+    return await mini_days(c, m)
