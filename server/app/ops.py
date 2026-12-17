@@ -1,7 +1,8 @@
 """Служебное для владельца: утренняя сводка о сервере и сообщение, если ночная копия базы не удалась.
 
-Сводка: раз в день после 8:00 (Киев) админу (TELEGRAM_ADMIN_CHAT_ID) — версия, копия базы, место на диске,
-что произошло за сутки. Вызывается из masters.loop.
+Сводка: раз в день после 8:00 (Киев) админу (TELEGRAM_ADMIN_CHAT_ID) — ТОЛЬКО если есть повод:
+копия не сделана/старая, мало места, сертификат < 14 дней, правки карты ждут проверки.
+Всё в порядке — молчим (состояние видно во вкладке «Админ»). Вызывается из masters.loop.
 Из командной строки (backup.sh при ошибке):  python -m app.ops notify "текст"
 """
 from __future__ import annotations
@@ -80,10 +81,28 @@ async def day_counts(c) -> dict:
     return out
 
 
-def report_text(version: str, backup: dict, disk: str, n: dict) -> str:
+CERT_WARN_DAYS = 14
+
+
+def alerts(backup: dict, disk: str, cert: int | None, n: dict) -> list[str]:
+    """Поводы написать владельцу. Пусто — всё в порядке, сводку не шлём."""
+    out = []
+    if not backup.get("ok"):
+        out.append(backup["text"])
+    if disk.startswith("⚠️"):
+        out.append(disk)
+    if cert is not None and cert < CERT_WARN_DAYS:
+        out.append(f"⚠️ сертификат сайта истекает через {cert} дн. — проверьте продление")
+    if n.get("edits"):
+        out.append(f"⏳ правок карты ждут проверки: {n['edits']}")
+    return out
+
+
+def report_text(version: str, backup: dict, disk: str, n: dict, warn: list[str] | None = None) -> str:
     v = lambda k: "?" if n.get(k) is None else n[k]
     lines = [
         f"🩺 <b>Сервер АвтоЖурнала</b> · {version}",
+        *(f"<b>{w}</b>" for w in (warn or [])),
         backup["text"],
         disk,
         "",
@@ -93,8 +112,7 @@ def report_text(version: str, backup: dict, disk: str, n: dict) -> str:
         f"записей к мастерам: {v('bookings')} · сделано: {v('done')}",
         f"партнёров активно: магазинов {v('shops')}, мастеров {v('masters')}",
     ]
-    if n.get("edits"):
-        lines.append(f"⏳ правок карты ждут проверки: {n['edits']}")
+    lines.append("\nВсё остальное — в кабинете, вкладка «Админ».")
     return "\n".join(lines)
 
 
@@ -113,8 +131,12 @@ async def tick(c, version: str) -> bool:
            ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value WHERE app_flags.value < EXCLUDED.value RETURNING value""", today)
     if not got:
         return False
-    text = report_text(version, backup_status(), disk_text(), await day_counts(c))
-    await telegram.api().send_message(chat, text)
+    from .admin import cert_days
+    backup, disk, n = backup_status(), disk_text(), await day_counts(c)
+    warn = alerts(backup, disk, await cert_days(), n)
+    if not warn:
+        return False  # всё в порядке — не беспокоим
+    await telegram.api().send_message(chat, report_text(version, backup, disk, n, warn))
     return True
 
 

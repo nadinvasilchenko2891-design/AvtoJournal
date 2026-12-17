@@ -18,7 +18,7 @@ from pydantic import BaseModel
 from . import cabinet, db, edits, masters, parts, telegram
 from .osm import FUELS, KINDS, SERVICES
 
-VERSION = "0.7.5"
+VERSION = "0.7.6"
 log = logging.getLogger("avtojournal")
 
 

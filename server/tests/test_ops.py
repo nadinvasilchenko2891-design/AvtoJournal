@@ -26,10 +26,15 @@ def test_backup_status(tmp_path, monkeypatch):
     assert "не удалась" in ops.backup_status(now)["text"]
 
 
-def test_report_text():
-    t = ops.report_text("0.7.3", {"ok": True, "text": "✅ копия"}, "диск: свободно 40 ГБ",
-                        {"drivers_new": 1, "requests": 2, "answers": 3, "bookings": 0, "done": 0, "edits": 4, "shops": 1, "masters": 1})
+def test_report_text_and_alerts():
+    n = {"drivers_new": 1, "requests": 2, "answers": 3, "bookings": 0, "done": 0, "edits": 4, "shops": 1, "masters": 1}
+    ok = {"ok": True, "text": "✅ копия"}
+    warn = ops.alerts(ok, "диск: свободно 40 ГБ", 80, n)
+    assert warn == ["⏳ правок карты ждут проверки: 4"]
+    t = ops.report_text("0.7.3", ok, "диск: свободно 40 ГБ", n, warn)
     assert "0.7.3" in t and "запросов запчастей: 2" in t and "правок карты ждут проверки: 4" in t
+    assert ops.alerts(ok, "диск: свободно 40 ГБ", 80, {**n, "edits": 0}) == []          # всё хорошо — молчим
+    assert len(ops.alerts({"ok": False, "text": "❌ нет"}, "⚠️ диск: свободно 2 ГБ", 5, {**n, "edits": 0})) == 3
 
 
 @db_only
@@ -41,16 +46,34 @@ def test_report_once_a_day(env, tmp_path, monkeypatch):
     from app import db
 
     cl, fake, tg = env
-    _status(tmp_path, monkeypatch, {"at": datetime.now(timezone.utc).isoformat(), "size": "1K", "count": 1})
+    from app import admin
+
+    async def cert():
+        return 80
+    monkeypatch.setattr(admin, "cert_days", cert)
     monkeypatch.setattr(ops, "REPORT_HOUR", 0)
+    # всё в порядке — сводку не шлём, но и не повторяем проверку сегодня
+    _status(tmp_path, monkeypatch, {"at": datetime.now(timezone.utc).isoformat(), "size": "1K", "count": 1})
+
+    async def run1():
+        c = await asyncpg.connect(db.database_url())
+        try:
+            await c.execute("DELETE FROM app_flags WHERE key='ops_report'")
+            return await ops.tick(c, "test")
+        finally:
+            await c.close()
+    assert asyncio.run(run1()) is False and not [t for ch, t in fake.msgs if ch == ADMIN]
+    # копия старая — есть повод, пишем (на следующий «день»)
+    _status(tmp_path, monkeypatch, {"at": (datetime.now(timezone.utc) - timedelta(hours=50)).isoformat(), "size": "1K", "count": 1})
 
     async def run():
         c = await asyncpg.connect(db.database_url())
         try:
+            await c.execute("DELETE FROM app_flags WHERE key='ops_report'")
             return await ops.tick(c, "test"), await ops.tick(c, "test")
         finally:
             await c.close()
 
     first, second = asyncio.run(run())
     assert first is True and second is False
-    assert "Сервер АвтоЖурнала" in fake.last(ADMIN) and "копия базы" in fake.last(ADMIN)
+    assert "Сервер АвтоЖурнала" in fake.last(ADMIN) and "старая" in fake.last(ADMIN)
