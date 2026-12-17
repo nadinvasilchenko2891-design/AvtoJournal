@@ -1282,6 +1282,13 @@ async def loop(pool) -> None:
                 await tick(c)
         except Exception as e:
             log.warning("masters tick: %s", e)
+        try:
+            from . import ops
+            from .main import VERSION
+            async with pool.acquire() as c:
+                await ops.tick(c, VERSION)
+        except Exception as e:
+            log.warning("ops tick: %s", e)
         await asyncio.sleep(600)
 
 
