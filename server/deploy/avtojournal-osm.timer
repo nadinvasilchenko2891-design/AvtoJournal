@@ -1,8 +1,8 @@
 [Unit]
-Description=AvtoJournal: обновлять места из OpenStreetMap раз в неделю
+Description=AvtoJournal: обновлять места из OpenStreetMap раз в месяц (1-го числа)
 
 [Timer]
-OnCalendar=Mon *-*-* 04:20:00
+OnCalendar=*-*-01 04:20:00
 RandomizedDelaySec=30min
 Persistent=true
 
