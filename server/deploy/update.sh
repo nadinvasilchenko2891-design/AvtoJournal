@@ -7,6 +7,7 @@ sudo -u avtojournal git -C "$APP" pull --ff-only
 sudo -u avtojournal /home/avtojournal/venv/bin/pip install -q -r "$APP/server/requirements.txt"
 cp "$APP/server/deploy/"avtojournal*.service "$APP/server/deploy/"avtojournal*.timer /etc/systemd/system/
 systemctl daemon-reload
+systemctl enable --now avtojournal-backup.timer >/dev/null 2>&1 || true
 systemctl restart avtojournal.service
 # ждём запуска до 30 секунд
 for i in $(seq 1 15); do
