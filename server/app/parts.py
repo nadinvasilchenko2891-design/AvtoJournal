@@ -127,6 +127,9 @@ MAX_PRICE_FILE = 20 * 1024 * 1024
 MAX_VARIANTS = 3
 
 
+PAUSED = "⏸ Сервис для партнёров АвтоЖурнала временно на паузе. Мы напишем, когда снова включим."
+
+
 class PartsError(Exception):
     def __init__(self, status: int, message: str):
         super().__init__(message)
@@ -863,14 +866,22 @@ async def handle_update(c: asyncpg.Connection, upd: dict) -> bool:
     if chat_id is None or chat.get("type") != "private":
         return False
     text = (msg.get("text") or "").strip()
-    if text.startswith("/start shop_"):
-        await _start_shop(c, chat_id, text.split("shop_", 1)[1].strip())
-        return True
     if is_admin(chat_id) and await handle_admin(c, chat_id, text):
+        return True
+    if text.startswith("/start shop_"):
+        if await mode(c) == "off":
+            await telegram.api().send_message(chat_id, PAUSED)
+            return True
+        await _start_shop(c, chat_id, text.split("shop_", 1)[1].strip())
         return True
     shop = await c.fetchrow("SELECT * FROM shops WHERE chat_id=$1", chat_id)
     if shop is None:
         return False
+    if await mode(c) == "off":
+        if text.startswith("/") and not text.startswith(("/prices", "/pause", "/resume")):
+            return False
+        await telegram.api().send_message(chat_id, PAUSED)
+        return True
     if shop["reg_step"]:
         await _registration(c, shop, msg)
         return True
@@ -897,6 +908,9 @@ async def handle_callback(c: asyncpg.Connection, cq: dict) -> bool:
         _, on, sid = data.split(":")
         await c.execute("UPDATE shops SET active=$2 WHERE id=$1", int(sid), on == "1")
         await api.answer_callback(cid, "Включён" if on == "1" else "Выключен")
+        return True
+    if await mode(c) == "off":
+        await api.answer_callback(cid, "Сервис на паузе")
         return True
     shop = await c.fetchrow("SELECT * FROM shops WHERE chat_id=$1 AND reg_step IS NULL", who)
     if shop is None:
@@ -962,8 +976,10 @@ async def handle_callback(c: asyncpg.Connection, cq: dict) -> bool:
 # ======================= раз в неделю =======================
 
 async def weekly(c: asyncpg.Connection) -> int:
-    """Итог недели каждому магазину (не чаще раза в 6 дней). Вызывается по расписанию."""
+    """Итог недели каждому магазину (не чаще раза в 6 дней). Вызывается по расписанию. Выключено — молчим."""
     sent = 0
+    if await mode(c) == "off":
+        return 0
     shops = await c.fetch(
         """UPDATE shops SET last_weekly=now() WHERE active AND reg_step IS NULL
            AND (last_weekly IS NULL OR last_weekly < now() - interval '6 days') RETURNING *""",

@@ -57,8 +57,17 @@ def roles(w: dict) -> list[str]:
     return [r for r, ok in (("shop", w["shop"]), ("master", w["master"]), ("driver", w["devices"])) if ok]
 
 
+async def _paused(c, w: dict) -> dict:
+    """Выключенные разделы (/parts off, /masters off) в кабинете не показываем."""
+    if w["shop"] and await parts.mode(c) == "off":
+        w["shop"] = None
+    if w["master"] and await masters.mode(c) == "off":
+        w["master"] = None
+    return w
+
+
 async def me(c, init: str) -> dict:
-    w = await who(c, init)
+    w = await _paused(c, await who(c, init))
     rs = roles(w)
     if not rs:
         raise CabError(404, "Кабинет для партнёров и водителей с подключённым приложением")
@@ -78,7 +87,7 @@ def _jl(v):
 # ======================= магазин =======================
 
 async def _shop(c, init: str):
-    w = await who(c, init)
+    w = await _paused(c, await who(c, init))
     if not w["shop"]:
         raise CabError(403, "Вы не подключены как магазин")
     return w["shop"]
@@ -207,7 +216,7 @@ async def shop_profile(c, init: str, body: dict | None) -> dict:
 # ======================= мастер =======================
 
 async def _master(c, init: str):
-    w = await who(c, init)
+    w = await _paused(c, await who(c, init))
     if not w["master"]:
         raise CabError(403, "Вы не подключены как мастер")
     return w["master"]

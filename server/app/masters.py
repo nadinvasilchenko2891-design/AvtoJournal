@@ -1092,10 +1092,13 @@ async def handle_update(c, upd: dict) -> bool:
     if chat_id is None or chat.get("type") != "private":
         return False
     text = (msg.get("text") or "").strip()
-    if text.startswith("/start master_"):
-        await _start_master(c, chat_id, text.split("master_", 1)[1].strip())
-        return True
     if is_admin(chat_id) and await handle_admin(c, chat_id, text):
+        return True
+    if text.startswith("/start master_"):
+        if await mode(c) == "off":
+            await telegram.api().send_message(chat_id, parts.PAUSED)
+            return True
+        await _start_master(c, chat_id, text.split("master_", 1)[1].strip())
         return True
     # номер водителя (кнопка «Поделиться номером»)
     contact = msg.get("contact")
@@ -1110,6 +1113,14 @@ async def handle_update(c, upd: dict) -> bool:
     m = await c.fetchrow("SELECT * FROM masters WHERE chat_id=$1", chat_id)
     if m is None:
         return False
+    if await mode(c) == "off":
+        # мастера на паузе: если этот чат ещё и магазин, а магазины включены — отдаём магазину
+        if await c.fetchval("SELECT 1 FROM shops WHERE chat_id=$1", chat_id) and await parts.mode(c) != "off":
+            return False
+        if text.startswith("/") and not text.startswith(("/pause", "/resume", "/schedule", "/today", "/grafik")):
+            return False
+        await telegram.api().send_message(chat_id, parts.PAUSED)
+        return True
     if m["reg_step"]:
         await _registration(c, m, msg)
         return True
@@ -1147,6 +1158,9 @@ async def handle_callback(c, cq: dict) -> bool:
         _, on, mid = data.split(":")
         await c.execute("UPDATE masters SET active=$2 WHERE id=$1", int(mid), on == "1")
         await api.answer_callback(cid, "Включён" if on == "1" else "Выключен")
+        return True
+    if await (parts.mode(c) if data.split(":")[0] in ("pr", "ph") else mode(c)) == "off":
+        await api.answer_callback(cid, "Сервис на паузе")
         return True
     if data.startswith(("pr:", "ph:")):
         shop = await c.fetchrow("SELECT * FROM shops WHERE chat_id=$1 AND reg_step IS NULL", who)
@@ -1252,6 +1266,8 @@ async def send_day(c, m, d: date) -> None:
 
 
 async def tick(c) -> None:
+    if await mode(c) == "off":
+        return  # мастера на паузе — ни сводок, ни напоминаний
     now = kyiv_now()
     today = now.date()
     if now.hour * 60 + now.minute >= 7 * 60 + 30:

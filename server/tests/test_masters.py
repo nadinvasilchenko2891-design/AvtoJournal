@@ -472,3 +472,24 @@ def test_same_chat_master_and_shop(env):
     fake.files["F9"] = "Артикул;Наименование;Цена\nA1;Фильтр;100\n".encode()
     say(cl, tg, MASTER, document={"file_id": "F9", "file_name": "p.csv", "file_size": 50})
     assert "Принято 1" in fake.last(MASTER)
+
+
+@db_only
+def test_paused_partners(env):
+    """/parts off и /masters off: водители не видят, партнёрам тишина, кабинет без этих ролей."""
+    cl, fake, tg = env
+    register_shop(cl, fake, tg, chat=MASTER)
+    register_master(cl, fake, tg)
+    say(cl, tg, ADMIN, "/parts off")
+    say(cl, tg, ADMIN, "/masters off")
+    f = cl.get("/v1/features", headers=DEV).json()
+    assert not f["parts"]["enabled"] and not f["masters"]["enabled"]
+    assert cl.post("/v1/parts/requests", json={"what": "Колодки"}, headers=DEV).status_code == 403
+    say(cl, tg, MASTER, "пн-пт 9-18")
+    assert "на паузе" in fake.last(MASTER)
+    press(cl, tg, MASTER, "dl:menu")
+    assert fake.answers[-1] == "Сервис на паузе"
+    assert cl.get("/v1/cab/me", headers={"X-Tg-Init": make_init(MASTER)}).status_code == 404
+    say(cl, tg, ADMIN, "/parts pilot")
+    say(cl, tg, ADMIN, "/masters pilot")
+    assert cl.get("/v1/cab/me", headers={"X-Tg-Init": make_init(MASTER)}).json()["roles"] == ["shop", "master"]
