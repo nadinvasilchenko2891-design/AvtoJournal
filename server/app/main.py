@@ -18,7 +18,7 @@ from pydantic import BaseModel
 from . import cabinet, db, edits, masters, parts, telegram
 from .osm import FUELS, KINDS, SERVICES
 
-VERSION = "0.7.4"
+VERSION = "0.7.5"
 log = logging.getLogger("avtojournal")
 
 
@@ -722,3 +722,53 @@ async def cab_master_profile_set(body: dict, x_tg_init: str | None = Header(None
 @app.get("/v1/cab/driver")
 async def cab_driver(x_tg_init: str | None = Header(None)):
     return await _cab(cabinet.driver, x_tg_init or "")
+
+
+# ---------- кабинет: вкладка «Админ» (только владелец) ----------
+
+async def _adm(fn, init, *args):
+    from . import admin
+    async with app.state.pool.acquire() as c:
+        try:
+            await cabinet.admin_uid(c, init or "")
+            return await fn(c, *args)
+        except cabinet.CabError as e:
+            raise HTTPException(e.status, e.message)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+
+@app.get("/v1/cab/admin/state")
+async def adm_state(x_tg_init: str | None = Header(None)):
+    from . import admin
+    return await _adm(admin.state, x_tg_init, VERSION)
+
+
+@app.post("/v1/cab/admin/section")
+async def adm_section(body: dict, x_tg_init: str | None = Header(None)):
+    from . import admin
+    return await _adm(admin.set_section, x_tg_init, str(body.get("what")), str(body.get("mode")))
+
+
+@app.post("/v1/cab/admin/invite")
+async def adm_invite(body: dict, x_tg_init: str | None = Header(None)):
+    from . import admin
+    return {"link": await _adm(admin.invite, x_tg_init, str(body.get("kind")))}
+
+
+@app.post("/v1/cab/admin/map_update")
+async def adm_map(x_tg_init: str | None = Header(None)):
+    from . import admin
+    return await _adm(admin.map_update, x_tg_init, app.state.pool)
+
+
+@app.get("/v1/cab/admin/edits")
+async def adm_edits(x_tg_init: str | None = Header(None)):
+    from . import admin
+    return {"items": await _adm(admin.pending_edits, x_tg_init)}
+
+
+@app.post("/v1/cab/admin/edits/{eid}")
+async def adm_edit(eid: int, body: dict, x_tg_init: str | None = Header(None)):
+    from . import admin
+    return await _adm(admin.decide_edit, x_tg_init, eid, str(body.get("action")))

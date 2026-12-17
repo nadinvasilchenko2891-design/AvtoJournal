@@ -54,7 +54,19 @@ async def who(c, init: str) -> dict:
 
 
 def roles(w: dict) -> list[str]:
-    return [r for r, ok in (("shop", w["shop"]), ("master", w["master"]), ("driver", w["devices"])) if ok]
+    from .admin import is_admin
+    return [r for r, ok in (("shop", w["shop"]), ("master", w["master"]), ("driver", w["devices"]), ("admin", is_admin(w["uid"]))) if ok]
+
+
+async def admin_uid(c, init: str) -> int:
+    """Только владелец: проверка подписи Telegram + номер админ-чата."""
+    from .admin import is_admin
+    uid = masters.check_init_data(init)
+    if uid is None:
+        raise CabError(401, "Откройте кабинет из Telegram")
+    if not is_admin(uid):
+        raise CabError(403, "Только для владельца")
+    return uid
 
 
 async def _paused(c, w: dict) -> dict:

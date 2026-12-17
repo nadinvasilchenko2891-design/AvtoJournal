@@ -41,16 +41,17 @@ async function api(p,body){const r=await fetch(p,{method:body?"POST":"GET",heade
 let S={roles:[],role:null,tab:null,sub:null,me:null};
 const TABS={shop:[["req","📨","Запросы"],["prices","📋","Мой прайс"],["week","📈","Неделя"],["prof","⚙️","Профиль"]],
  master:[["bk","🗓","Записи"],["sch","📅","График"],["week","📈","Неделя"],["prof","⚙️","Профиль"]],
- driver:[["dreq","🔎","Запросы"],["dbk","🔧","Записи"]]};
-const RN={shop:"Магазин",master:"Мастер",driver:"Водитель"};
+ driver:[["dreq","🔎","Запросы"],["dbk","🔧","Записи"]],
+ admin:[["adm","🩺","Состояние"],["admctl","🗺","Управление"],["admed","📝","Правки"]]};
+const RN={shop:"Магазин",master:"Мастер",driver:"Водитель",admin:"Админ"};
 const V=h=>document.getElementById("view").innerHTML=h;
 function chrome(){document.getElementById("roles").innerHTML=S.roles.length>1?S.roles.map(r=>`<button class="${r==S.role?"on":""}" onclick="setRole('${r}')">${RN[r]}</button>`).join(""):"";
  document.getElementById("nav").innerHTML=TABS[S.role].map(([k,i,t])=>`<button class="${k==S.tab?"on":""}" onclick="go('${k}')"><span>${i}</span>${t}</button>`).join("");
- document.getElementById("ttl").textContent=S.role=="driver"?"Мои запросы и записи":(S.me[S.role]||{}).name||"Кабинет"}
+ document.getElementById("ttl").textContent=S.role=="driver"?"Мои запросы и записи":S.role=="admin"?"Управление":(S.me[S.role]||{}).name||"Кабинет"}
 function setRole(r){S.role=r;S.tab=TABS[r][0][0];S.sub=null;chrome();show()}
 function go(t){S.tab=t;S.sub=null;chrome();show()}
 function err(e){V(`<div id="err">${E(e.message||e)}</div>`)}
-async function show(){try{await ({req:shopReq,prices:shopPrices,week:S.role=="shop"?shopWeek:masterWeek,prof:profile,bk:masterBk,sch:masterSch,dreq:drvReq,dbk:drvBk})[S.tab]()}catch(e){err(e)}}
+async function show(){try{await ({req:shopReq,prices:shopPrices,week:S.role=="shop"?shopWeek:masterWeek,prof:profile,bk:masterBk,sch:masterSch,dreq:drvReq,dbk:drvBk,adm:admState,admctl:admCtl,admed:admEdits})[S.tab]()}catch(e){err(e)}}
 function subbar(opts){return `<div class="sub">${opts.map(([k,t])=>`<button class="${k==S.sub?"on":""}" onclick="S.sub='${k}';show()">${t}</button>`).join("")}</div>`}
 
 /* ---------- магазин ---------- */
@@ -133,8 +134,45 @@ async function drvBk(){const j=await api("/v1/cab/driver");
  V(j.bookings.length?j.bookings.map(b=>`<div class="it"><span class="pill">${E(b.state_text||b.state)}</span><b>${E((b.master||{}).name||"")}</b><span class="mu">${E(b.when||"")}</span></div>`).join("")
  :`<div class="empty">Записей к мастерам пока нет.</div>`)}
 
+/* ---------- админ (только владелец) ---------- */
+const row2=(l,r,c)=>`<div class="row"><span>${l}</span><b${c?` style="color:${c}"`:""}>${r}</b></div>`;
+const askYes=m=>new Promise(r=>tg&&tg.showConfirm?tg.showConfirm(m,r):r(confirm(m)));
+async function admState(){const j=await api("/v1/cab/admin/state");const d=j.day,dash=v=>v==null?"—":v;
+ const cert=j.cert_days==null?"не проверить":(j.cert_days<14?"⚠️ ":"")+"ещё "+j.cert_days+" дн.";
+ V(`<div class="box"><b>🩺 Сервер</b> <span class="pill g">работает</span>${row2("Версия",E(j.version))}${row2("Копия базы",E(j.backup.text.replace(/^[^ ]+ /,"")),j.backup.ok?"#2E7D32":"#C62828")}
+ ${row2("Диск",E(j.disk.replace("диск: ","")))}${row2("Сертификат сайта",cert,j.cert_days!=null&&j.cert_days<14?"#C62828":"")}</div>
+ <div class="box"><b>За сутки</b>${row2("Новых водителей в Telegram",dash(d.drivers_new))}${row2("Запросов запчастей",dash(d.requests))}${row2("Записей к мастерам",dash(d.bookings))}</div>
+ <div class="box" style="${j.edits_pending?"background:#FFF7ED":""}"><b>⏳ Правки карты ждут проверки: ${j.edits_pending}</b>${j.edits_pending?`<button class="btn" onclick="go('admed')">Проверить</button>`:`<div class="mu">всё проверено 👍</div>`}</div>`)}
+const MN={on:"вкл",pilot:"пилот",off:"выкл"},MC={on:"#16A34A",pilot:"#2563EB",off:"#DC2626"};
+function tri(what,cur){return `<span style="display:inline-flex;background:rgba(127,127,127,.15);border-radius:9px;padding:2px;gap:2px">${["on","pilot","off"].map(m=>`<button onclick="setSec('${what}','${m}','${cur}')" style="border:0;border-radius:7px;padding:5px 9px;font-weight:700;font-size:12px;${m==cur?`background:${MC[m]};color:#fff`:"background:none;color:var(--mu)"}">${MN[m]}</button>`).join("")}</span>`}
+async function admCtl(){const j=await api("/v1/cab/admin/state"),m=j.map;
+ V(`<div class="box"><b>🗺 Карта</b>${row2("Мест",m.places.toLocaleString("ru-RU")+(m.driver_places?` <span class="mu">(от водителей ${m.driver_places})</span>`:""))}${row2("Зона",E(m.zone))}
+ ${row2("Обновлена",m.updated?E(m.updated)+" · найдено "+m.found:"—")}${row2("Следующее",E(m.next))}
+ <button class="btn" ${m.running?"disabled":""} onclick="mapUpd()">${m.running?"⏳ Обновляется…":"🔄 Обновить сейчас"}</button><div class="mu" style="text-align:center;margin-top:4px">1–3 минуты, итог придёт в чат</div></div>
+ <div class="box"><b>Разделы для водителей</b>
+ <div class="row"><span><b>🛒 Магазины</b><br><span class="mu">подключено: ${j.parts.count}</span></span>${tri("parts",j.parts.mode)}</div>
+ <div class="row" style="border:0"><span><b>🔧 Мастера</b><br><span class="mu">подключено: ${j.masters.count}</span></span>${tri("masters",j.masters.mode)}</div>
+ <div class="mu" style="font-size:12px">пилот — работает, у водителей пометка «Пилот»; вкл — без пометки; выкл — скрыто, партнёрам «на паузе»</div></div>
+ <div class="box"><b>Пригласить</b><div><button class="btn2" onclick="inv('shop')">🛒 Ссылка магазину</button><button class="btn2" onclick="inv('master')">🔧 Ссылка мастеру</button></div><div id="invl" class="mu" style="margin-top:6px;word-break:break-all"></div></div>`)}
+const SECN={parts:"магазины",masters:"мастеров"};
+const SECT={on:"Водители увидят раздел, партнёрам снова пойдут запросы и сводки.",pilot:"Водители увидят раздел с пометкой «Пилот», партнёрам снова пойдут запросы и сводки.",off:"Раздел скроется у водителей, партнёрам бот будет отвечать «на паузе»."};
+async function setSec(what,m,cur){if(m==cur)return;if(!await askYes(`${m=="off"?"Выключить":"Включить"} ${SECN[what]} (${MN[m]})?\n\n${SECT[m]}`))return;
+ try{await api("/v1/cab/admin/section",{what,mode:m});admCtl()}catch(e){alertMsg(e.message)}}
+async function mapUpd(){if(!await askYes("Обновить карту из OpenStreetMap сейчас? Наши правки и точки водителей не пострадают."))return;
+ try{alertMsg((await api("/v1/cab/admin/map_update",{})).text);admCtl()}catch(e){alertMsg(e.message)}}
+async function inv(k){try{const j=await api("/v1/cab/admin/invite",{kind:k});document.getElementById("invl").innerHTML=`Одноразовая ссылка — перешлите ${k=="shop"?"продавцу":"мастеру"}:<br><b>${E(j.link)}</b>`;
+ try{await navigator.clipboard.writeText(j.link);document.getElementById("invl").innerHTML+="<br>скопировано ✅"}catch(e){}}catch(e){alertMsg(e.message)}}
+const SAFE=h=>String(h).replace(/<(?!\/?(b|i|s)>)/g,"&lt;");
+async function admEdits(){const j=await api("/v1/cab/admin/edits");
+ V(j.items.length?j.items.map(e=>`<div class="box" id="ed${e.id}"><div class="mu">${ago(e.at)}</div><div style="white-space:pre-line">${SAFE(e.html)}</div>
+ ${e.lat!=null?`<a class="btn2" href="https://www.openstreetmap.org/?mlat=${e.lat}&mlon=${e.lon}#map=18/${e.lat}/${e.lon}" target="_blank">🗺 На карте</a>`:""}
+ <div style="display:flex;gap:6px;margin-top:6px"><button class="btn" style="flex:1;margin:0" onclick="dec(${e.id},'accept')">✅ Принять</button><button class="btn2" style="flex:1;margin:0" onclick="dec(${e.id},'reject')">❌ Отклонить</button></div>
+ <button class="btn2" style="color:#C62828" onclick="dec(${e.id},'ban')">🚫 Заблокировать водителя</button></div>`).join(""):`<div class="empty">Правок на проверке нет 👍</div>`)}
+async function dec(id,a){if(a=="ban"&&!await askYes("Заблокировать водителя? Все его правки на проверке будут отклонены, новые сюда не придут."))return;
+ try{const r=await api("/v1/cab/admin/edits/"+id,{action:a});const el=document.getElementById("ed"+id);if(el)el.innerHTML=`<b>${E(r.text)}</b>`}catch(e){alertMsg(e.message)}}
+
 (async()=>{try{S.me=await api("/v1/cab/me");S.roles=S.me.roles;
- const h=location.hash.slice(1);let role=S.roles[0];
+ const h=location.hash.slice(1);let role=S.roles.includes("admin")?"admin":S.roles[0];
  if(/^r\d+$/.test(h)&&S.roles.includes("shop"))role="shop";if(/^b\d+$/.test(h)&&S.roles.includes("master"))role="master";if(h=="prices")role="shop";
  setRole(role);if(/^r\d+$/.test(h))shopOne(+h.slice(1));if(/^b\d+$/.test(h))bkOne(+h.slice(1));if(h=="prices")go("prices")}catch(e){err(e)}})();
 </script></body></html>"""

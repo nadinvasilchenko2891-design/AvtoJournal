@@ -240,3 +240,41 @@ def test_undo_fix_and_ban(env):
     assert states[b] == "pending"  # спамер не видит, что заблокирован
     press(cl, tg, f"ea:{b}")
     assert fake.answers[-1] == "Уже решено"
+
+
+def _init(uid):
+    from tests.test_masters import make_init
+    return {"X-Tg-Init": make_init(uid)}
+
+
+def test_admin_tab(env, monkeypatch):
+    """Вкладка «Админ»: только владелец; состояние, разделы, приглашения, правки карты."""
+    cl, fake, tg = env
+    from app import admin
+
+    async def no_cert():
+        return 80
+    monkeypatch.setattr(admin, "cert_days", no_cert)
+    assert cl.get("/v1/cab/admin/state", headers=_init(999)).status_code == 403
+    assert cl.get("/v1/cab/admin/state", headers={"X-Tg-Init": "bad"}).status_code == 401
+    assert "admin" in cl.get("/v1/cab/me", headers=_init(ADMIN)).json()["roles"]
+    st = cl.get("/v1/cab/admin/state", headers=_init(ADMIN)).json()
+    assert st["map"]["places"] > 0 and st["cert_days"] == 80 and st["edits_pending"] == 0
+
+    r = cl.post("/v1/cab/admin/section", json={"what": "parts", "mode": "off"}, headers=_init(ADMIN))
+    assert r.json()["mode"] == "off"
+    assert cl.get("/v1/cab/admin/state", headers=_init(ADMIN)).json()["parts"]["mode"] == "off"
+    assert cl.post("/v1/cab/admin/section", json={"what": "parts", "mode": "boom"}, headers=_init(ADMIN)).status_code == 400
+    cl.post("/v1/cab/admin/section", json={"what": "parts", "mode": "pilot"}, headers=_init(ADMIN))
+    link = cl.post("/v1/cab/admin/invite", json={"kind": "master"}, headers=_init(ADMIN)).json()["link"]
+    assert "?start=master_" in link
+
+    pid = place(cl, "osm:node/1")["id"]
+    eid = cl.post("/v1/edits", json={"place_id": pid, "phone": "+380 67 111 22 33"}, headers=DEV).json()["id"]
+    items = cl.get("/v1/cab/admin/edits", headers=_init(ADMIN)).json()["items"]
+    assert items[0]["id"] == eid and "+380 67 111 22 33" in items[0]["html"] and items[0]["lat"]
+    r = cl.post(f"/v1/cab/admin/edits/{eid}", json={"action": "accept"}, headers=_init(ADMIN)).json()
+    assert r["ok"] and place(cl, pid)["phone"] == "+380 67 111 22 33"
+    assert "в кабинете" in fake.edited[-1][2]          # сообщение в чате тоже помечено
+    assert cl.post(f"/v1/cab/admin/edits/{eid}", json={"action": "reject"}, headers=_init(ADMIN)).json()["ok"] is False
+    assert cl.get("/v1/cab/admin/edits", headers=_init(ADMIN)).json()["items"] == []
