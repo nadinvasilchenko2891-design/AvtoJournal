@@ -132,6 +132,8 @@ async def tick(c, version: str) -> bool:
     if not got:
         return False
     from .admin import cert_days
+    from .crashes import cleanup
+    await cleanup(c)
     backup, disk, n = backup_status(), disk_text(), await day_counts(c)
     warn = alerts(backup, disk, await cert_days(), n)
     if not warn:

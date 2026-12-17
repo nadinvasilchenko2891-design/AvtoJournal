@@ -16,7 +16,7 @@ import ssl
 from datetime import date, datetime, timezone
 from urllib.parse import urlparse
 
-from . import db, edits, masters, ops, parts, telegram
+from . import crashes, db, edits, masters, ops, parts, telegram
 
 log = logging.getLogger("avtojournal.admin")
 MODES = ("on", "pilot", "off")
@@ -68,6 +68,7 @@ async def state(c, version: str) -> dict:
         "cert_days": await cert_days(),
         "day": counts,
         "edits_pending": await c.fetchval("SELECT count(*) FROM place_edits WHERE state='pending'"),
+        "crashes": await crashes.open_count(c),
         "map": {
             "places": await c.fetchval("SELECT count(*) FROM places"),
             "driver_places": await c.fetchval("SELECT count(*) FROM places WHERE source='driver'"),

@@ -426,6 +426,7 @@ fun SettingsScreen(onBack: () -> Unit, onDirectories: () -> Unit = {}, onTelegra
                 }
                 SettingRow(Icons.Filled.MenuBook, "Справочники", "Места, коды ошибок, валюты", color = Color(0xFFA16207), onClick = onDirectories)
             }
+            CrashModeGroup()
             Text(
                 "АвтоЖурнал ${BuildConfig.VERSION_NAME}",
                 style = MaterialTheme.typography.bodySmall,
@@ -730,4 +731,27 @@ private fun PinOffDialog(check: (String) -> Boolean, onOff: () -> Unit, onDismis
         confirmButton = { TextButton(onClick = { if (check(pin)) onOff() else error = true }) { Text("Выключить") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
     )
+}
+
+
+/** Отчёты об ошибках: спрашивать / отправлять сами / не отправлять. */
+@Composable
+private fun CrashModeGroup() {
+    val settings = com.avtojournal.ui.LocalAppContainer.current.settings
+    val mode by settings.crashMode.collectAsStateWithLifecycle()
+    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Column(Modifier.padding(14.dp)) {
+            Text("Отчёты об ошибках", fontWeight = FontWeight.Bold)
+            Text("если приложение закрылось само", style = MaterialTheme.typography.bodySmall)
+            listOf("ask" to ("Спрашивать каждый раз" to "окно при следующем запуске"),
+                "auto" to ("Отправлять сами" to "без вопросов, только текст ошибки"),
+                "never" to ("Не отправлять" to "мы не узнаем об ошибке")).forEach { (k, v) ->
+                Row(Modifier.fillMaxWidth().clickable { settings.setCrashMode(k) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = mode == k, onClick = { settings.setCrashMode(k) })
+                    Column { Text(v.first); Text(v.second, style = MaterialTheme.typography.bodySmall) }
+                }
+            }
+            Text("Отчёт уходит на сервер АвтоЖурнала, не в Google и не другим компаниям.", style = MaterialTheme.typography.bodySmall)
+        }
+    }
 }

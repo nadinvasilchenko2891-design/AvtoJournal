@@ -14,6 +14,9 @@ import java.util.Locale
  * чтобы это можно было переслать разработчику. Ничего никуда не отправляется само.
  */
 object CrashLog {
+    /** Какой экран был открыт — для отчёта (без данных пользователя). */
+    @Volatile var screen: String = "запуск"
+
     private fun file(ctx: Context) = File(ctx.filesDir, "last_crash.txt")
     private fun seenFile(ctx: Context) = File(ctx.filesDir, "last_exit_seen.txt")
 
@@ -31,7 +34,7 @@ object CrashLog {
     private fun header(ctx: Context): String {
         val v = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull()
         val time = SimpleDateFormat("dd.MM.yyyy HH:mm:ss", Locale.ROOT).format(Date())
-        return "АвтоЖурнал $v · Android ${Build.VERSION.RELEASE} · ${Build.MANUFACTURER} ${Build.MODEL}\n$time\n"
+        return "АвтоЖурнал $v · Android ${Build.VERSION.RELEASE} · ${Build.MANUFACTURER} ${Build.MODEL}\nЭкран: $screen\n$time\n"
     }
 
     /** Текст отчёта о последнем падении (и сразу «забываем» его), либо null. */
@@ -65,4 +68,21 @@ object CrashLog {
             seenFile(ctx).writeText(ts.toString())
         }
     }
+}
+
+
+/** Отчёт об ошибке — на сервер АвтоЖурнала (не в Google и не другим компаниям). Только текст ошибки. */
+object CrashSender {
+    fun send(text: String): Boolean = runCatching {
+        val c = java.net.URL("https://api.avtojournal.shop/v1/crash").openConnection() as java.net.HttpURLConnection
+        c.requestMethod = "POST"; c.connectTimeout = 10_000; c.readTimeout = 10_000; c.doOutput = true
+        c.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        val body = kotlinx.serialization.json.buildJsonObject {
+            put("text", kotlinx.serialization.json.JsonPrimitive(text.take(12_000)))
+            put("version", kotlinx.serialization.json.JsonPrimitive(BuildConfig.VERSION_NAME))
+        }.toString()
+        c.outputStream.use { it.write(body.toByteArray()) }
+        val ok = c.responseCode in 200..299
+        c.disconnect(); ok
+    }.getOrDefault(false)
 }

@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -73,33 +75,7 @@ class MainActivity : FragmentActivity() {
                             openAction = openAction,
                             onActionConsumed = { openAction = null },
                         )
-                        var crash by androidx.compose.runtime.remember { mutableStateOf(CrashLog.takeReport(this@MainActivity)) }
-                        crash?.let { text ->
-                            androidx.compose.material3.AlertDialog(
-                                onDismissRequest = { crash = null },
-                                title = { androidx.compose.material3.Text("Приложение закрылось с ошибкой") },
-                                text = {
-                                    androidx.compose.foundation.layout.Column {
-                                        androidx.compose.material3.Text("Перешлите этот отчёт разработчику — так быстрее найти причину. Ваши данные в нём не передаются.")
-                                        androidx.compose.foundation.text.selection.SelectionContainer {
-                                            androidx.compose.material3.Text(
-                                                text.take(1500),
-                                                style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-                                                modifier = Modifier.padding(top = 10.dp).heightIn(max = 260.dp)
-                                                    .verticalScroll(androidx.compose.foundation.rememberScrollState()),
-                                            )
-                                        }
-                                    }
-                                },
-                                confirmButton = {
-                                    androidx.compose.material3.TextButton(onClick = {
-                                        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Отправить отчёт"))
-                                        crash = null
-                                    }) { androidx.compose.material3.Text("Отправить") }
-                                },
-                                dismissButton = { androidx.compose.material3.TextButton(onClick = { crash = null }) { androidx.compose.material3.Text("Закрыть") } },
-                            )
-                        }
+                        CrashPrompt()
                         if (locked) {
                             LockScreen(
                                 onUnlocked = { locked = false },
@@ -180,4 +156,53 @@ private fun NotificationPermissionRequest() {
             PackageManager.PERMISSION_GRANTED
         if (!granted) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
+}
+
+
+/** После вылета: по настройке — спросить, отправить само или забыть. */
+@androidx.compose.runtime.Composable
+private fun CrashPrompt() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val container = com.avtojournal.ui.LocalAppContainer.current
+    val mode by container.settings.crashMode.collectAsState()
+    var report by androidx.compose.runtime.remember { mutableStateOf(CrashLog.takeReport(ctx)) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    fun send(t: String) = scope.launch(kotlinx.coroutines.Dispatchers.IO) { CrashSender.send(t) }
+    val text = report ?: return
+    when (mode) {
+        "never" -> { report = null; return }
+        "auto" -> { LaunchedEffect(text) { send(text); report = null }; return }
+    }
+    var showText by androidx.compose.runtime.remember { mutableStateOf(false) }
+    var always by androidx.compose.runtime.remember { mutableStateOf(false) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { report = null },
+        title = { androidx.compose.material3.Text("Приложение закрылось с ошибкой") },
+        text = {
+            androidx.compose.foundation.layout.Column {
+                androidx.compose.material3.Text("Извините. Отправьте нам отчёт — так мы быстрее найдём и исправим ошибку. Ваших записей, фото и номера машины в отчёте нет.")
+                androidx.compose.material3.TextButton(onClick = { showText = !showText }) {
+                    androidx.compose.material3.Text(if (showText) "Скрыть отчёт" else "Что именно отправится ›")
+                }
+                if (showText) androidx.compose.foundation.text.selection.SelectionContainer {
+                    androidx.compose.material3.Text(
+                        text.take(3000), style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.heightIn(max = 220.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                    )
+                }
+                androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    androidx.compose.material3.Checkbox(checked = always, onCheckedChange = { always = it })
+                    androidx.compose.material3.Text("Отправлять дальше без вопроса")
+                }
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.Button(onClick = {
+                if (always) container.settings.setCrashMode("auto")
+                send(text); report = null
+                android.widget.Toast.makeText(ctx, "Спасибо! Отчёт отправлен", android.widget.Toast.LENGTH_SHORT).show()
+            }) { androidx.compose.material3.Text("Отправить") }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { report = null }) { androidx.compose.material3.Text("Не надо") } },
+    )
 }

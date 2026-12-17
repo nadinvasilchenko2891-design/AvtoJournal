@@ -15,10 +15,10 @@ import os
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from pydantic import BaseModel
 
-from . import cabinet, db, edits, masters, parts, telegram
+from . import cabinet, crashes, db, edits, masters, parts, telegram
 from .osm import FUELS, KINDS, SERVICES
 
-VERSION = "0.7.6"
+VERSION = "0.7.7"
 log = logging.getLogger("avtojournal")
 
 
@@ -34,6 +34,7 @@ async def lifespan(app: FastAPI):
             await c.execute(parts.SCHEMA)
             await c.execute(masters.SCHEMA)
             await c.execute(cabinet.SCHEMA)
+            await c.execute(crashes.SCHEMA)
     if telegram.token() and os.environ.get("TG_SET_WEBHOOK", "1") != "0":
         try:
             res = await telegram.api().set_webhook(telegram.public_url() + "/tg/webhook", telegram.webhook_secret())
@@ -226,7 +227,9 @@ async def tg_webhook(request: Request, x_telegram_bot_api_secret_token: str | No
     async with app.state.pool.acquire() as c:
         try:
             if upd.get("callback_query"):
-                if not await masters.handle_callback(c, upd["callback_query"]) and not await parts.handle_callback(c, upd["callback_query"]):
+                if await crashes.handle_callback(c, upd["callback_query"]):
+                    pass
+                elif not await masters.handle_callback(c, upd["callback_query"]) and not await parts.handle_callback(c, upd["callback_query"]):
                     await edits.handle_callback(c, upd["callback_query"])
             elif not await masters.handle_update(c, upd) and not await parts.handle_update(c, upd):
                 await telegram.handle_update(c, upd)
@@ -772,3 +775,14 @@ async def adm_edits(x_tg_init: str | None = Header(None)):
 async def adm_edit(eid: int, body: dict, x_tg_init: str | None = Header(None)):
     from . import admin
     return await _adm(admin.decide_edit, x_tg_init, eid, str(body.get("action")))
+
+
+# ---------- отчёты об ошибках приложения ----------
+
+@app.post("/v1/crash")
+async def crash_report(body: dict, request: Request):
+    async with app.state.pool.acquire() as c:
+        try:
+            return await crashes.report(c, body, client_ip(request))
+        except crashes.CrashError as e:
+            raise HTTPException(e.status, e.message)

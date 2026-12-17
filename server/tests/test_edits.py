@@ -278,3 +278,35 @@ def test_admin_tab(env, monkeypatch):
     assert "в кабинете" in fake.edited[-1][2]          # сообщение в чате тоже помечено
     assert cl.post(f"/v1/cab/admin/edits/{eid}", json={"action": "reject"}, headers=_init(ADMIN)).json()["ok"] is False
     assert cl.get("/v1/cab/admin/edits", headers=_init(ADMIN)).json()["items"] == []
+
+
+CRASH = """АвтоЖурнал 4.19.0 · Android 14 · samsung SM-A525F
+Экран: машина · Карта
+17.12.2026 21:56:01
+Поток: main
+
+java.lang.IllegalStateException: карта не загрузилась
+\tat com.avtojournal.ui.map.MapTabKt.MapTab(MapTab.kt:412)
+\tat androidx.compose.runtime.Recomposer.run(Recomposer.kt:1)
+"""
+
+
+def test_crash_reports(env):
+    """Отчёт об ошибке → одно сообщение владельцу; повтор — счётчик в том же сообщении; «Полный текст», «Исправлено»."""
+    cl, fake, tg = env
+    from app import crashes
+    p = crashes.parse(CRASH)
+    assert p["title"].startswith("java.lang.IllegalStateException") and "MapTab.kt" in p["place"] and p["screen"] == "машина · Карта"
+    assert cl.post("/v1/crash", json={"text": "x"}).status_code == 400
+    assert cl.post("/v1/crash", json={"text": CRASH, "version": "4.19.0"}).json()["ok"]
+    chat, text, kb = fake.sent[-1]
+    assert chat == ADMIN and "Ошибка в приложении" in text and "IllegalStateException" in text and "1 раз" in text
+    n_sent = len(fake.sent)
+    cl.post("/v1/crash", json={"text": CRASH.replace("21:56:01", "22:01:00"), "version": "4.19.0"}, headers={"X-Forwarded-For": "5.5.5.5"})
+    assert len(fake.sent) == n_sent                       # новое сообщение не шлём
+    assert "2 раз у 2 чел." in fake.edited[-1][2]          # обновили старое
+    cid = int(kb[0][0]["callback_data"].split(":")[2])
+    press(cl, tg, f"cr:f:{cid}")
+    assert fake.answers[-1] == "Отмечено: исправлено"
+    press(cl, tg, f"cr:t:{cid}", who=999)
+    assert fake.answers[-1] == "Только для владельца"

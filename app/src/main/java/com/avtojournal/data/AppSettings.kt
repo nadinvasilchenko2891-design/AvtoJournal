@@ -50,6 +50,11 @@ class AppSettings(context: Context) {
 
     // ---------- Копия в Telegram ----------
     /** Ключ этого телефона для сервера (создаётся один раз, никому не показывается). */
+    /** Отчёты об ошибках: ask — спрашивать, auto — отправлять сами, never — не отправлять. */
+    private val _crashMode = str("crash.mode", "ask")
+    val crashMode: StateFlow<String> = _crashMode.asStateFlow()
+    fun setCrashMode(v: String) { prefs.edit().putString("crash.mode", v).apply(); _crashMode.value = v }
+
     val tgDeviceId: String get() = prefs.getString("tg.device", null) ?: randomKey(24).also { prefs.edit().putString("tg.device", it).apply() }
     val tgSecret: String get() = prefs.getString("tg.secret", null) ?: randomKey(32).also { prefs.edit().putString("tg.secret", it).apply() }
 

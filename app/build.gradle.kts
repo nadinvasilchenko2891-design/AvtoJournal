@@ -14,8 +14,8 @@ android {
         applicationId = "com.avtojournal.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 27
-        versionName = "4.18.0"
+        versionCode = 28
+        versionName = "4.19.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -35,7 +35,11 @@ android {
             signingConfig = signingConfigs.getByName("personal")
         }
         release {
-            isMinifyEnabled = false
+            // сжатие: выкидываем неиспользуемый код и ресурсы (приложение ~в 2 раза легче).
+            // Имена классов не переименовываем (-dontobfuscate) — отчёты об ошибках читаются как есть.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("personal")
         }
     }

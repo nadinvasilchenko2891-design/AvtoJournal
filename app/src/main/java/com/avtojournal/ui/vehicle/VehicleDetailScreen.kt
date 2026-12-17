@@ -143,6 +143,7 @@ fun VehicleDetailScreen(
 
     var sectionName by rememberSaveable { mutableStateOf<String?>(null) }
     val section = sectionName?.let { CarSection.of(it) } ?: slots.firstOrNull { it != CarSection.MENU } ?: CarSection.HOME
+    androidx.compose.runtime.SideEffect { com.avtojournal.CrashLog.screen = "машина · " + section.title }
     val complaints by vm.complaints.collectAsStateWithLifecycle()
     var planPageName by rememberSaveable { mutableStateOf(PlanPage.MAINTENANCE.name) }
     var addSheet by remember { mutableStateOf(false) }

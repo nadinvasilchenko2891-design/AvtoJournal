@@ -142,6 +142,7 @@ async function admState(){const j=await api("/v1/cab/admin/state");const d=j.day
  V(`<div class="box"><b>🩺 Сервер</b> <span class="pill g">работает</span>${row2("Версия",E(j.version))}${row2("Копия базы",E(j.backup.text.replace(/^[^ ]+ /,"")),j.backup.ok?"#2E7D32":"#C62828")}
  ${row2("Диск",E(j.disk.replace("диск: ","")))}${row2("Сертификат сайта",cert,j.cert_days!=null&&j.cert_days<14?"#C62828":"")}</div>
  <div class="box"><b>За сутки</b>${row2("Новых водителей в Telegram",dash(d.drivers_new))}${row2("Запросов запчастей",dash(d.requests))}${row2("Записей к мастерам",dash(d.bookings))}</div>
+ <div class="box" style="${j.crashes?"background:#FEF2F2":""}"><b>💥 Ошибки приложения за неделю: ${j.crashes}</b><div class="mu">${j.crashes?"подробности — в сообщениях бота":"вылетов не было 👍"}</div></div>
  <div class="box" style="${j.edits_pending?"background:#FFF7ED":""}"><b>⏳ Правки карты ждут проверки: ${j.edits_pending}</b>${j.edits_pending?`<button class="btn" onclick="go('admed')">Проверить</button>`:`<div class="mu">всё проверено 👍</div>`}</div>`)}
 const MN={on:"вкл",pilot:"пилот",off:"выкл"},MC={on:"#16A34A",pilot:"#2563EB",off:"#DC2626"};
 function tri(what,cur){return `<span style="display:inline-flex;background:rgba(127,127,127,.15);border-radius:9px;padding:2px;gap:2px">${["on","pilot","off"].map(m=>`<button onclick="setSec('${what}','${m}','${cur}')" style="border:0;border-radius:7px;padding:5px 9px;font-weight:700;font-size:12px;${m==cur?`background:${MC[m]};color:#fff`:"background:none;color:var(--mu)"}">${MN[m]}</button>`).join("")}</span>`}

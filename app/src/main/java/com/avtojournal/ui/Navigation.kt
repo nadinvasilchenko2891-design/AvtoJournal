@@ -59,6 +59,11 @@ fun AppNavHost(
     onActionConsumed: () -> Unit = {},
 ) {
     val nav = rememberNavController()
+    androidx.compose.runtime.DisposableEffect(nav) {
+        val l = androidx.navigation.NavController.OnDestinationChangedListener { _, d, _ -> com.avtojournal.CrashLog.screen = d.route ?: "?" }
+        nav.addOnDestinationChangedListener(l)
+        onDispose { nav.removeOnDestinationChangedListener(l) }
+    }
     fun optional(name: String) = navArgument(name) { type = NavType.StringType; nullable = true; defaultValue = null }
 
     // Быстрое действие из виджета / ярлыка на иконке

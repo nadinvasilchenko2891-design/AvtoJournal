@@ -44,7 +44,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Build test APKs
-        run: chmod +x gradlew && ./gradlew assembleDebug assembleDebugAndroidTest
+        run: chmod +x gradlew && ./gradlew assembleDebug assembleDebugAndroidTest assembleRelease
       - name: Run tests on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:

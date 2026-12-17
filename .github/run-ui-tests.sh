@@ -23,6 +23,28 @@ if [ -f test-output/files/test-output/ui-tree.txt ]; then
   echo "===== END UI TREE ====="
 fi
 
+# --- проверка сжатой (релизной) сборки: запуск + случайные нажатия, без падений ---
+REL=$(ls app/build/outputs/apk/release/*.apk 2>/dev/null | head -1)
+REL_OK=1
+if [ -n "$REL" ]; then
+  adb uninstall com.avtojournal.app >/dev/null 2>&1 || true
+  adb install "$REL"
+  adb logcat -c || true
+  adb shell am start -W -n com.avtojournal.app/com.avtojournal.MainActivity
+  sleep 6
+  adb shell monkey -p com.avtojournal.app --pct-syskeys 0 --pct-appswitch 0 --throttle 250 -s 42 600 > test-output/monkey.txt 2>&1 || true
+  sleep 2
+  adb logcat -d -v time AndroidRuntime:E '*:S' > test-output/release-logcat.txt || true
+  if grep -q "FATAL EXCEPTION" test-output/release-logcat.txt || grep -q "// CRASH" test-output/monkey.txt; then
+    echo "::error::Сжатая сборка упала — см. test-output/release-logcat.txt"
+    cat test-output/release-logcat.txt | head -80
+    REL_OK=0
+  else
+    echo "Сжатая сборка: запуск и 600 нажатий без падений"
+  fi
+fi
+[ "$REL_OK" = 1 ] || exit 1
+
 if grep -q "FAILURES!!!" instrument.txt || ! grep -q "^OK (" instrument.txt; then
   echo "::error::Тесты на эмуляторе не прошли — подробности в instrument.txt"
   exit 1
