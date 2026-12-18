@@ -86,7 +86,7 @@ fun OnboardingScreen(onDone: (vehicleId: String?) -> Unit) {
             c.repository.saveVehicle(vehicle)
             planned.forEach { c.repository.saveMaintenance(it) }
             c.settings.setOnboardingDone()
-            onDone(vehicle.id)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) { onDone(vehicle.id) }
         }
     }
 

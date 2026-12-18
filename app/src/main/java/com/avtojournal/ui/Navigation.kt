@@ -108,8 +108,12 @@ fun AppNavHost(
             val c = LocalAppContainer.current
             androidx.compose.runtime.LaunchedEffect(Unit) {
                 if (c.settings.onboardingDone) return@LaunchedEffect
-                if (c.repository.getVehicles().isEmpty()) nav.navigate(Routes.ONBOARDING) { popUpTo(Routes.VEHICLES) { inclusive = true } }
-                else c.settings.setOnboardingDone() // у старых пользователей машины уже есть — мастер не нужен
+                val empty = c.repository.getVehicles().isEmpty()
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                    if (c.settings.onboardingDone) return@withContext
+                    if (empty) nav.navigate(Routes.ONBOARDING) { popUpTo(Routes.VEHICLES) { inclusive = true } }
+                    else c.settings.setOnboardingDone()
+                } // у старых пользователей машины уже есть — мастер не нужен
             }
             VehicleListScreen(
                 onOpen = { nav.navigate(Routes.vehicle(it)) },
