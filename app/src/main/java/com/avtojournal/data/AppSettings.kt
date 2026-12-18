@@ -50,6 +50,10 @@ class AppSettings(context: Context) {
 
     // ---------- Копия в Telegram ----------
     /** Ключ этого телефона для сервера (создаётся один раз, никому не показывается). */
+    /** Первый запуск пройден или пропущен — больше не показываем. */
+    val onboardingDone: Boolean get() = prefs.getBoolean("onboarding.done", false)
+    fun setOnboardingDone(v: Boolean = true) { prefs.edit().putBoolean("onboarding.done", v).apply() }
+
     /** Отчёты об ошибках: ask — спрашивать, auto — отправлять сами, never — не отправлять. */
     private val _crashMode = str("crash.mode", "ask")
     val crashMode: StateFlow<String> = _crashMode.asStateFlow()

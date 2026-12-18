@@ -18,6 +18,7 @@ import com.avtojournal.ui.vehicle.VehicleListScreen
 
 object Routes {
     const val VEHICLES = "vehicles"
+    const val ONBOARDING = "onboarding"
     const val SETTINGS = "settings"
     const val TELEGRAM = "telegram"
     const val NAV_SETTINGS = "nav_settings"
@@ -96,11 +97,25 @@ fun AppNavHost(
     }
 
     NavHost(navController = nav, startDestination = Routes.VEHICLES) {
+        composable(Routes.ONBOARDING) {
+            com.avtojournal.ui.onboarding.OnboardingScreen(onDone = { id ->
+                nav.navigate(Routes.VEHICLES) { popUpTo(nav.graph.id) { inclusive = true } }
+                if (id != null) nav.navigate(Routes.vehicle(id))
+            })
+        }
         composable(Routes.VEHICLES) {
+            // первый запуск: машин нет и мастер ещё не проходили — показываем его вместо пустого гаража
+            val c = LocalAppContainer.current
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                if (c.settings.onboardingDone) return@LaunchedEffect
+                if (c.repository.getVehicles().isEmpty()) nav.navigate(Routes.ONBOARDING) { popUpTo(Routes.VEHICLES) { inclusive = true } }
+                else c.settings.setOnboardingDone() // у старых пользователей машины уже есть — мастер не нужен
+            }
             VehicleListScreen(
                 onOpen = { nav.navigate(Routes.vehicle(it)) },
                 onAdd = { nav.navigate(Routes.vehicleEdit()) },
                 onSettings = { nav.navigate(Routes.SETTINGS) },
+                onQuickStart = { nav.navigate(Routes.ONBOARDING) },
             )
         }
         composable(Routes.VEHICLE_EDIT, arguments = listOf(optional("id"), optional("focus"))) { entry ->

@@ -159,7 +159,7 @@ class GarageViewModel(repo: CarRepository, private val unit: () -> String) : Vie
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VehicleListScreen(onOpen: (String) -> Unit, onAdd: () -> Unit, onSettings: () -> Unit) {
+fun VehicleListScreen(onOpen: (String) -> Unit, onAdd: () -> Unit, onSettings: () -> Unit, onQuickStart: () -> Unit = {}) {
     val container = LocalAppContainer.current
     val vm = appViewModel { c -> GarageViewModel(c.repository) { c.settings.distanceUnit.value } }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -216,7 +216,7 @@ fun VehicleListScreen(onOpen: (String) -> Unit, onAdd: () -> Unit, onSettings: (
                     }
                 }
             } else {
-                item { EmptyGarage() }
+                item { EmptyGarage(onQuickStart) }
             }
             items(st.items, key = { it.vehicle.id }) { item ->
                 GarageCard(item, container.photos, currency, unit) { onOpen(item.vehicle.id) }
@@ -229,7 +229,7 @@ fun VehicleListScreen(onOpen: (String) -> Unit, onAdd: () -> Unit, onSettings: (
 }
 
 @Composable
-private fun EmptyGarage() {
+private fun EmptyGarage(onQuickStart: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().padding(vertical = 48.dp, horizontal = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -244,6 +244,8 @@ private fun EmptyGarage() {
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        Spacer(Modifier.height(16.dp))
+        androidx.compose.material3.Button(onClick = onQuickStart) { Text("Быстрый старт: 3 шага") }
     }
 }
 

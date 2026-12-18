@@ -59,7 +59,12 @@ class UiFlowTest {
     fun clean() {
         val app = ctx.applicationContext as AvtoApp
         runBlocking { app.container.db.clearAllTables() }
+        app.container.settings.setOnboardingDone(true) // основной сценарий — с пустого гаража
         rule.waitForIdle()
+        // при самом первом запуске приложение могло открыть мастер раньше, чем мы поставили отметку
+        if (rule.onAllNodesWithText("Пропустить").fetchSemanticsNodes().isNotEmpty()) {
+            rule.onNodeWithText("Пропустить").performClick(); rule.waitForIdle()
+        }
     }
 
     // ---------------- помощники ----------------
@@ -236,6 +241,38 @@ class UiFlowTest {
             }
             throw e
         }
+    }
+
+    /** Первый запуск: машина → «когда меняли?» → готовый план → карточка машины с регламентом. */
+    @Test
+    fun onboardingCreatesPlan() = dumpOnFailure {
+        val app = ctx.applicationContext as AvtoApp
+        app.container.settings.setOnboardingDone(false)
+        waitFor("Пока нет автомобилей")
+        click("Быстрый старт: 3 шага")
+        waitFor("Привет! Расскажите про машину")
+        shot("onboarding_1")
+        type("Марка и модель", "Skoda Octavia")
+        type("Пробег сейчас, км *", "196000")
+        click("Дизель")
+        click("Дальше")
+        waitFor("Когда меняли?")
+        // первый пункт — моторное масло: «недавно» (кнопок «недавно» по одной на каждый пункт)
+        rule.onAllNodes(hasText("недавно") and hasClickAction())[0].performClick()
+        rule.waitForIdle()
+        shot("onboarding_2")
+        click("Дальше")
+        waitFor("Готово! Вот ваш план")
+        waitFor("Проверить в первую очередь")
+        waitFor("По графику")
+        shot("onboarding_3")
+        click("Открыть машину")
+        waitFor("Skoda Octavia", substring = true)
+        val v = runBlocking { app.container.repository.getVehicles() }.single()
+        val items = runBlocking { app.container.repository.getMaintenance(v.id) }
+        org.junit.Assert.assertTrue(items.any { it.title.startsWith("Моторное масло") && it.lastDoneOdometer == 196000 })
+        org.junit.Assert.assertTrue(items.none { it.title == "Свечи зажигания" })   // дизель
+        org.junit.Assert.assertTrue(app.container.settings.onboardingDone)
     }
 
     @Test
