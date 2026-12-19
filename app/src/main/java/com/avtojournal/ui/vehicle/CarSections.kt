@@ -101,12 +101,13 @@ enum class SituationPage(val title: String) { INSPECTION("Осмотр"), ACCIDE
 /** Вкладки внутри раздела (как в Плане: Регламент · Бюджет · Жалобы). */
 @Composable
 fun SubTabs(titles: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-    androidx.compose.foundation.lazy.LazyRow(
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+    // обычная строка, не LazyRow: 3 вкладки помещаются, а второй прокручиваемый список мешает прокрутке экрана
+    Row(
+        Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(titles.size) { i ->
-            androidx.compose.material3.FilterChip(selected = i == selected, onClick = { onSelect(i) }, label = { Text(titles[i]) })
+        titles.forEachIndexed { i, t ->
+            androidx.compose.material3.FilterChip(selected = i == selected, onClick = { onSelect(i) }, label = { Text(t) })
         }
     }
 }

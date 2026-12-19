@@ -472,6 +472,7 @@ class UiFlowTest {
 
         // 11a. Паспорт: «стоит сейчас» из запчастей
         click("Данные")
+        lazyScroll("Характеристики")
         waitFor("Характеристики")
         lazyScroll("MANN W 712/95")
         waitFor("Стоит сейчас — обновляется само")
@@ -499,6 +500,7 @@ class UiFlowTest {
         click("Изменить", substring = true)
         waitFor("Изменение")
         clickDesc("Назад")
+        lazyScroll("Характеристики")
         waitFor("Характеристики")
 
         // 12. Статистика (теперь в меню): расход должен быть 8 л/100
