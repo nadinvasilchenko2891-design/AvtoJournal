@@ -126,7 +126,7 @@ class GarageViewModel(repo: CarRepository, private val unit: () -> String) : Vie
                         over -> "${m.title}: просрочено"
                         m.oneTime -> m.title
                         km != null && (days == null || km <= m.notifyKm) -> "${m.title} через ~${Fmt.number(km)} $u"
-                        days != null -> "${m.title} через $days дн."
+                        days != null -> "${m.title} ${com.avtojournal.data.HomeLogic.inDays(days)}"
                         else -> m.title
                     }
                     due += Triple(if (over) 0 else 2, text, over)
@@ -137,7 +137,7 @@ class GarageViewModel(repo: CarRepository, private val unit: () -> String) : Vie
                 val days = Math.floorDiv(exp - t, DAY_MS).toInt()
                 if (days <= doc.notifyDays) {
                     val name = doc.title.ifBlank { doc.type }
-                    due += Triple(if (days < 0) 0 else 1, if (days < 0) "$name: срок истёк" else "$name: $days дн.", days < 0)
+                    due += Triple(if (days < 0) 0 else 1, if (days < 0) "$name: срок истёк" else "$name: ${com.avtojournal.data.HomeLogic.shortDays(days, exp)}", days < 0)
                 }
             }
             val first = due.minByOrNull { it.first }

@@ -1,0 +1,188 @@
+package com.avtojournal
+
+import android.graphics.Bitmap
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.avtojournal.backup.ImportMode
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.io.FileOutputStream
+
+/**
+ * Проверка крупного шрифта (как на телефонах с увеличенным текстом).
+ * Запускается отдельно, после `adb shell settings put system font_scale 1.3` (см. .github/run-ui-tests.sh).
+ * На демо-машине проходит главные экраны и вкладки и проверяет каждую надпись:
+ *  - слово разорвано на строки (как «Д·из·ел·ь» в Статистике) — ОШИБКА, тест падает;
+ *  - надпись обрезана «…» — предупреждение в отчёте bigfont-report.txt (иногда так задумано).
+ */
+@RunWith(AndroidJUnit4::class)
+class BigFontTest {
+
+    @get:Rule
+    val rule = createAndroidComposeRule<MainActivity>()
+
+    private val ins = InstrumentationRegistry.getInstrumentation()
+    private val ctx = ins.targetContext
+    private val shotsDir by lazy { File(ctx.filesDir, "test-output").apply { mkdirs() } }
+    private val broken = LinkedHashSet<String>()
+    private val cut = LinkedHashSet<String>()
+    private var shotNo = 0
+
+    @Before
+    fun loadDemo() {
+        val app = ctx.applicationContext as AvtoApp
+        app.container.settings.setOnboardingDone(true)
+        runBlocking {
+            app.container.db.clearAllTables()
+            ins.context.assets.open("AvtoJournal_demo.zip").use { app.container.backup.import(it, ImportMode.MERGE) }
+        }
+        rule.waitForIdle()
+        if (rule.onAllNodesWithText("Пропустить").fetchSemanticsNodes().isNotEmpty()) {
+            rule.onNodeWithText("Пропустить").performClick(); rule.waitForIdle()
+        }
+    }
+
+    // ---------- помощники ----------
+
+    private fun waitFor(text: String) {
+        rule.waitUntil(15_000) {
+            rule.onAllNodes(hasText(text) or hasContentDescription(text)).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    /** Нажать первый нажимаемый элемент с таким текстом (или подписью). */
+    private fun click(text: String, role: Role? = null, last: Boolean = false) {
+        waitFor(text)
+        var m = (hasText(text) or hasContentDescription(text)) and hasClickAction()
+        if (role != null) m = m and SemanticsMatcher.expectValue(SemanticsProperties.Role, role)
+        rule.waitUntil(10_000) { rule.onAllNodes(m).fetchSemanticsNodes().isNotEmpty() }
+        val all = rule.onAllNodes(m)
+        val node = all[if (last) all.fetchSemanticsNodes().size - 1 else 0]
+        runCatching { node.performScrollTo() }
+        node.performClick()
+        rule.waitForIdle()
+        Thread.sleep(300)
+    }
+
+    // пункт меню — в выдвижной панели поверх экрана: берём последний найденный (панель в дереве позже экрана)
+    private fun fromMenu(item: String) { click("Ещё"); click(item, last = true) }
+
+    private fun shot(name: String) {
+        runCatching {
+            val roots = rule.onAllNodes(isRoot())
+            val bmp = roots[roots.fetchSemanticsNodes().size - 1].captureToImage().asAndroidBitmap()
+            shotNo++
+            FileOutputStream(File(shotsDir, "big_%02d_%s.png".format(shotNo, name))).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+
+    /** Проверить все надписи на экране. */
+    private fun check(screen: String) {
+        rule.waitForIdle()
+        val nodes = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)
+            .fetchSemanticsNodes()
+        for (n in nodes) {
+            if (n.config.contains(SemanticsProperties.EditableText)) continue // поля ввода не проверяем
+            val res = ArrayList<TextLayoutResult>()
+            runCatching { n.config[SemanticsActions.GetTextLayoutResult].action?.invoke(res) }
+            val l = res.firstOrNull() ?: continue
+            val text = l.layoutInput.text.text
+            for (i in 0 until l.lineCount - 1) {
+                val e = l.getLineEnd(i)
+                if (e in 1 until text.length && text[e - 1].isLetter() && text[e].isLetter()) {
+                    broken += "$screen: «$text» — слово разорвано на строки (строк: ${l.lineCount})"
+                    break
+                }
+            }
+            if (l.lineCount > 0 && l.isLineEllipsized(l.lineCount - 1)) cut += "$screen: «$text»"
+        }
+    }
+
+    /** Проверить экран целиком: сверху и после нескольких прокруток вниз. */
+    private fun checkScreen(screen: String) {
+        check(screen)
+        shot(screen)
+        repeat(3) { step ->
+            val lists = rule.onAllNodes(hasScrollAction()).fetchSemanticsNodes()
+            if (lists.isEmpty()) return
+            // самый большой прокручиваемый список — содержимое экрана (а не строка чипов)
+            val idx = lists.indices.maxBy { area(lists[it].boundsInRoot) }
+            runCatching { rule.onAllNodes(hasScrollAction())[idx].performTouchInput { swipeUp() } }
+            rule.waitForIdle()
+            check(screen)
+            if (step == 1) shot("${screen}_низ")
+        }
+    }
+
+    private fun area(r: Rect) = r.width * r.height
+
+    // ---------- проход ----------
+
+    @Test
+    fun bigFont_noBrokenWords() {
+        val scale = ctx.resources.configuration.fontScale
+        android.util.Log.w("BigFontTest", "fontScale=$scale")
+
+        waitFor("Демо · Октавия")
+        checkScreen("гараж")
+        click("Демо · Октавия")
+
+        checkScreen("главная")
+        click("Журнал", Role.Tab); checkScreen("журнал")
+        click("План", Role.Tab); checkScreen("план")
+        click("Бюджет"); checkScreen("план_бюджет")
+        click("Регламент")
+
+        click("Ещё"); check("меню"); shot("меню"); click("Документы", last = true); checkScreen("документы")
+
+        fromMenu("Паспорт автомобиля"); click("Данные"); checkScreen("паспорт_данные")
+        click("Запчасти"); checkScreen("паспорт_запчасти")
+        click("Шины"); checkScreen("паспорт_шины")
+
+        fromMenu("Статистика"); click("Месяц"); checkScreen("статистика_месяц")
+        click("Год"); checkScreen("статистика_год")
+        click("Всё время"); checkScreen("статистика_всё")
+
+        fromMenu("На дороге"); click("Осмотр"); checkScreen("на_дороге_осмотр")
+        click("ДТП"); checkScreen("на_дороге_дтп")
+        click("Граница"); checkScreen("на_дороге_граница")
+
+        val report = buildString {
+            append("Крупный шрифт: fontScale=$scale\n\n")
+            append("РАЗОРВАННЫЕ СЛОВА (ошибка): ${broken.size}\n")
+            broken.forEach { append("  ").append(it).append('\n') }
+            append("\nОБРЕЗАНО «…» (проверить, задумано ли): ${cut.size}\n")
+            cut.forEach { append("  ").append(it).append('\n') }
+        }
+        File(shotsDir, "bigfont-report.txt").writeText(report)
+        android.util.Log.w("BigFontTest", report)
+
+        assertTrue("Шрифт не увеличен (fontScale=$scale) — проверка не имеет смысла", scale >= 1.25f)
+        assertTrue("При крупном шрифте слова разорваны на строки:\n" + broken.joinToString("\n"), broken.isEmpty())
+    }
+}

@@ -297,7 +297,7 @@ private fun shortDue(due: com.avtojournal.data.DueInfo, approx: Boolean, unit: S
     val days = due.daysLeft
     return when {
         km != null && (days == null || km / 40 <= days) -> "через $a${Fmt.number(km)} $unit"
-        days != null -> "через ${com.avtojournal.data.HomeLogic.daysText(days)}"
+        days != null -> com.avtojournal.data.HomeLogic.inDays(days)
         else -> "в порядке"
     }
 }
@@ -543,7 +543,7 @@ fun DocumentsTab(documents: List<CarDocument>, onAdd: () -> Unit, onOpen: (Strin
                     }
                     Column(Modifier.padding(start = 10.dp)) {
                         Text("Скоро истекает: ${soonDocs.size}", fontWeight = FontWeight.Bold, color = StatusColors.fg(lv))
-                        Text("${first.title.ifBlank { first.type }} — через ${com.avtojournal.data.HomeLogic.daysText(dd)}", style = MaterialTheme.typography.bodySmall)
+                        Text("${first.title.ifBlank { first.type }} — ${com.avtojournal.data.HomeLogic.inDays(dd)}", style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -595,7 +595,7 @@ private fun DocCard(d: CarDocument, t: Long, onOpen: (String) -> Unit) {
             when {
                 days == null -> "бессрочный"
                 days < 0 -> "истёк"
-                else -> "${Fmt.number(days)} дн."
+                else -> com.avtojournal.data.HomeLogic.shortDays(days, exp)
             },
             lv,
         )
@@ -780,19 +780,13 @@ fun PartsTab(
             val (pic, pcol) = com.avtojournal.ui.itemVisual(com.avtojournal.data.ItemKind.of(part.name + " " + part.brand, isPart = true))
             com.avtojournal.ui.IconTile(pic, pcol, 38.dp, Modifier.padding(top = 2.dp))
             Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(part.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    part.price?.let { Text(Fmt.money(it, currency), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold) }
-                    com.avtojournal.ui.PartSearchButton(part.name, part.brand, part.partNumber, compact = true)
-                    if (askEnabled) IconButton(onClick = { onAskParts(listOf(part.name, part.brand, part.partNumber).filter { it.isNotBlank() }.joinToString(" ")) }, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Filled.Storefront, "Спросить у магазинов", tint = com.avtojournal.ui.Palette.parts, modifier = Modifier.size(20.dp))
-                    }
-                }
+            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                // название на всю ширину, цена — в своей колонке справа (раньше «Натяжитель ремня2 000 ₴» слипалось)
+                Text(part.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
                 val line1 = listOfNotNull(
                     part.brand.ifBlank { null },
                     part.partNumber.ifBlank { null }?.let { "арт. $it" },
-                    part.quantity?.let { "${Fmt.decimal(it)} шт." },
+                    part.quantity?.let { "${Fmt.decimal(it)} ${com.avtojournal.data.PartUnits.of(part.name)}" },
                 ).joinToString(" · ")
                 if (line1.isNotBlank()) Text(line1, style = MaterialTheme.typography.bodySmall)
                 Text(
@@ -811,6 +805,15 @@ fun PartsTab(
                         style = MaterialTheme.typography.bodySmall,
                         color = if (ok) StatusColors.fg(com.avtojournal.data.Health.OK) else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                part.price?.let { Text(Fmt.money(it, currency), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false) }
+                Row {
+                    com.avtojournal.ui.PartSearchButton(part.name, part.brand, part.partNumber, compact = true)
+                    if (askEnabled) IconButton(onClick = { onAskParts(listOf(part.name, part.brand, part.partNumber).filter { it.isNotBlank() }.joinToString(" ")) }, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Filled.Storefront, "Спросить у магазинов", tint = com.avtojournal.ui.Palette.parts, modifier = Modifier.size(20.dp))
+                    }
                 }
             }
         }

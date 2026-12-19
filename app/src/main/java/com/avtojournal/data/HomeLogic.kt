@@ -52,7 +52,7 @@ object HomeLogic {
                     if (score != null && (best == null || score < best!!.first)) {
                         val text = when {
                             byKm != null && (byDays == null || byKm <= byDays) -> "через ${fmt(d.kmLeft!!)} $unit"
-                            else -> "через ${daysText(d.daysLeft!!)}"
+                            else -> inDays(d.daysLeft!!)
                         }
                         best = score to "${m.title} — $text"
                     }
@@ -88,7 +88,7 @@ object HomeLogic {
         if (soon.isNotEmpty()) {
             val d = soon.minBy { it.expiryDate!! }
             val days = Math.floorDiv(d.expiryDate!! - nowMs, DAY_MS).toInt()
-            return DocsSummary(Health.SOON, "скоро: ${soon.size}", "${name(d)} — через ${daysText(days)}")
+            return DocsSummary(Health.SOON, "скоро: ${soon.size}", "${name(d)} — ${inDays(days)}")
         }
         val next = withDate.minByOrNull { it.expiryDate!! }
         return DocsSummary(
@@ -115,6 +115,21 @@ object HomeLogic {
     }
 
     private fun name(d: CarDocument) = d.title.ifBlank { d.type }
+
+    /** «сегодня», «завтра», «через 5 дней» — вместо «через 0 дней». */
+    fun inDays(days: Int): String = when {
+        days <= 0 -> "сегодня"
+        days == 1 -> "завтра"
+        else -> "через ${daysText(days)}"
+    }
+
+    /** Короткая плашка срока: «сегодня», «завтра», «70 дн.», а дальше года — «до 2051» вместо «8 909 дн.». */
+    fun shortDays(days: Int, until: Long? = null): String = when {
+        days <= 0 -> "сегодня"
+        days == 1 -> "завтра"
+        days > 365 && until != null -> "до " + java.util.Calendar.getInstance().apply { timeInMillis = until }.get(java.util.Calendar.YEAR)
+        else -> days.toString().reversed().chunked(3).joinToString(" ").reversed() + " дн."
+    }
 
     fun daysText(days: Int): String {
         val n = days.coerceAtLeast(0)

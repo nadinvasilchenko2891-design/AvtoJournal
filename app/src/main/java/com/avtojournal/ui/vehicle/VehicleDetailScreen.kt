@@ -581,7 +581,7 @@ fun soonItems(
                 km != null && km <= 0 -> "просрочено"
                 days != null && days < 0 -> "просрочено"
                 km != null && (days == null || km <= m.notifyKm) -> "~${Fmt.number(km)} $unit"
-                days != null -> "$days дн."
+                days != null -> com.avtojournal.data.HomeLogic.shortDays(days)
                 else -> ""
             }
             list += SoonItem(m.title, value, d.status == DueStatus.OVERDUE, CarSection.MAINTENANCE, if (d.status == DueStatus.OVERDUE) 0 else 2)
@@ -591,7 +591,7 @@ fun soonItems(
         val exp = doc.expiryDate ?: return@forEach
         val days = Math.floorDiv(exp - t, DAY_MS).toInt()
         if (days <= doc.notifyDays) {
-            list += SoonItem(doc.title.ifBlank { doc.type }, if (days >= 0) "$days дн." else "истёк", days < 0, CarSection.DOCUMENTS, if (days < 0) 0 else 1)
+            list += SoonItem(doc.title.ifBlank { doc.type }, if (days >= 0) com.avtojournal.data.HomeLogic.shortDays(days, exp) else "истёк", days < 0, CarSection.DOCUMENTS, if (days < 0) 0 else 1)
         }
     }
     return list.sortedBy { it.order }

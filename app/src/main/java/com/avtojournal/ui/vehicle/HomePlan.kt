@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -269,7 +270,7 @@ fun HomeTab(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val pct = com.avtojournal.data.HomeLogic.changePct(month.total, month.prevMonth)
                     Tile(
-                        "Расходы ${monthIn(month.start)}", Fmt.money(month.total, currency),
+                        Fmt.month(month.start).substringBefore(' '), Fmt.money(month.total, currency),
                         when {
                             month.total <= 0.0 -> "трат пока нет"
                             pct != null -> if (pct <= 0) "↓ ${-pct}% к ${prevMonthDative(month.start)}" else "↑ $pct% к ${prevMonthDative(month.start)}"
@@ -294,7 +295,7 @@ fun HomeTab(
                         Tile("Запас хода", "—", "нужно 2 полных бака", Modifier.weight(1f), icon = Icons.Filled.Speed, iconColor = com.avtojournal.ui.Palette.diag, onClick = onOdometer)
                     }
                     Tile(
-                        "Сроки документов", docs.title, docs.sub, Modifier.weight(1f),
+                        "Сроки", docs.title, docs.sub, Modifier.weight(1f),
                         valueColor = if (docs.level == com.avtojournal.data.Health.EMPTY) MaterialTheme.colorScheme.onSurfaceVariant else StatusColors.fg(docs.level),
                         small = true, icon = Icons.Filled.Description, iconColor = com.avtojournal.ui.Palette.docs,
                     ) { onSoon(CarSection.DOCUMENTS) }
@@ -359,7 +360,7 @@ private fun AttentionRow(title: String, value: String, bar: Color, valueColor: C
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(4.dp).height(22.dp).clip(RoundedCornerShape(2.dp)).background(bar))
-        Text(title, modifier = Modifier.weight(1f).padding(start = 10.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, modifier = Modifier.weight(1f).padding(start = 10.dp, end = 8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(value, fontWeight = FontWeight.SemiBold, color = valueColor)
     }
 }
@@ -372,7 +373,7 @@ private fun Tile(
 ) {
     Column(
         modifier.clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp).height(88.dp)
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp).heightIn(min = 88.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) { com.avtojournal.ui.IconTile(icon, iconColor, 24.dp); Spacer(Modifier.width(7.dp)) }
@@ -744,10 +745,13 @@ fun MonthTab(build: (Int) -> MonthSummary, vehicle: Vehicle, currency: String, u
                         p.monthPct?.let { "${if (it >= 0) "+" else ""}$it% за месяц" },
                         p.yearPct?.let { "${if (it >= 0) "+" else ""}$it% за год" },
                     ).joinToString(", ")
-                    Row(Modifier.padding(top = 4.dp)) {
-                        Text(name, modifier = Modifier.weight(1f))
-                        Text(Fmt.money2(p.price, currency) + if (ch.isNotBlank()) "  ($ch)" else "", fontWeight = FontWeight.SemiBold)
+                    // название топлива и цена в одной строке, изменения — строкой ниже:
+                    // иначе при крупном шрифте длинная цена сжимала «Дизель» в столбик
+                    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(name, modifier = Modifier.weight(1f).padding(end = 8.dp))
+                        Text(Fmt.money2(p.price, currency) + "/л", fontWeight = FontWeight.SemiBold)
                     }
+                    if (ch.isNotBlank()) Text(ch, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 m.cheapest?.let { c ->
                     Text("Самая выгодная АЗС: ${c.name} — ${Fmt.money2(c.avgPrice, currency)}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
