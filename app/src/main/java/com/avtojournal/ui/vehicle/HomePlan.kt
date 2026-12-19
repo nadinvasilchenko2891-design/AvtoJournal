@@ -279,7 +279,7 @@ fun HomeTab(
                         Modifier.weight(1f), icon = Icons.Filled.AccountBalanceWallet, iconColor = com.avtojournal.ui.Palette.money,
                     ) { onJournal() }
                     Tile(
-                        "Расход топлива",
+                        "Расход",
                         consumption?.let { "${Fmt.decimal(it)} л/100" } ?: "—",
                         if (consumption != null) "в среднем" else "нужно 2 полных бака",
                         Modifier.weight(1f), icon = Icons.Filled.LocalGasStation, iconColor = com.avtojournal.ui.Palette.fuel,

@@ -577,7 +577,7 @@ private fun DocCard(d: CarDocument, t: Long, onOpen: (String) -> Unit) {
             if (lv == com.avtojournal.data.Health.EMPTY) com.avtojournal.ui.Palette.other else StatusColors.solid(lv), 40.dp,
         )
         Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-            Text(d.title.ifBlank { d.type }, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(d.title.ifBlank { d.type }, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val sub = listOfNotNull(
                 d.type.takeIf { d.title.isNotBlank() && d.title != d.type },
                 d.number.takeIf { it.isNotBlank() }?.let { "№ $it" },
