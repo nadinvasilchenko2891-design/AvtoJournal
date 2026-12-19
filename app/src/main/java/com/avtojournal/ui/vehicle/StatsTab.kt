@@ -65,9 +65,8 @@ fun StatsTab(
     allParts: List<PartWithRecord>,
     currency: String,
     unit: String,
+    period: Period = Period.ALL, // с 4.21.0 период выбирают вкладки раздела «Статистика»
 ) {
-    var periodName by rememberSaveable { mutableStateOf(Period.ALL.name) }
-    val period = Period.valueOf(periodName)
     val records = remember(allRecords, period) { allRecords.filter { period.contains(it.date) } }
     val readings = remember(allReadings, period) { allReadings.filter { period.contains(it.date) } }
     val parts = remember(allParts, period) { allParts.filter { period.contains(it.recordDate) } }
@@ -83,11 +82,6 @@ fun StatsTab(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Period.entries.forEach { p ->
-                FilterChip(selected = period == p, onClick = { periodName = p.name }, label = { Text(p.title) })
-            }
-        }
         if (records.isEmpty()) {
             EmptyHint(if (allRecords.isEmpty()) "Статистика появится, когда в журнале будут записи." else "За этот период записей нет.")
             return@Column

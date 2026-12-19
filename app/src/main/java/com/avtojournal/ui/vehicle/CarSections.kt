@@ -20,7 +20,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Build
@@ -29,14 +28,10 @@ import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Map
-import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.ReportProblem
-import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.Inventory2
-import androidx.compose.material.icons.filled.TireRepair
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -57,23 +52,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Разделы карточки машины. 4 из них пользователь ставит на нижнюю панель, остальные — в меню ☰.
+ * Разделы карточки машины (с 4.21.0 — 8 штук). 4 из них пользователь ставит на нижнюю панель, остальные — в меню ☰.
  * MENU — сама кнопка меню: её тоже можно поставить в ячейку (по умолчанию — справа внизу).
+ * Шины и Запчасти — вкладки Паспорта, Итоги месяца — вкладка Статистики, Осмотр/ДТП/Граница — вкладки «На дороге».
  */
-enum class CarSection(val title: String, val icon: ImageVector, val group: String, val full: String = title) {
+enum class CarSection(val title: String, val icon: ImageVector, val group: String, val full: String = title, val sub: String? = null) {
     HOME("Главная", Icons.Filled.Home, "Машина"),
     JOURNAL("Журнал", Icons.Filled.FormatListBulleted, "Машина"),
     MAINTENANCE("План", Icons.Filled.CalendarMonth, "Машина"),
     DOCUMENTS("Документы", Icons.Filled.Description, "Машина"),
-    PASSPORT("Паспорт", Icons.Filled.DirectionsCar, "Машина", "Паспорт автомобиля"),
-    TIRES("Шины", Icons.Filled.TireRepair, "Машина"),
-    PARTS("Запчасти", Icons.Filled.Settings, "Машина"),
-    STATS("Статистика", Icons.Filled.BarChart, "Анализ"),
-    MONTH("Итоги месяца", Icons.Filled.Insights, "Анализ"),
-    MAP("Карта", Icons.Filled.Map, "Карта", "Карта: всё для машины рядом"),
-    INSPECTION("Осмотр", Icons.Filled.Checklist, "Ситуации", "Осмотр перед дорогой"),
-    ACCIDENT("ДТП", Icons.Filled.ReportProblem, "Ситуации", "Помощник при ДТП"),
-    BORDER("Граница", Icons.Filled.Public, "Ситуации", "Подготовка к границе"),
+    PASSPORT("Паспорт", Icons.Filled.DirectionsCar, "Машина", "Паспорт автомобиля", "данные, запчасти, шины"),
+    STATS("Статистика", Icons.Filled.BarChart, "Анализ", sub = "месяц, год, всё время"),
+    MAP("Карта", Icons.Filled.Map, "Дорога", "Карта: всё для машины рядом"),
+    SITUATIONS("На дороге", Icons.Filled.ReportProblem, "Дорога", sub = "осмотр, ДТП, граница"),
     MENU("Меню", Icons.Filled.Menu, "");
 
     /** Цвет плашки в меню — из общей палитры категорий. */
@@ -82,25 +73,40 @@ enum class CarSection(val title: String, val icon: ImageVector, val group: Strin
         MAINTENANCE -> com.avtojournal.ui.Palette.service
         DOCUMENTS -> com.avtojournal.ui.Palette.docs
         PASSPORT -> com.avtojournal.ui.Palette.money
-        TIRES -> com.avtojournal.ui.Palette.tires
-        PARTS -> com.avtojournal.ui.Palette.parts
         STATS -> com.avtojournal.ui.Palette.fuel
-        MONTH -> com.avtojournal.ui.Palette.diag
         MAP -> com.avtojournal.ui.Palette.repair
-        INSPECTION -> com.avtojournal.ui.Palette.filter
-        ACCIDENT -> androidx.compose.ui.graphics.Color(0xFFE11D48)
-        BORDER -> com.avtojournal.ui.Palette.coolant
+        SITUATIONS -> androidx.compose.ui.graphics.Color(0xFFE11D48)
     }
 
     companion object {
-        fun of(name: String): CarSection? = entries.firstOrNull { it.name == name }
+        /** Понимает и старые имена разделов (до 4.21.0): «TIRES» → PASSPORT и т.п. */
+        fun of(name: String): CarSection? = com.avtojournal.data.NavSlots.section(name)?.let { n -> entries.firstOrNull { it.name == n } }
 
         val DEFAULT = listOf(HOME, JOURNAL, MAINTENANCE, MENU)
 
-        /** Ровно 4 разных раздела; повреждённые настройки чиним значениями по умолчанию. */
+        /** Ровно 4 разных раздела; старые переводим в новые, повреждённые настройки — по умолчанию. */
         fun slots(names: List<String>): List<CarSection> {
-            val list = names.mapNotNull { of(it) }.distinct()
+            val list = com.avtojournal.data.NavSlots.migrate(names).mapNotNull { n -> entries.firstOrNull { it.name == n } }.distinct()
             return if (list.size == 4) list else DEFAULT
+        }
+    }
+}
+
+/** Вкладки Паспорта. */
+enum class PassportPage(val title: String) { DATA("Данные"), PARTS("Запчасти"), TIRES("Шины") }
+
+/** Вкладки раздела «На дороге». */
+enum class SituationPage(val title: String) { INSPECTION("Осмотр"), ACCIDENT("ДТП"), BORDER("Граница") }
+
+/** Вкладки внутри раздела (как в Плане: Регламент · Бюджет · Жалобы). */
+@Composable
+fun SubTabs(titles: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    androidx.compose.foundation.lazy.LazyRow(
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(titles.size) { i ->
+            androidx.compose.material3.FilterChip(selected = i == selected, onClick = { onSelect(i) }, label = { Text(titles[i]) })
         }
     }
 }

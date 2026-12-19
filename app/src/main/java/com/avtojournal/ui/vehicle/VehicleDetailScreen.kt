@@ -146,6 +146,10 @@ fun VehicleDetailScreen(
     androidx.compose.runtime.SideEffect { com.avtojournal.CrashLog.screen = "машина · " + section.title }
     val complaints by vm.complaints.collectAsStateWithLifecycle()
     var planPageName by rememberSaveable { mutableStateOf(PlanPage.MAINTENANCE.name) }
+    // вкладки разделов; если в ячейке панели стоял старый раздел («Шины»), открываем его вкладку
+    var passportPageName by rememberSaveable { mutableStateOf(com.avtojournal.data.NavSlots.startPage(slotNames, "PASSPORT") ?: PassportPage.DATA.name) }
+    var statsPageName by rememberSaveable { mutableStateOf(com.avtojournal.data.NavSlots.startPage(slotNames, "STATS") ?: Period.MONTH.name) }
+    var situationPageName by rememberSaveable { mutableStateOf(com.avtojournal.data.NavSlots.startPage(slotNames, "SITUATIONS") ?: SituationPage.INSPECTION.name) }
     var addSheet by remember { mutableStateOf(false) }
     var editComplaint by remember { mutableStateOf<com.avtojournal.data.Complaint?>(null) }
     var oilDialog by remember { mutableStateOf(false) }
@@ -305,7 +309,7 @@ fun VehicleDetailScreen(
                         onPhoto = { if (v.photoFile != null) viewPhoto = true },
                         onOdometer = { showOdometer = true },
                         onTank = { onEdit(PassportFocus.TANK) },
-                        onSoon = { select(it) },
+                        onSoon = { if (it == CarSection.STATS) statsPageName = Period.ALL.name; select(it) },
                         onComplaints = { planPageName = PlanPage.COMPLAINTS.name; select(CarSection.MAINTENANCE) },
                     )
                 }
@@ -313,7 +317,7 @@ fun VehicleDetailScreen(
                     records = records, photoCounts = photoCounts, parts = parts, query = query,
                     currency = currency, unit = unit, symbolOf = foreignSymbol,
                     onOpenRecord = onOpenRecord,
-                    onMonth = { select(CarSection.MONTH) },
+                    onMonth = { statsPageName = Period.MONTH.name; select(CarSection.STATS) },
                 )
                 CarSection.MAINTENANCE -> Column {
                     val page = PlanPage.valueOf(planPageName)
@@ -357,31 +361,52 @@ fun VehicleDetailScreen(
                         }
                     }
                 }
-                CarSection.PASSPORT -> PassportTab(v, parts, unit, estimated, onEdit = onEdit)
-                CarSection.DOCUMENTS -> DocumentsTab(documents, onAdd = { onOpenDocument(null) }) { onOpenDocument(it) }
-                CarSection.TIRES -> TiresTab(
-                    tires, estimated, unit,
-                    onEdit = { editTire = it },
-                    onInstall = { vm.installTire(it) },
-                    onRemove = { vm.removeTire(it) },
-                    onAdd = { editTire = TireSet(vehicleId = vehicleId) },
-                )
-                CarSection.PARTS -> PartsTab(parts, currency, unit, onAskParts = onAskParts, onOpenRequest = onOpenPartsRequest, vehicleId = vehicleId) { onOpenRecord(it) }
-                CarSection.STATS -> StatsTab(v, records, readings, parts, currency, unit)
-                CarSection.MONTH -> MonthTab(
-                    build = { off -> com.avtojournal.data.MonthSummaries.build(records, readings, off) },
-                    vehicle = v, currency = currency, unit = unit,
-                )
-                CarSection.MAP -> com.avtojournal.ui.map.MapTab(v, records, myPlaces, currency, onOpenMaster = onOpenMaster)
-                CarSection.INSPECTION -> InspectionTab(records) { checked, problems, comment, toC ->
-                    vm.saveInspection(checked, problems, comment, toC, estimated.takeIf { it > 0 })
+                CarSection.PASSPORT -> Column {
+                    val page = PassportPage.valueOf(passportPageName)
+                    SubTabs(PassportPage.entries.map { it.title }, page.ordinal) { passportPageName = PassportPage.entries[it].name }
+                    Box(Modifier.weight(1f)) {
+                        when (page) {
+                            PassportPage.DATA -> PassportTab(v, parts, unit, estimated, onEdit = onEdit)
+                            PassportPage.PARTS -> PartsTab(parts, currency, unit, onAskParts = onAskParts, onOpenRequest = onOpenPartsRequest, vehicleId = vehicleId) { onOpenRecord(it) }
+                            PassportPage.TIRES -> TiresTab(
+                                tires, estimated, unit,
+                                onEdit = { editTire = it },
+                                onInstall = { vm.installTire(it) },
+                                onRemove = { vm.removeTire(it) },
+                                onAdd = { editTire = TireSet(vehicleId = vehicleId) },
+                            )
+                        }
+                    }
                 }
-                CarSection.ACCIDENT -> AccidentTab(documents) { f, ph -> vm.saveAccident(f, ph, estimated.takeIf { it > 0 }) }
-                CarSection.BORDER -> BorderTab(
-                    vehicleId, documents,
-                    onAddDocument = { onOpenDocument(null) },
-                    onInspection = { select(CarSection.INSPECTION) },
-                )
+                CarSection.DOCUMENTS -> DocumentsTab(documents, onAdd = { onOpenDocument(null) }) { onOpenDocument(it) }
+                CarSection.STATS -> Column {
+                    val page = Period.valueOf(statsPageName)
+                    SubTabs(Period.entries.map { it.title }, page.ordinal) { statsPageName = Period.entries[it].name }
+                    Box(Modifier.weight(1f)) {
+                        if (page == Period.MONTH) MonthTab(
+                            build = { off -> com.avtojournal.data.MonthSummaries.build(records, readings, off) },
+                            vehicle = v, currency = currency, unit = unit,
+                        ) else StatsTab(v, records, readings, parts, currency, unit, period = page)
+                    }
+                }
+                CarSection.MAP -> com.avtojournal.ui.map.MapTab(v, records, myPlaces, currency, onOpenMaster = onOpenMaster)
+                CarSection.SITUATIONS -> Column {
+                    val page = SituationPage.valueOf(situationPageName)
+                    SubTabs(SituationPage.entries.map { it.title }, page.ordinal) { situationPageName = SituationPage.entries[it].name }
+                    Box(Modifier.weight(1f)) {
+                        when (page) {
+                            SituationPage.INSPECTION -> InspectionTab(records) { checked, problems, comment, toC ->
+                                vm.saveInspection(checked, problems, comment, toC, estimated.takeIf { it > 0 })
+                            }
+                            SituationPage.ACCIDENT -> AccidentTab(documents) { f, ph -> vm.saveAccident(f, ph, estimated.takeIf { it > 0 }) }
+                            SituationPage.BORDER -> BorderTab(
+                                vehicleId, documents,
+                                onAddDocument = { onOpenDocument(null) },
+                                onInspection = { situationPageName = SituationPage.INSPECTION.name },
+                            )
+                        }
+                    }
+                }
                 CarSection.MENU -> Unit
             }
           }
@@ -403,7 +428,7 @@ fun VehicleDetailScreen(
                 others.groupBy { it.group }.forEach { (g, list) ->
                     MenuHeader(g)
                     list.forEach { s ->
-                        MenuRow(s.icon, s.full, tile = s.tint) {
+                        MenuRow(s.icon, s.full, tile = s.tint, sub = s.sub) {
                             menu = false; select(s)
                         }
                     }
@@ -506,6 +531,7 @@ private fun MenuRow(
     accent: Boolean = false,
     danger: Boolean = false,
     tile: androidx.compose.ui.graphics.Color? = null,
+    sub: String? = null,
     onClick: () -> Unit,
 ) {
     val color = when {
@@ -521,12 +547,10 @@ private fun MenuRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (tile != null) com.avtojournal.ui.IconTile(icon, tile, 34.dp) else Icon(icon, null, tint = color)
-        Text(
-            text,
-            color = color,
-            fontWeight = if (accent) FontWeight.SemiBold else FontWeight.Normal,
-            modifier = Modifier.weight(1f).padding(start = 16.dp),
-        )
+        Column(Modifier.weight(1f).padding(start = 16.dp)) {
+            Text(text, color = color, fontWeight = if (accent) FontWeight.SemiBold else FontWeight.Normal)
+            if (sub != null) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (badge != null) {
             Box(
                 Modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.errorContainer)

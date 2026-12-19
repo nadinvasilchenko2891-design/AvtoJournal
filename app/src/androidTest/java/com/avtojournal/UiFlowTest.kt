@@ -448,8 +448,9 @@ class UiFlowTest {
         waitFor("Страховка (ОСАГО)")
         shot("documents")
 
-        // 10. Шины — из меню
-        fromMenu("Шины")
+        // 10. Шины — вкладка Паспорта (с 4.21.0 меню из 8 разделов)
+        fromMenu("Паспорт автомобиля")
+        click("Шины")
         click("Добавить комплект")
         type("Производитель", "Michelin")
         type("Размер", "205/55 R16")
@@ -460,8 +461,8 @@ class UiFlowTest {
         waitFor("на машине", substring = true)
         shot("tires")
 
-        // 11. История запчастей — из меню
-        fromMenu("Запчасти")
+        // 11. История запчастей — вкладка Паспорта
+        click("Запчасти")
         waitFor("Масляный фильтр")
         shot("parts")
         type("Поиск запчасти", "W 712")
@@ -470,7 +471,7 @@ class UiFlowTest {
         shot("parts_search")
 
         // 11a. Паспорт: «стоит сейчас» из запчастей
-        fromMenu("Паспорт автомобиля")
+        click("Данные")
         waitFor("Характеристики")
         lazyScroll("MANN W 712/95")
         waitFor("Стоит сейчас — обновляется само")
@@ -502,6 +503,7 @@ class UiFlowTest {
 
         // 12. Статистика (теперь в меню): расход должен быть 8 л/100
         fromMenu("Статистика")
+        click("Всё время")
         waitFor("Всего потрачено")
         shot("stats_top")
         rule.onNodeWithText("Средний расход", substring = true).scrollSafe()
@@ -514,7 +516,7 @@ class UiFlowTest {
         waitFor("По способу оплаты")
 
         // 12a. Итоги месяца
-        fromMenu("Итоги месяца")
+        click("Месяц")
         waitFor("Потрачено")
         waitFor("Из чего сложилось")
         shot("month_summary")
@@ -547,7 +549,8 @@ class UiFlowTest {
         rule.waitUntil(10_000) { rule.onAllNodes(hasText("Добавить документы (полисы, номера, фото)")).fetchSemanticsNodes().isEmpty() }
 
         // 14b. Осмотр перед дорогой: 1 «Норма», 1 «Проблема» → запись + жалоба
-        fromMenu("Осмотр перед дорогой")
+        fromMenu("На дороге")
+        click("Осмотр")
         waitFor("Проверено 0 из 12")
         rule.onAllNodes(hasText("Норма") and hasClickAction())[0].scrollSafe().performClick()
         rule.onAllNodes(hasText("Проблема") and hasClickAction())[1].scrollSafe().performClick()
@@ -559,7 +562,7 @@ class UiFlowTest {
         waitFor("Прошлый осмотр", substring = true)
 
         // 14c. Помощник при ДТП
-        fromMenu("Помощник при ДТП")
+        click("ДТП")
         waitFor("Что делать по порядку")
         waitFor("Европротокол — без полиции")
         shot("accident")
@@ -568,7 +571,7 @@ class UiFlowTest {
         click("Сохранить в журнал")
 
         // 14d. Подготовка к границе
-        fromMenu("Подготовка к границе")
+        click("Граница")
         waitFor("Готово 0 из 10")
         waitFor("Зелёная карта")
         click("Загранпаспорт")
@@ -594,15 +597,16 @@ class UiFlowTest {
         waitFor("Осмотр: Охлаждающая жидкость")
         click("Регламент")
 
-        // 15. Настройка нижней панели: в ячейку 2 ставим «Шины»
+        // 15. Настройка нижней панели: в ячейку 2 ставим «Паспорт», в нём — вкладка «Шины»
         fromMenu("Настроить нижнюю панель")
         waitFor("Ячейка 1 — выберите раздел")
         clickDesc("Ячейка 2: Журнал")
-        click("Шины")
-        waitFor("Ячейка 2: Шины")
+        click("Паспорт")
+        waitFor("Ячейка 2: Паспорт")
         shot("nav_settings")
         click("Готово")
-        tab("Шины")
+        tab("Паспорт")
+        click("Шины")
         waitFor("на машине", substring = true)
         shot("custom_nav_tires")
         // Журнал теперь в меню
