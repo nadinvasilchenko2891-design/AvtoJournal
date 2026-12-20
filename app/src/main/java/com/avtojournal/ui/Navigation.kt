@@ -111,7 +111,7 @@ fun AppNavHost(
                 if (c.repository.getVehicles().isNotEmpty()) c.settings.setOnboardingDone() // у старых пользователей машины уже есть
             }
             VehicleListScreen(
-                onOpen = { nav.navigate(Routes.vehicle(it)) },
+                onOpen = { nav.navigate(Routes.vehicle(it)) { launchSingleTop = true } },
                 onAdd = { nav.navigate(Routes.vehicleEdit()) },
                 onSettings = { nav.navigate(Routes.SETTINGS) },
                 onQuickStart = { nav.navigate(Routes.ONBOARDING) },
@@ -142,7 +142,7 @@ fun AppNavHost(
                 onOpenBooking = { bid -> nav.navigate(Routes.booking(id, bid)) },
                 onSettings = { nav.navigate(Routes.SETTINGS) },
                 onTelegram = { nav.navigate(Routes.TELEGRAM) },
-                onAddOwnCar = { nav.navigate(Routes.ONBOARDING) },
+                onAddOwnCar = { nav.navigate(Routes.ONBOARDING) { popUpTo(Routes.VEHICLES); launchSingleTop = true } },
             )
         }
         composable(Routes.MASTERS) { entry ->

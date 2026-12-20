@@ -57,6 +57,7 @@ class BigFontTest {
     fun loadDemo() {
         val app = ctx.applicationContext as AvtoApp
         app.container.settings.setOnboardingDone(true)
+        app.container.settings.setTourPending(false) // экскурсия по примеру мешала бы проходу
         runBlocking {
             app.container.db.clearAllTables()
             ins.context.assets.open("AvtoJournal_demo.zip").use { app.container.backup.import(it, ImportMode.MERGE) }

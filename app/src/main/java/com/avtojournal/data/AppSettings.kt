@@ -84,7 +84,7 @@ class AppSettings(context: Context) {
 
     /** Экскурсия по примеру: показать при следующем открытии примера. */
     val tourPending: Boolean get() = prefs.getBoolean("tour.pending", false)
-    fun setTourPending(v: Boolean) { prefs.edit().putBoolean("tour.pending", v).apply() }
+    fun setTourPending(v: Boolean) { prefs.edit().putBoolean("tour.pending", v).commit() }
 
     /** Уже спрашивали «Убрать пример?» после добавления своей машины. */
     val demoAsked: Boolean get() = prefs.getBoolean("demo.asked", false)

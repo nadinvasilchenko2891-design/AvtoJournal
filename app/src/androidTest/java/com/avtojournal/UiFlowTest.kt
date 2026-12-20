@@ -60,6 +60,7 @@ class UiFlowTest {
         val app = ctx.applicationContext as AvtoApp
         runBlocking { app.container.db.clearAllTables() }
         app.container.settings.setOnboardingDone(true) // основной сценарий — с пустого гаража
+        app.container.settings.setTourPending(false)
         rule.waitForIdle()
         // при самом первом запуске приложение могло открыть мастер раньше, чем мы поставили отметку
         if (rule.onAllNodesWithText("Пропустить").fetchSemanticsNodes().isNotEmpty()) {
