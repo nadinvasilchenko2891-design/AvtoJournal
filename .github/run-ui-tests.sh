@@ -13,17 +13,35 @@ adb install -r "$APP"
 adb install -r "$TEST"
 adb logcat -c || true
 
-adb shell am instrument -w -e notClass com.avtojournal.BigFontTest com.avtojournal.app.test/androidx.test.runner.AndroidJUnitRunner | tee instrument.txt
+RUNNER=com.avtojournal.app.test/androidx.test.runner.AndroidJUnitRunner
+# Каждый сценарий робота — в своём процессе: у Compose Navigation есть известная ошибка при закрытии
+# тестового экрана (issuetracker 460847526: «State must be at least CREATED…»), и она «перетекает» в
+# следующий тест того же процесса. Отдельный процесс на сценарий — честный результат каждого.
+run_main() {
+  : > instrument.txt
+  local ok=1
+  adb shell am instrument -w -e notClass com.avtojournal.BigFontTest,com.avtojournal.UiFlowTest $RUNNER > part.txt
+  cat part.txt | tee -a instrument.txt
+  grep -q "^OK (" part.txt || ok=0
+  for m in $(grep -oE "fun [a-zA-Z0-9_]+\(\) = dumpOnFailure" app/src/androidTest/java/com/avtojournal/UiFlowTest.kt | awk '{print $2}' | tr -d '()'); do
+    echo "--- UiFlowTest#$m" | tee -a instrument.txt
+    adb shell am instrument -w -e class "com.avtojournal.UiFlowTest#$m" $RUNNER > part.txt
+    cat part.txt | tee -a instrument.txt
+    grep -q "^OK (" part.txt || ok=0
+  done
+  if [ "$ok" = 1 ]; then echo "OK (all parts)" | tee -a instrument.txt; else echo "FAILURES!!!" | tee -a instrument.txt; fi
+}
+run_main
 
-echo "===== NAV TRACE (try 1) ====="; adb logcat -d -v time NavTrace:W '*:S' | tail -150; adb logcat -d -v time TestRunner:I '*:S' | grep -E "started:|finished:|failed:" | tail -20; echo "===== END NAV TRACE ====="
+echo "===== NAV TRACE (try 1) ====="; adb logcat -d -v time NavTrace:W '*:S' | tail -80; adb logcat -d -v time TestRunner:I '*:S' | grep -E "started:|finished:|failed:" | tail -20; echo "===== END NAV TRACE ====="
 # один повтор с чистого листа: настоящая ошибка повторится, а сбой медленного эмулятора — нет
 if grep -q "FAILURES!!!" instrument.txt || ! grep -q "^OK (" instrument.txt; then
   echo "::warning::Робот не прошёл с первой попытки — повторяю один раз с чистыми данными"
   cp instrument.txt instrument-try1.txt
   adb shell pm clear com.avtojournal.app >/dev/null 2>&1 || true
   sleep 5
-  adb shell am instrument -w -e notClass com.avtojournal.BigFontTest com.avtojournal.app.test/androidx.test.runner.AndroidJUnitRunner | tee instrument.txt
-  if grep -q "^OK (" instrument.txt; then echo "::warning::Робот прошёл со ВТОРОЙ попытки — первая: instrument-try1.txt"; fi
+  run_main
+  if grep -q "^OK (all parts)" instrument.txt; then echo "::warning::Робот прошёл со ВТОРОЙ попытки — первая: instrument-try1.txt"; fi
 fi
 
 # --- крупный шрифт (как на телефонах с увеличенным текстом): отдельный прогон BigFontTest ---
