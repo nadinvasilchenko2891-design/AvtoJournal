@@ -14,25 +14,33 @@ android {
         applicationId = "com.avtojournal.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 34
-        versionName = "4.24.0"
+        versionCode = 35
+        versionName = "4.25.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    // Постоянный ключ подписи: благодаря ему новые версии ставятся поверх старых
-    // без удаления приложения и потери данных. Не удаляйте файл avtojournal.keystore.
+    // Ключ подписи (с 4.25.0, новый): в репозитории лежит ТОЛЬКО зашифрованный signing/release.p12.enc.
+    // Сборка на GitHub расшифровывает его паролем из секрета SIGNING_PASSWORD (шаг «Ключ подписи» в build.yml).
+    // Пароля нет (сборка у себя без секрета) — подписываем отладочным ключом: такой APK НЕ ставится поверх настоящего.
+    // Старый ключ avtojournal.keystore удалён: он лежал открыто в публичном репозитории.
+    val signPass = System.getenv("SIGNING_PASSWORD").orEmpty()
+    val signFile = file("signing/release.p12")
+    val hasReleaseKey = signPass.isNotEmpty() && signFile.exists()
     signingConfigs {
         create("personal") {
-            storeFile = file("avtojournal.keystore")
-            storePassword = "avtojournal"
-            keyAlias = "avtojournal"
-            keyPassword = "avtojournal"
+            if (hasReleaseKey) {
+                storeFile = signFile
+                storeType = "pkcs12"
+                storePassword = signPass
+                keyAlias = "avtojournal"
+                keyPassword = signPass
+            }
         }
     }
 
     buildTypes {
         debug {
-            signingConfig = signingConfigs.getByName("personal")
+            signingConfig = if (hasReleaseKey) signingConfigs.getByName("personal") else signingConfigs.getByName("debug")
         }
         release {
             // сжатие: выкидываем неиспользуемый код и ресурсы (приложение ~в 2 раза легче).
@@ -40,7 +48,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("personal")
+            signingConfig = if (hasReleaseKey) signingConfigs.getByName("personal") else signingConfigs.getByName("debug")
         }
     }
 

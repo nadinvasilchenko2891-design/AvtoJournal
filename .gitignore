@@ -5,3 +5,8 @@ local.properties
 *.iml
 .DS_Store
 captures/
+
+# ключ подписи: в репозитории только зашифрованный signing/release.p12.enc
+app/signing/release.p12
+*.keystore
+*.jks

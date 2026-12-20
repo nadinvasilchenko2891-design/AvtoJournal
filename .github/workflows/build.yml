@@ -15,7 +15,18 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
+      - name: Ключ подписи
+        env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          if [ -z "$SIGNING_PASSWORD" ]; then
+            echo "::error::Нет секрета SIGNING_PASSWORD (GitHub → Settings → Secrets and variables → Actions). Без него APK не поставится поверх приложения."
+            exit 1
+          fi
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in app/signing/release.p12.enc -out app/signing/release.p12 -pass env:SIGNING_PASSWORD
       - name: Unit tests + APK
+        env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: chmod +x gradlew && ./gradlew testDebugUnitTest assembleRelease
       - uses: actions/upload-artifact@v4
         with:
@@ -43,7 +54,18 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Ключ подписи (для робота не обязателен)
+        env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          if [ -n "$SIGNING_PASSWORD" ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in app/signing/release.p12.enc -out app/signing/release.p12 -pass env:SIGNING_PASSWORD
+          else
+            echo "::warning::Нет секрета SIGNING_PASSWORD — робот проверяет сборку с отладочным ключом"
+          fi
       - name: Build test APKs
+        env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: chmod +x gradlew && ./gradlew assembleDebug assembleDebugAndroidTest assembleRelease
       - name: Run tests on emulator
         uses: reactivecircus/android-emulator-runner@v2
