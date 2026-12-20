@@ -20,15 +20,26 @@ data class OdometerInfo(
     /** Дата последнего внесения любых данных о пробеге. */
     val lastEntryDate: Long,
 ) {
+    /**
+     * Пробег сейчас: последний известный + средний пробег в день × прошедшие дни.
+     * Прибавляем не больше [MAX_EXTRAPOLATION_DAYS] дней: если машина стояла или пробег давно не вписывали,
+     * оценка не «уезжает» на тысячи км и не зажигает ложные просрочки ТО (приложение просит обновить пробег).
+     */
     fun estimate(at: Long = now()): Int {
         val rate = kmPerDay ?: return lastOdometer
-        val days = max(0L, at - lastDate).toDouble() / DAY_MS
+        val days = (max(0L, at - lastDate).toDouble() / DAY_MS).coerceAtMost(MAX_EXTRAPOLATION_DAYS.toDouble())
         return lastOdometer + (rate * days).roundToInt()
     }
+
+    /** Сколько дней пробег не вписывали (ни запись с пробегом, ни показание). */
+    fun daysSinceEntry(at: Long = now()): Int = if (lastEntryDate <= 0L) 0 else (max(0L, at - lastEntryDate) / DAY_MS).toInt()
 
     val hasData get() = lastOdometer > 0
 
     companion object {
+        /** Дольше этого срока без новых данных пробег не прибавляем. */
+        const val MAX_EXTRAPOLATION_DAYS = 60
+
         fun compute(vehicle: Vehicle?, records: List<CarRecord>, readings: List<OdometerReading>): OdometerInfo {
             val points = ArrayList<Pair<Long, Int>>()
             records.forEach { r -> r.odometer?.let { points += r.date to it } }

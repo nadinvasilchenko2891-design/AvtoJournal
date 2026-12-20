@@ -167,11 +167,24 @@ fun HomeTab(
                         else "${Fmt.number(odo.lastOdometer)} $unit",
                         style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = on, minSize = 14.sp,
                     )
+                    val stale = odo.hasData && odo.daysSinceEntry() > 30
                     val sub = listOfNotNull(
-                        kmPerMonth?.let { "≈ ${Fmt.number(it)} $unit в месяц" },
-                        range.nextFillDate?.let { "заправка ≈ ${shortDate(it)}" },
+                        if (stale) "вписан ${com.avtojournal.data.HomeLogic.daysText(odo.daysSinceEntry())} назад — обновите" else null,
+                        kmPerMonth?.takeIf { !stale }?.let { "≈ ${Fmt.number(it)} $unit в месяц" },
                     ).joinToString(" · ").ifBlank { vehicle.plate }
                     if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = on.copy(alpha = 0.9f), maxLines = 2)
+                    // запас хода — строкой здесь, а не отдельной плиткой (V26: без повторов)
+                    val rangeLine = when {
+                        range.rangeKm != null -> "запас ~${Fmt.number(range.rangeKm!!)} $unit" + (range.nextFillDate?.let { " · заправка ≈ ${shortDate(it)}" } ?: "")
+                        vehicle.tankVolume == null && hasRecords -> "запас хода: укажите объём бака →"
+                        else -> null
+                    }
+                    rangeLine?.let { line ->
+                        Text(
+                            line, style = MaterialTheme.typography.bodySmall, color = on.copy(alpha = 0.9f), maxLines = 2,
+                            modifier = if (range.rangeKm == null) Modifier.clickable(onClick = onTank) else Modifier,
+                        )
+                    }
                 }
                 Button(
                     onClick = onOdometer,
@@ -182,33 +195,71 @@ fun HomeTab(
             }
         }
 
-        // ---------- как дела у машины ----------
-        if (hasRecords || health.level != com.avtojournal.data.Health.EMPTY) item(key = "health") {
-            val noPlan = health.level == com.avtojournal.data.Health.OK && health.planEmpty
-            val lv = if (noPlan) com.avtojournal.data.Health.EMPTY else health.level
-            val (title, sub) = if (noPlan) "Регламент не заполнен" to "Добавьте замену масла и др. — напомню вовремя" else when (lv) {
-                com.avtojournal.data.Health.OVERDUE -> "${health.overdue} просрочено" to "Сделайте в первую очередь"
-                com.avtojournal.data.Health.SOON -> "Скоро: ${health.soon}" to (soon.firstOrNull { !it.overdue }?.let { "${it.title} — ${it.value}" } ?: "")
+        // ---------- вывод + что требует внимания: ОДНА карточка (V26) ----------
+        // наверху — одна строка-вывод («Всё в порядке» / «Масло — через 300 км» / «Просрочено: 2»),
+        // под ней — список; раньше просрочки показывались трижды: плашкой, списком и плиткой «Сроки»
+        if (hasRecords || health.level != com.avtojournal.data.Health.EMPTY || soon.isNotEmpty() || openComplaints > 0) item(key = "status") {
+            val noPlan = health.level == com.avtojournal.data.Health.OK && health.planEmpty && soon.isEmpty()
+            val firstSoon = soon.firstOrNull { !it.overdue }
+            val overdueCount = soon.count { it.overdue }
+            val lv = when {
+                noPlan -> com.avtojournal.data.Health.EMPTY
+                overdueCount > 0 -> com.avtojournal.data.Health.OVERDUE
+                firstSoon != null -> com.avtojournal.data.Health.SOON
+                else -> com.avtojournal.data.Health.OK
+            }
+            // пункт, вынесенный в заголовок, в списке ниже не повторяем
+            val headItem = if (lv == com.avtojournal.data.Health.SOON) firstSoon else null
+            val (title, sub) = when (lv) {
+                com.avtojournal.data.Health.EMPTY -> "Регламент не заполнен" to "Добавьте замену масла и др. — напомню вовремя"
+                com.avtojournal.data.Health.OVERDUE -> "Просрочено: $overdueCount" to "Сделайте в первую очередь"
+                com.avtojournal.data.Health.SOON -> "${firstSoon!!.title} — ${firstSoon.value}" to ""
                 else -> "Всё в порядке" to (health.nextUp?.let { "Ближайшее: $it" } ?: "Срочных дел нет")
             }
-            Row(
+            val rows = soon.filter { it !== headItem }
+            Column(
                 Modifier
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(StatusColors.bg(lv))
-                    .clickable { onSoon(CarSection.MAINTENANCE) }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
             ) {
-                Box(Modifier.size(30.dp).clip(CircleShape).background(if (noPlan) Info else StatusColors.solid(lv)), contentAlignment = Alignment.Center) {
-                    Text(if (lv == com.avtojournal.data.Health.OK) "✓" else if (noPlan) "+" else "!", color = Color.White, fontWeight = FontWeight.ExtraBold)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(StatusColors.bg(lv))
+                        .clickable { onSoon(CarSection.MAINTENANCE) }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(30.dp).clip(CircleShape).background(if (noPlan) Info else StatusColors.solid(lv)), contentAlignment = Alignment.Center) {
+                        Text(if (lv == com.avtojournal.data.Health.OK) "✓" else if (noPlan) "+" else "!", color = Color.White, fontWeight = FontWeight.ExtraBold)
+                    }
+                    Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                        Text(title, fontWeight = FontWeight.Bold, color = if (noPlan) Info else StatusColors.fg(lv))
+                        if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text("План →", fontWeight = FontWeight.SemiBold, color = if (noPlan) Info else StatusColors.fg(lv), style = MaterialTheme.typography.bodyMedium)
                 }
-                Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                    Text(title, fontWeight = FontWeight.Bold, color = if (noPlan) Info else StatusColors.fg(lv))
-                    if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (rows.isNotEmpty() || openComplaints > 0 || (health.ok > 0 && lv != com.avtojournal.data.Health.OK)) {
+                    Column(Modifier.padding(vertical = 4.dp)) {
+                        rows.take(6).forEach { s ->
+                            val rl = if (s.overdue) com.avtojournal.data.Health.OVERDUE else com.avtojournal.data.Health.SOON
+                            AttentionRow(s.title, s.value, StatusColors.solid(rl), StatusColors.fg(rl)) { onSoon(s.section) }
+                        }
+                        if (openComplaints > 0) AttentionRow("Жалобы к мастеру", "открыто: $openComplaints", Info, Info, onComplaints)
+                        if (health.ok > 0 && lv != com.avtojournal.data.Health.OK) {
+                            Row(
+                                Modifier.fillMaxWidth().clickable { onSoon(CarSection.MAINTENANCE) }.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                StatusChip("✓ ещё ${health.ok} в порядке", com.avtojournal.data.Health.OK)
+                                Spacer(Modifier.weight(1f))
+                                Text("показать", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
                 }
-                if (lv != com.avtojournal.data.Health.OK) Text("План →", fontWeight = FontWeight.SemiBold, color = if (noPlan) Info else StatusColors.fg(lv), style = MaterialTheme.typography.bodyMedium)
             }
         }
 
@@ -233,73 +284,25 @@ fun HomeTab(
             }
         }
 
-        // ---------- требует внимания ----------
-        if (soon.isNotEmpty() || openComplaints > 0) {
-            item(key = "soon_t") { HomeTitle("Требует внимания") }
-            item(key = "soon") {
-                Column(
-                    Modifier
-                        .padding(horizontal = 16.dp)
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .padding(vertical = 4.dp)
-                ) {
-                    soon.take(6).forEach { s ->
-                        val lv = if (s.overdue) com.avtojournal.data.Health.OVERDUE else com.avtojournal.data.Health.SOON
-                        AttentionRow(s.title, s.value, StatusColors.solid(lv), StatusColors.fg(lv)) { onSoon(s.section) }
-                    }
-                    if (openComplaints > 0) AttentionRow("Жалобы к мастеру", "открыто: $openComplaints", Info, Info, onComplaints)
-                    if (health.ok > 0) {
-                        Row(
-                            Modifier.fillMaxWidth().clickable { onSoon(CarSection.MAINTENANCE) }.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            StatusChip("✓ ещё ${health.ok} в порядке", com.avtojournal.data.Health.OK)
-                            Spacer(Modifier.weight(1f))
-                            Text("показать", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            }
-        }
-
-        // ---------- главные цифры ----------
+        // ---------- две главные цифры (запас хода — в синей карточке, сроки документов — в списке выше) ----------
         if (hasRecords) item(key = "tiles") {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val pct = com.avtojournal.data.HomeLogic.changePct(month.total, month.prevMonth)
-                    Tile(
-                        Fmt.month(month.start).substringBefore(' '), Fmt.money(month.total, currency),
-                        when {
-                            month.total <= 0.0 -> "трат пока нет"
-                            pct != null -> if (pct <= 0) "↓ ${-pct}% к ${prevMonthDative(month.start)}" else "↑ $pct% к ${prevMonthDative(month.start)}"
-                            else -> "записей: ${month.count}"
-                        },
-                        Modifier.weight(1f), icon = Icons.Filled.AccountBalanceWallet, iconColor = com.avtojournal.ui.Palette.money,
-                    ) { onJournal() }
-                    Tile(
-                        "Расход",
-                        consumption?.let { "${Fmt.decimal(it)} л/100" } ?: "—",
-                        if (consumption != null) "в среднем" else "нужно 2 полных бака",
-                        Modifier.weight(1f), icon = Icons.Filled.LocalGasStation, iconColor = com.avtojournal.ui.Palette.fuel,
-                    ) { onSoon(CarSection.STATS) }
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (range.rangeKm != null) {
-                        Tile("Запас хода", "~${Fmt.number(range.rangeKm!!)} $unit", range.nextFillDate?.let { "заправка ≈ ${shortDate(it)}" } ?: "", Modifier.weight(1f), icon = Icons.Filled.Speed, iconColor = com.avtojournal.ui.Palette.diag, onClick = onOdometer)
-                    } else if (vehicle.tankVolume == null) {
-                        Tile("Запас хода", "", "", Modifier.weight(1f), link = "+ Укажите объём бака", icon = Icons.Filled.Speed, iconColor = com.avtojournal.ui.Palette.diag, onClick = onTank)
-                    } else {
-                        Tile("Запас хода", "—", "нужно 2 полных бака", Modifier.weight(1f), icon = Icons.Filled.Speed, iconColor = com.avtojournal.ui.Palette.diag, onClick = onOdometer)
-                    }
-                    Tile(
-                        "Сроки", docs.title, docs.sub, Modifier.weight(1f),
-                        valueColor = if (docs.level == com.avtojournal.data.Health.EMPTY) MaterialTheme.colorScheme.onSurfaceVariant else StatusColors.fg(docs.level),
-                        small = true, icon = Icons.Filled.Description, iconColor = com.avtojournal.ui.Palette.docs,
-                    ) { onSoon(CarSection.DOCUMENTS) }
-                }
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val pct = com.avtojournal.data.HomeLogic.changePct(month.total, month.prevMonth)
+                Tile(
+                    Fmt.month(month.start).substringBefore(' '), Fmt.money(month.total, currency),
+                    when {
+                        month.total <= 0.0 -> "трат пока нет"
+                        pct != null -> if (pct <= 0) "↓ ${-pct}% к ${prevMonthDative(month.start)}" else "↑ $pct% к ${prevMonthDative(month.start)}"
+                        else -> "записей: ${month.count}"
+                    },
+                    Modifier.weight(1f), icon = Icons.Filled.AccountBalanceWallet, iconColor = com.avtojournal.ui.Palette.money,
+                ) { onJournal() }
+                Tile(
+                    "Расход",
+                    consumption?.let { "${Fmt.decimal(it)} л/100" } ?: "—",
+                    if (consumption != null) "в среднем" else "нужно 2 полных бака",
+                    Modifier.weight(1f), icon = Icons.Filled.LocalGasStation, iconColor = com.avtojournal.ui.Palette.fuel,
+                ) { onSoon(CarSection.STATS) }
             }
         }
 

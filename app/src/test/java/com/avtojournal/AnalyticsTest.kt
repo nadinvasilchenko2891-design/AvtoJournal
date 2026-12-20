@@ -52,6 +52,15 @@ class AnalyticsTest {
     }
 
     @Test
+    fun odometer_estimateStopsAfter60Days() {
+        // 50 км/день, последний пробег на 30-й день; через 170 дней прибавляем только 60 дней → +3 000, а не +8 500
+        val records = listOf(CarRecord(vehicleId = "v", type = RecordType.SERVICE, title = "ТО", date = day(30), odometer = 101_500))
+        val info = OdometerInfo.compute(car, records, emptyList())
+        assertEquals(104_500, info.estimate(day(200)))
+        assertEquals(170, info.daysSinceEntry(day(200)))
+    }
+
+    @Test
     fun odometer_usesReadings() {
         val readings = listOf(OdometerReading(vehicleId = "v", date = day(20), odometer = 102_000))
         val info = OdometerInfo.compute(car, emptyList(), readings)
