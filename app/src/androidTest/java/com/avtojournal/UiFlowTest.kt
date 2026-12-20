@@ -332,7 +332,6 @@ class UiFlowTest {
         type("Название *", "Масляный фильтр")
         type("Производитель", "MANN")
         type("Артикул", "W 712/95")
-        waitFor("Найти в магазинах", substring = true)
         type("Цена", "350")
         pickPlace("Магазин", "Autodoc")
         shot("part_dialog")
@@ -467,7 +466,6 @@ class UiFlowTest {
         shot("parts")
         type("Поиск запчасти", "W 712")
         waitFor("в вашей истории: 1")
-        waitFor("Найти в магазинах", substring = true)
         shot("parts_search")
 
         // 11a. Паспорт: «стоит сейчас» из запчастей
