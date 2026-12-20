@@ -177,11 +177,15 @@ fun VehicleListScreen(onOpen: (String) -> Unit, onAdd: () -> Unit, onSettings: (
             demoBusy = true
             demoScope.launch {
                 val ok = runCatching { com.avtojournal.backup.DemoCar.load(demoCtx, demoContainer.backup) }.isSuccess
-                demoBusy = false
-                if (ok) {
-                    demoContainer.settings.setTourPending(true) // экскурсия по примеру — сразу при открытии
-                    onOpen(com.avtojournal.backup.DemoCar.ID)
-                } else android.widget.Toast.makeText(demoCtx, "Не удалось открыть пример", android.widget.Toast.LENGTH_LONG).show()
+                // переход — строго в главном потоке (как в мастере первого запуска): иначе Navigation
+                // создаёт экран, который «застревает», и приложение падает при закрытии
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                    demoBusy = false
+                    if (ok) {
+                        demoContainer.settings.setTourPending(true) // экскурсия по примеру — сразу при открытии
+                        onOpen(com.avtojournal.backup.DemoCar.ID)
+                    } else android.widget.Toast.makeText(demoCtx, "Не удалось открыть пример", android.widget.Toast.LENGTH_LONG).show()
+                }
             }
         }
     }
