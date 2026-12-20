@@ -105,8 +105,12 @@ fun AppNavHost(
     NavHost(navController = nav, startDestination = Routes.VEHICLES) {
         composable(Routes.ONBOARDING) {
             com.avtojournal.ui.onboarding.OnboardingScreen(onDone = { id ->
-                nav.navigate(Routes.VEHICLES) { popUpTo(nav.graph.id) { inclusive = true } }
-                if (id != null) nav.navigate(Routes.vehicle(id))
+                // назад в гараж обычным «назад» (раньше — сброс всего стека вместе с корнем графа: при закрытии
+                // приложения это давало падение «State must be at least CREATED» у экрана машины)
+                if (!nav.popBackStack(Routes.VEHICLES, inclusive = false)) {
+                    nav.navigate(Routes.VEHICLES) { popUpTo(Routes.ONBOARDING) { inclusive = true } }
+                }
+                if (id != null) nav.navigate(Routes.vehicle(id)) { launchSingleTop = true }
             })
         }
         composable(Routes.VEHICLES) {
