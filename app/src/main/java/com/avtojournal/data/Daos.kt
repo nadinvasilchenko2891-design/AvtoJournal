@@ -383,6 +383,9 @@ interface CodeDao {
     @Query("DELETE FROM record_codes WHERE recordId = :recordId")
     suspend fun deleteByRecord(recordId: String)
 
+    @Query("DELETE FROM record_codes WHERE id IN (:ids)")
+    suspend fun deleteIds(ids: List<String>)
+
     @Query("DELETE FROM record_codes")
     suspend fun deleteEverything()
 
@@ -439,5 +442,20 @@ interface ComplaintDao {
     suspend fun deleteByVehicle(vehicleId: String)
 
     @Query("DELETE FROM complaints")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface TombstoneDao {
+    @Query("SELECT * FROM tombstones")
+    suspend fun getAll(): List<Tombstone>
+
+    @Upsert
+    suspend fun upsertAll(list: List<Tombstone>)
+
+    @Query("DELETE FROM tombstones WHERE deletedAt < :before")
+    suspend fun deleteOlderThan(before: Long)
+
+    @Query("DELETE FROM tombstones")
     suspend fun deleteAll()
 }

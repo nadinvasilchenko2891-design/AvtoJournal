@@ -9,7 +9,7 @@ import java.security.MessageDigest
 
 /**
  * Простые настройки на SharedPreferences.
- * Примечание: пароли облака хранятся во внутреннем хранилище приложения (недоступно другим приложениям).
+ * Пароли облака и пароль копий хранятся зашифрованными ключом телефона (SecretBox / Android Keystore).
  */
 class AppSettings(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -39,13 +39,41 @@ class AppSettings(context: Context) {
     fun setCloudProvider(id: String?) { prefs.edit().putString(KEY_CLOUD, id).apply(); _cloudProviderId.value = id }
     fun setLastSync(t: Long) { prefs.edit().putLong(KEY_LAST_SYNC, t).apply(); _lastSync.value = t }
 
-    fun cloudConfig(p: CloudProvider): Map<String, String> =
-        p.configFields.associate { f -> f.key to (prefs.getString("cloud.${p.id}.${f.key}", null) ?: f.default) }
+    /** Секретные поля облака (пароли, токены) хранятся зашифрованными ключом телефона ([SecretBox]). */
+    fun cloudConfig(p: CloudProvider): Map<String, String> {
+        val out = p.configFields.associate { f ->
+            val raw = prefs.getString("cloud.${p.id}.${f.key}", null)
+            f.key to ((if (f.secret) SecretBox.open(raw) else raw) ?: f.default)
+        }
+        // старые открытые пароли — перешифровать один раз
+        val plainSecrets = p.configFields.filter { f ->
+            f.secret && prefs.getString("cloud.${p.id}.${f.key}", null)?.let { it.isNotEmpty() && !it.startsWith(SecretBox.PREFIX) } == true
+        }
+        if (plainSecrets.isNotEmpty()) {
+            val e = prefs.edit()
+            plainSecrets.forEach { f -> e.putString("cloud.${p.id}.${f.key}", SecretBox.seal(out[f.key].orEmpty())) }
+            e.apply()
+        }
+        return out
+    }
 
     fun saveCloudConfig(p: CloudProvider, values: Map<String, String>) {
+        val secret = p.configFields.filter { it.secret }.map { it.key }.toSet()
         val e = prefs.edit()
-        values.forEach { (k, v) -> e.putString("cloud.${p.id}.$k", v.trim()) }
+        values.forEach { (k, v) -> e.putString("cloud.${p.id}.$k", if (k in secret) SecretBox.seal(v.trim()) else v.trim()) }
         e.apply()
+    }
+
+    // ---------- Пароль на копии ----------
+    private val _backupPasswordOn = MutableStateFlow(prefs.getString("backup.password", null) != null)
+    /** Копии шифруются паролем. */
+    val backupPasswordOn: StateFlow<Boolean> = _backupPasswordOn.asStateFlow()
+    fun backupPassword(): String? = SecretBox.open(prefs.getString("backup.password", null))?.takeIf { it.isNotEmpty() }
+    fun setBackupPassword(v: String?) {
+        val e = prefs.edit()
+        if (v.isNullOrEmpty()) e.remove("backup.password") else e.putString("backup.password", SecretBox.seal(v))
+        e.apply()
+        _backupPasswordOn.value = !v.isNullOrEmpty()
     }
 
     // ---------- Копия в Telegram ----------

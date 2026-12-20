@@ -20,6 +20,11 @@ import com.avtojournal.data.Photo
 import com.avtojournal.data.PhotoStorage
 import com.avtojournal.data.Reminder
 import com.avtojournal.data.TireSet
+import com.avtojournal.data.TombKind
+import com.avtojournal.data.Tombstone
+import com.avtojournal.data.Tombstones
+import com.avtojournal.data.CarRepository
+import com.avtojournal.data.DAY_MS
 import com.avtojournal.data.Vehicle
 import com.avtojournal.data.now
 import kotlinx.coroutines.Dispatchers
@@ -65,13 +70,18 @@ data class BackupData(
     val codeNotes: List<CodeNote> = emptyList(),
     // ---- v4 ----
     val complaints: List<Complaint> = emptyList(),
+    /** Что удалили (старые версии приложения это поле просто пропускают). */
+    val deleted: List<Tombstone> = emptyList(),
 )
 
 const val FORMAT_ID = "avtojournal-backup"
 const val FORMAT_VERSION = 4
 
 enum class ImportMode {
-    /** Добавить новые и обновить изменённые (по дате изменения). Ничего не удаляет. */
+    /**
+     * Добавить новые и обновить изменённые (по дате изменения). Удалённое здесь из копии не возвращается,
+     * а удалённое на другом телефоне (есть в копии) удаляется и здесь — если здесь его не меняли позже.
+     */
     MERGE,
     /** Полностью заменить данные на устройстве данными из файла. */
     REPLACE,
@@ -85,10 +95,11 @@ data class ImportResult(
     val photos: Int,
     val reminders: Int,
     val other: Int = 0,
+    val deleted: Int = 0,
 ) {
     override fun toString() =
         "Авто: $vehicles, записей: $records, фото: $photos" + (if (reminders > 0) ", напоминаний: $reminders" else "") +
-            if (other > 0) ", прочее: $other" else ""
+            (if (other > 0) ", прочее: $other" else "") + if (deleted > 0) ", удалено: $deleted" else ""
 }
 
 class BackupException(message: String, cause: Throwable? = null) : Exception(message, cause)
@@ -98,6 +109,8 @@ class BackupManager(
     private val db: AppDatabase,
     private val photos: PhotoStorage,
     private val files: AttachmentStorage,
+    /** Пароль на копии (null — без пароля). Им шифруются все копии: файл, папка, облако, Telegram. */
+    private val password: () -> String? = { null },
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -146,11 +159,14 @@ class BackupManager(
             recordCodes = codes,
             codeNotes = all.codeNotes.filter { it.vehicleId == vehicleId || (it.vehicleId.isEmpty() && it.code in usedCodes) },
             complaints = all.complaints.filter { it.vehicleId == vehicleId },
+            deleted = emptyList(),
         )
-        write(data, out)
+        // новому владельцу — без пароля: он его не знает
+        write(data, out, withPassword = false)
     }
 
     private suspend fun allData(): BackupData {
+        db.tombstoneDao().deleteOlderThan(now() - Tombstones.KEEP_DAYS * DAY_MS)
         return BackupData(
             appVersion = BuildConfig.VERSION_NAME,
             exportedAt = now(),
@@ -169,14 +185,17 @@ class BackupManager(
             recordCodes = db.codeDao().getAll(),
             codeNotes = db.codeDao().getAllNotes(),
             complaints = db.complaintDao().getAll(),
+            deleted = db.tombstoneDao().getAll(),
         )
     }
 
-    private fun write(data: BackupData, out: OutputStream, withFiles: Boolean = true): ImportResult {
+    private fun write(data: BackupData, out: OutputStream, withFiles: Boolean = true, withPassword: Boolean = true): ImportResult {
         val fileNames = if (!withFiles) emptySet() else (data.photos.map { it.fileName } + data.documentPhotos.map { it.fileName } +
             data.vehicles.mapNotNull { it.photoFile }).toSet()
         var photoCount = 0
-        ZipOutputStream(out.buffered()).use { zip ->
+        val pass = if (withPassword) password()?.takeIf { it.isNotEmpty() } else null
+        val sink = if (pass != null) BackupCrypto.encrypt(out.buffered(), pass) else out
+        ZipOutputStream(sink.buffered()).use { zip ->
             zip.putNextEntry(ZipEntry(DATA_ENTRY))
             zip.write(json.encodeToString(BackupData.serializer(), data).toByteArray(Charsets.UTF_8))
             zip.closeEntry()
@@ -204,12 +223,29 @@ class BackupManager(
 
     suspend fun exportToFile(file: File): ImportResult = file.outputStream().use { export(it) }
 
-    suspend fun import(input: InputStream, mode: ImportMode): ImportResult = withContext(Dispatchers.IO) {
+    /**
+     * [pass] — пароль, введённый для этой копии; если не задан, пробуем сохранённый пароль копий.
+     * Копия с паролем без подходящего пароля → [BackupPasswordException].
+     */
+    suspend fun import(input: InputStream, mode: ImportMode, pass: String? = null): ImportResult = withContext(Dispatchers.IO) {
         val tmpDir = File(context.cacheDir, "import_${now()}").apply { mkdirs() }
         val tmpFiles = File(tmpDir, "files").apply { mkdirs() }
         try {
             var data: BackupData? = null
-            ZipInputStream(input.buffered()).use { zip ->
+            val raw = java.io.BufferedInputStream(input)
+            raw.mark(16)
+            val head = ByteArray(BackupCrypto.MAGIC.size).also { h -> var o = 0; while (o < h.size) { val n = raw.read(h, o, h.size - o); if (n < 0) break; o += n } }
+            raw.reset()
+            val dec = if (BackupCrypto.isEncrypted(head)) {
+                val p = (pass ?: password())?.takeIf { it.isNotEmpty() } ?: throw BackupPasswordException(wrong = false)
+                try {
+                    BackupCrypto.decrypt(raw, p)
+                } catch (e: BackupPasswordException) {
+                    // сохранённый пароль не подошёл (копию делали с другим) — спросим у человека
+                    throw BackupPasswordException(wrong = pass != null)
+                }
+            } else null
+            ZipInputStream((dec ?: raw).buffered()).use { zip ->
                 var entry = zip.nextEntry
                 while (entry != null) {
                     when {
@@ -236,6 +272,8 @@ class BackupManager(
                     zip.closeEntry()
                     entry = zip.nextEntry
                 }
+                // дочитываем до конца: там подпись, без неё не узнать, что файл цел
+                if (dec != null) { val buf = ByteArray(8192); while (dec.read(buf) >= 0) Unit }
             }
             val backup = data ?: throw BackupException("Это не файл резервной копии АвтоЖурнала")
             if (backup.format != FORMAT_ID) throw BackupException("Неизвестный формат файла")
@@ -253,9 +291,11 @@ class BackupManager(
         val recordDao = db.recordDao()
         val photoDao = db.photoDao()
         val reminderDao = db.reminderDao()
+        val tombDao = db.tombstoneDao()
 
         if (mode == ImportMode.REPLACE) {
             db.withTransaction {
+                tombDao.deleteAll()
                 db.documentPhotoDao().deleteEverything()
                 db.documentDao().deleteAll()
                 db.partDao().deleteEverything()
@@ -292,10 +332,15 @@ class BackupManager(
             return true
         }
 
+        // удалённое (своё + из копии): такие записи из копии не берём, если их не меняли позже удаления
+        val tombs = Tombstones.merge(if (mode == ImportMode.MERGE) tombDao.getAll() else emptyList(), b.deleted)
+        fun live(id: String, upd: Long?) = Tombstones.alive(tombs, id, upd)
+
         var v = 0; var r = 0; var p = 0; var rem = 0; var other = 0
         db.withTransaction {
             val existingVehicles = vehicleDao.getAll().associateBy { it.id }
-            val vehiclesToSave = b.vehicles.filter { inc ->
+            val incomingVehicles = b.vehicles.filter { live(it.id, it.updatedAt) }
+            val vehiclesToSave = incomingVehicles.filter { inc ->
                 val ex = existingVehicles[inc.id]
                 ex == null || inc.updatedAt > ex.updatedAt
             }.map { inc ->
@@ -308,10 +353,10 @@ class BackupManager(
             vehicleDao.upsertAll(vehiclesToSave)
             v = vehiclesToSave.size
 
-            val allVehicleIds = existingVehicles.keys + b.vehicles.map { it.id }
+            val allVehicleIds = existingVehicles.keys + incomingVehicles.map { it.id }
             val existingRecords = recordDao.getAll().associateBy { it.id }
             val recordsToSave = b.records.filter { inc ->
-                inc.vehicleId in allVehicleIds &&
+                inc.vehicleId in allVehicleIds && live(inc.id, inc.updatedAt) &&
                     (existingRecords[inc.id]?.let { inc.updatedAt > it.updatedAt } ?: true)
             }
             recordDao.upsertAll(recordsToSave)
@@ -320,13 +365,13 @@ class BackupManager(
             val allRecordIds = existingRecords.keys + recordsToSave.map { it.id }
             val existingPhotoIds = photoDao.getAllIds().toSet()
             val photosToSave = b.photos.filter { ph ->
-                ph.id !in existingPhotoIds && ph.recordId in allRecordIds && copyPhoto(ph.fileName)
+                ph.id !in existingPhotoIds && ph.recordId in allRecordIds && live(ph.id, null) && copyPhoto(ph.fileName)
             }
             photoDao.upsertAll(photosToSave)
             p = photosToSave.size
 
             // Напоминания из старых копий (версии 1–2) становятся разовыми пунктами регламента
-            val converted = b.reminders.filter { it.vehicleId in allVehicleIds }.map { r ->
+            val converted = b.reminders.filter { it.vehicleId in allVehicleIds && live(it.id, it.updatedAt) }.map { r ->
                 MaintenanceItem(
                     id = r.id, vehicleId = r.vehicleId, title = r.title, notes = r.notes,
                     oneTime = true, dueDate = r.dueDate, dueOdometer = r.dueOdometer, done = r.done,
@@ -341,14 +386,14 @@ class BackupManager(
 
             val partDao = db.partDao()
             val partsToSave = newer(
-                b.parts.filter { it.recordId in allRecordIds },
+                b.parts.filter { it.recordId in allRecordIds && live(it.id, it.updatedAt) },
                 partDao.getAll().associateBy { it.id }, { it.id }, { it.updatedAt },
             )
             partDao.upsertAll(partsToSave)
 
             val mDao = db.maintenanceDao()
             val mToSave = newer(
-                (b.maintenance + converted).filter { it.vehicleId in allVehicleIds },
+                (b.maintenance.filter { live(it.id, it.updatedAt) } + converted).filter { it.vehicleId in allVehicleIds },
                 mDao.getAll().associateBy { it.id }, { it.id }, { it.updatedAt },
             )
             mDao.upsertAll(mToSave)
@@ -356,7 +401,7 @@ class BackupManager(
             val dDao = db.documentDao()
             val existingDocs = dDao.getAll().associateBy { it.id }
             val docsToSave = newer(
-                b.documents.filter { it.vehicleId in allVehicleIds },
+                b.documents.filter { it.vehicleId in allVehicleIds && live(it.id, it.updatedAt) },
                 existingDocs, { it.id }, { it.updatedAt },
             )
             dDao.upsertAll(docsToSave)
@@ -365,13 +410,13 @@ class BackupManager(
             val dpDao = db.documentPhotoDao()
             val existingDp = dpDao.getAllIds().toSet()
             val dpToSave = b.documentPhotos.filter { ph ->
-                ph.id !in existingDp && ph.documentId in allDocIds && copyPhoto(ph.fileName)
+                ph.id !in existingDp && ph.documentId in allDocIds && live(ph.id, null) && copyPhoto(ph.fileName)
             }
             dpDao.upsertAll(dpToSave)
 
             val tDao = db.tireDao()
             val tiresToSave = newer(
-                b.tires.filter { it.vehicleId in allVehicleIds },
+                b.tires.filter { it.vehicleId in allVehicleIds && live(it.id, it.updatedAt) },
                 tDao.getAll().associateBy { it.id }, { it.id }, { it.updatedAt },
             )
             tDao.upsertAll(tiresToSave)
@@ -384,7 +429,7 @@ class BackupManager(
             // ---- v3 ----
             val placeDao = db.placeDao()
             val existingPlaces = placeDao.getAll()
-            val placesToSave = b.places.filter { inc ->
+            val placesToSave = b.places.filter { live(it.id, it.updatedAt) }.filter { inc ->
                 val sameId = existingPlaces.firstOrNull { it.id == inc.id }
                 when {
                     sameId != null -> inc.updatedAt > sameId.updatedAt
@@ -398,7 +443,7 @@ class BackupManager(
             val existingAtt = aDao.getAll().associateBy { it.id }
             val allOwnerIds = allRecordIds + allDocIds
             val attToSave = newer(
-                b.attachments.filter { it.ownerId in allOwnerIds && copyFile(it.fileName) },
+                b.attachments.filter { it.ownerId in allOwnerIds && live(it.id, it.updatedAt) && copyFile(it.fileName) },
                 existingAtt, { it.id }, { it.updatedAt },
             )
             aDao.upsertAll(attToSave)
@@ -406,14 +451,14 @@ class BackupManager(
             val cDao = db.codeDao()
             val existingCodes = cDao.getAll().associateBy { it.id }
             val codesToSave = newer(
-                b.recordCodes.filter { it.recordId in allRecordIds },
+                b.recordCodes.filter { it.recordId in allRecordIds && live(it.id, it.updatedAt) },
                 existingCodes, { it.id }, { it.updatedAt },
             )
             cDao.upsertAll(codesToSave)
 
             // справочник кодов сопоставляем по паре «код + машина»
             val existingNotes = cDao.getAllNotes().associateBy { it.code to it.vehicleId }
-            val notesToSave = b.codeNotes.filter { it.vehicleId.isEmpty() || it.vehicleId in allVehicleIds }.mapNotNull { inc ->
+            val notesToSave = b.codeNotes.filter { (it.vehicleId.isEmpty() || it.vehicleId in allVehicleIds) && live(it.id, it.updatedAt) }.mapNotNull { inc ->
                 val ex = existingNotes[inc.code to inc.vehicleId]
                 when {
                     ex == null -> inc
@@ -425,13 +470,55 @@ class BackupManager(
 
             val compDao = db.complaintDao()
             val existingComp = compDao.getAll().associateBy { it.id }
-            val compToSave = newer(b.complaints.filter { it.vehicleId in allVehicleIds }, existingComp, { it.id }, { it.updatedAt })
+            val compToSave = newer(b.complaints.filter { it.vehicleId in allVehicleIds && live(it.id, it.updatedAt) }, existingComp, { it.id }, { it.updatedAt })
             compDao.upsertAll(compToSave)
 
             other = partsToSave.size + mToSave.size + docsToSave.size + dpToSave.size + tiresToSave.size + readingsToSave.size +
                 placesToSave.size + attToSave.size + codesToSave.size + notesToSave.size + compToSave.size
+
+            // запоминаем удалённое из копии (у себя — самое позднее)
+            val local = tombDao.getAll().associateBy { it.id }
+            tombDao.upsertAll(b.deleted.filter { t -> local[t.id]?.let { t.deletedAt > it.deletedAt } ?: true })
         }
-        return ImportResult(v, r, p, rem, other)
+        val deleted = if (mode == ImportMode.MERGE) applyDeletions(b.deleted) else 0
+        return ImportResult(v, r, p, rem, other, deleted)
+    }
+
+    /** Удалённое на другом телефоне — удаляем и здесь, если здесь не меняли позже удаления. */
+    private suspend fun applyDeletions(incoming: List<Tombstone>): Int {
+        if (incoming.isEmpty()) return 0
+        val repo = CarRepository(db, photos, files)
+        val byKind = incoming.groupBy { it.kind }
+        var n = 0
+        fun <T> pick(kind: String, items: List<T>, id: (T) -> String, upd: (T) -> Long?): List<T> {
+            val t = byKind[kind]?.associateBy { it.id } ?: return emptyList()
+            return items.filter { item -> t[id(item)]?.let { Tombstones.shouldDeleteLocal(it, upd(item)) } == true }
+        }
+        pick(TombKind.VEHICLE, db.vehicleDao().getAll(), { it.id }, { it.updatedAt }).forEach { repo.deleteVehicle(it.id); n++ }
+        pick(TombKind.RECORD, db.recordDao().getAll(), { it.id }, { it.updatedAt }).forEach { repo.deleteRecord(it.id); n++ }
+        pick(TombKind.DOCUMENT, db.documentDao().getAll(), { it.id }, { it.updatedAt }).forEach { repo.deleteDocument(it.id); n++ }
+        pick(TombKind.MAINTENANCE, db.maintenanceDao().getAll(), { it.id }, { it.updatedAt }).forEach { repo.deleteMaintenance(it.id); n++ }
+        pick(TombKind.TIRE, db.tireDao().getAll(), { it.id }, { it.updatedAt }).forEach { repo.deleteTire(it.id); n++ }
+        pick(TombKind.COMPLAINT, db.complaintDao().getAll(), { it.id }, { it.updatedAt }).forEach { repo.deleteComplaint(it.id); n++ }
+        pick(TombKind.PLACE, db.placeDao().getAll(), { it.id }, { it.updatedAt }).forEach { repo.deletePlace(it.id); n++ }
+        pick(TombKind.CODE_NOTE, db.codeDao().getAllNotes(), { it.id }, { it.updatedAt }).forEach { repo.deleteCodeNote(it.id); n++ }
+        // мелкие части записей и документов
+        val parts = pick(TombKind.PART, db.partDao().getAll(), { it.id }, { it.updatedAt })
+        val ph = pick(TombKind.PHOTO, db.photoDao().getAll(), { it.id }, { null })
+        val dp = pick(TombKind.DOC_PHOTO, db.documentPhotoDao().getAll(), { it.id }, { null })
+        val att = pick(TombKind.ATTACHMENT, db.attachmentDao().getAll(), { it.id }, { it.updatedAt })
+        val codes = pick(TombKind.CODE, db.codeDao().getAll(), { it.id }, { it.updatedAt })
+        db.withTransaction {
+            if (parts.isNotEmpty()) db.partDao().deleteAll(parts)
+            if (ph.isNotEmpty()) db.photoDao().deleteAll(ph)
+            if (dp.isNotEmpty()) db.documentPhotoDao().deleteAll(dp)
+            if (att.isNotEmpty()) db.attachmentDao().deleteAll(att)
+            if (codes.isNotEmpty()) db.codeDao().deleteIds(codes.map { it.id })
+        }
+        ph.forEach { photos.delete(it.fileName) }
+        dp.forEach { photos.delete(it.fileName) }
+        att.forEach { files.delete(it.fileName) }
+        return n + parts.size + ph.size + dp.size + att.size + codes.size
     }
 
     companion object {

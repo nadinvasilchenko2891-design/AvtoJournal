@@ -13,8 +13,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         Part::class, MaintenanceItem::class, CarDocument::class, DocumentPhoto::class,
         TireSet::class, OdometerReading::class,
         Place::class, Attachment::class, RecordCode::class, CodeNote::class, Complaint::class,
+        Tombstone::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -32,11 +33,12 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun attachmentDao(): AttachmentDao
     abstract fun codeDao(): CodeDao
     abstract fun complaintDao(): ComplaintDao
+    abstract fun tombstoneDao(): TombstoneDao
 
     companion object {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "avtojournal.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                 .build()
 
         /**
@@ -208,6 +210,16 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE `places` ADD COLUMN `mapId` TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE `places` ADD COLUMN `lat` REAL")
                 db.execSQL("ALTER TABLE `places` ADD COLUMN `lon` REAL")
+            }
+        }
+
+        /** Версия 7 → 8: «надгробия» удалённых записей (для честного «Объединить» из копии). */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `tombstones` (`id` TEXT NOT NULL, `kind` TEXT NOT NULL, " +
+                        "`deletedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+                )
             }
         }
     }

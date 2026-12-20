@@ -550,3 +550,31 @@ val DocumentTypes = listOf(
     "Доверенность",
     "Другое",
 )
+
+/**
+ * «Надгробие»: что и когда удалили. Нужно, чтобы при «Объединить» из старой копии
+ * удалённое не возвращалось, а удалённое на другом телефоне — удалялось и здесь.
+ */
+@Serializable
+@Entity(tableName = "tombstones")
+data class Tombstone(
+    @PrimaryKey val id: String,
+    val kind: String,
+    val deletedAt: Long = now(),
+)
+
+object TombKind {
+    const val VEHICLE = "vehicle"
+    const val RECORD = "record"
+    const val PHOTO = "photo"
+    const val PART = "part"
+    const val MAINTENANCE = "maintenance"
+    const val DOCUMENT = "document"
+    const val DOC_PHOTO = "doc_photo"
+    const val TIRE = "tire"
+    const val PLACE = "place"
+    const val ATTACHMENT = "attachment"
+    const val CODE = "code"
+    const val CODE_NOTE = "code_note"
+    const val COMPLAINT = "complaint"
+}

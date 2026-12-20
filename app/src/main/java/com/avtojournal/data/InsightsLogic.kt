@@ -181,3 +181,29 @@ object FirstStepsLogic {
         if (telegramOn) add(FirstStep.TELEGRAM)
     })
 }
+
+// ======================= «Надгробия» при слиянии копий =======================
+
+object Tombstones {
+    /** Сколько хранить: старше — забываем (копии такой давности почти не восстанавливают). */
+    const val KEEP_DAYS = 730
+
+    /** Объединить свои и пришедшие: для каждого id — самое позднее удаление. */
+    fun merge(local: List<Tombstone>, incoming: List<Tombstone>): Map<String, Tombstone> {
+        val out = HashMap<String, Tombstone>()
+        (local + incoming).forEach { t -> val ex = out[t.id]; if (ex == null || t.deletedAt > ex.deletedAt) out[t.id] = t }
+        return out
+    }
+
+    /**
+     * Брать ли запись из копии: да, если её не удаляли, или изменили уже после удаления
+     * (например, на другом телефоне поправили позже). [updatedAt] = null — запись не меняется (фото).
+     */
+    fun alive(tombs: Map<String, Tombstone>, id: String, updatedAt: Long?): Boolean {
+        val t = tombs[id] ?: return true
+        return updatedAt != null && updatedAt > t.deletedAt
+    }
+
+    /** Удалить ли у себя запись, которую удалили на другом телефоне (если здесь её не меняли позже). */
+    fun shouldDeleteLocal(t: Tombstone, localUpdatedAt: Long?): Boolean = localUpdatedAt == null || localUpdatedAt <= t.deletedAt
+}

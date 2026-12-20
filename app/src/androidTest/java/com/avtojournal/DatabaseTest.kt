@@ -30,6 +30,7 @@ import com.avtojournal.report.ReportOptions
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -99,7 +100,7 @@ class DatabaseTest {
 
         // Room откроет базу версии 1, применит миграцию и проверит, что схема в точности совпадает.
         val db = Room.databaseBuilder(ctx, AppDatabase::class.java, name)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7)
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8)
             .build()
         runBlocking {
             val v = db.vehicleDao().get("v1")
@@ -265,6 +266,48 @@ class DatabaseTest {
 
         src.close()
         dst.close()
+    }
+
+    @Test
+    fun backup_merge_respectsDeletions_andPassword() = runBlocking {
+        val photos = PhotoStorage(ctx, "photos_tomb_test")
+        val files = AttachmentStorage(ctx, "files_tomb_test")
+        val a = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).build()
+        fillSample(a, photos, files)
+        val repoA = CarRepository(a, photos, files)
+        val old = ByteArrayOutputStream().also { BackupManager(ctx, a, photos, files).export(it) }.toByteArray()
+
+        // удалили заправку и шины, потом «Объединить» из старой копии — не возвращаются
+        repoA.deleteRecord("fuel")
+        repoA.deleteTire("tire")
+        BackupManager(ctx, a, photos, files).import(ByteArrayInputStream(old), ImportMode.MERGE)
+        assertNull(a.recordDao().get("fuel"))
+        assertTrue(a.tireDao().getAll().isEmpty())
+        assertEquals(2, a.recordDao().getAll().size)
+
+        // второй телефон восстановлен из старой копии; копия с первого (с удалением) убирает заправку и там
+        val b = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).build()
+        BackupManager(ctx, b, photos, files).import(ByteArrayInputStream(old), ImportMode.REPLACE)
+        assertNotNull(b.recordDao().get("fuel"))
+        val fresh = ByteArrayOutputStream().also { BackupManager(ctx, a, photos, files).export(it) }.toByteArray()
+        val res = BackupManager(ctx, b, photos, files).import(ByteArrayInputStream(fresh), ImportMode.MERGE)
+        assertNull(b.recordDao().get("fuel"))
+        assertTrue(b.tireDao().getAll().isEmpty())
+        assertTrue("удалено: ${res.deleted}", res.deleted >= 2)
+
+        // пароль на копию
+        val locked = ByteArrayOutputStream().also { BackupManager(ctx, a, photos, files) { "секрет-1" }.export(it) }.toByteArray()
+        assertTrue(com.avtojournal.backup.BackupCrypto.isEncrypted(locked))
+        val c = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).build()
+        val noPass = runCatching { BackupManager(ctx, c, photos, files).import(ByteArrayInputStream(locked), ImportMode.REPLACE) }
+        assertEquals(false, (noPass.exceptionOrNull() as com.avtojournal.backup.BackupPasswordException).wrong)
+        val bad = runCatching { BackupManager(ctx, c, photos, files).import(ByteArrayInputStream(locked), ImportMode.REPLACE, "не тот") }
+        assertEquals(true, (bad.exceptionOrNull() as com.avtojournal.backup.BackupPasswordException).wrong)
+        BackupManager(ctx, c, photos, files).import(ByteArrayInputStream(locked), ImportMode.REPLACE, "секрет-1")
+        assertEquals(2, c.recordDao().getAll().size)
+        assertEquals(1, c.photoDao().getAll().size)
+
+        a.close(); b.close(); c.close()
     }
 
     // ===================== PDF и CSV =====================

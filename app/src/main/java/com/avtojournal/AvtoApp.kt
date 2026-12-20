@@ -24,7 +24,7 @@ class AppContainer(context: Context) {
     val settings = AppSettings(context)
     val files = AttachmentStorage(context)
     val repository = CarRepository(db, photos, files)
-    val backup = BackupManager(context, db, photos, files)
+    val backup = BackupManager(context, db, photos, files) { settings.backupPassword() }
     val autoBackup = AutoBackup(context, backup, settings)
     val cloud = CloudSyncManager(context, backup, settings)
     val telegram = com.avtojournal.backup.TelegramBackup(context, backup, settings)

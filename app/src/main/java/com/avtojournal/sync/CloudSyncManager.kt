@@ -38,12 +38,12 @@ class CloudSyncManager(
     }
 
     /** @return null — если в облаке нет копии. */
-    suspend fun download(mode: ImportMode): ImportResult? {
+    suspend fun download(mode: ImportMode, pass: String? = null): ImportResult? {
         val p = requireProvider()
         val tmp = File(context.cacheDir, "cloud_download.zip")
         try {
             if (!p.download(tmp, settings.cloudConfig(p))) return null
-            val result = tmp.inputStream().use { backup.import(it, mode) }
+            val result = tmp.inputStream().use { backup.import(it, mode, pass) }
             settings.setLastSync(now())
             return result
         } finally {

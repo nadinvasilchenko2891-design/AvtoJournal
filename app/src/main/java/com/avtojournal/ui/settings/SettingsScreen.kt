@@ -106,10 +106,14 @@ sealed interface PendingImport {
     data object FromCloud : PendingImport
 }
 
+/** Копия с паролем: спросить пароль и повторить загрузку. */
+data class PasswordAsk(val target: PendingImport, val mode: ImportMode, val wrong: Boolean)
+
 class SettingsViewModel(private val c: AppContainer) : ViewModel() {
     var busy by mutableStateOf<String?>(null)
         private set
     var message by mutableStateOf<String?>(null)
+    var askPassword by mutableStateOf<PasswordAsk?>(null)
 
     private fun launchTask(label: String, block: suspend () -> String) {
         if (busy != null) return
@@ -145,9 +149,14 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
         "Файл готов к отправке"
     }
 
-    fun importFromUri(context: Context, uri: Uri, mode: ImportMode) = launchTask("Загружаю данные…") {
-        val res = context.contentResolver.openInputStream(uri)?.use { c.backup.import(it, mode) }
-            ?: error("Не удалось открыть файл")
+    fun importFromUri(context: Context, uri: Uri, mode: ImportMode, pass: String? = null) = launchTask("Загружаю данные…") {
+        val res = try {
+            context.contentResolver.openInputStream(uri)?.use { c.backup.import(it, mode, pass) }
+                ?: error("Не удалось открыть файл")
+        } catch (e: com.avtojournal.backup.BackupPasswordException) {
+            askPassword = PasswordAsk(PendingImport.FromFile(uri), mode, e.wrong)
+            return@launchTask e.message ?: "Нужен пароль"
+        }
         c.repository.cleanupOrphanPhotos()
         "Загружено. $res"
     }
@@ -156,8 +165,13 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
         "Выгружено в облако. ${c.cloud.upload()}"
     }
 
-    fun cloudDownload(mode: ImportMode) = launchTask("Загружаю из облака…") {
-        val res = c.cloud.download(mode) ?: return@launchTask "В облаке пока нет резервной копии"
+    fun cloudDownload(mode: ImportMode, pass: String? = null) = launchTask("Загружаю из облака…") {
+        val res = try {
+            c.cloud.download(mode, pass) ?: return@launchTask "В облаке пока нет резервной копии"
+        } catch (e: com.avtojournal.backup.BackupPasswordException) {
+            askPassword = PasswordAsk(PendingImport.FromCloud, mode, e.wrong)
+            return@launchTask e.message ?: "Нужен пароль"
+        }
         c.repository.cleanupOrphanPhotos()
         "Загружено из облака. $res"
     }
@@ -251,6 +265,7 @@ fun SettingsScreen(onBack: () -> Unit, onDirectories: () -> Unit = {}, onTelegra
     val pinEnabled by c.settings.pinEnabled.collectAsStateWithLifecycle()
     val bioEnabled by c.settings.biometricEnabled.collectAsStateWithLifecycle()
     var showPinSetup by remember { mutableStateOf(false) }
+    var showBackupPass by remember { mutableStateOf(false) }
     var showPinOff by remember { mutableStateOf(false) }
 
     val csvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
@@ -317,6 +332,19 @@ fun SettingsScreen(onBack: () -> Unit, onDirectories: () -> Unit = {}, onTelegra
                         onClick = { importLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
                         enabled = enabled, modifier = Modifier.fillMaxWidth(),
                     ) { Icon(Icons.Filled.FileUpload, null); Text("  Загрузить из файла") }
+                    Spacer(Modifier.height(8.dp))
+                    val passOn by c.settings.backupPasswordOn.collectAsStateWithLifecycle()
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Lock, null, tint = if (passOn) Color(0xFF1B7F3B) else MaterialTheme.colorScheme.onSurfaceVariant)
+                        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                            Text(if (passOn) "Пароль на копии: включён" else "Пароль на копии: нет", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Защищает все копии: файл, папку, облако и Telegram.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        TextButton(onClick = { showBackupPass = true }) { Text(if (passOn) "Изменить" else "Задать") }
+                    }
                 }
                 val folder = backupUri
                 SettingFold(
@@ -450,13 +478,48 @@ fun SettingsScreen(onBack: () -> Unit, onDirectories: () -> Unit = {}, onTelegra
         )
     }
 
+    if (showBackupPass) BackupPasswordDialog(
+        on = c.settings.backupPasswordOn.collectAsStateWithLifecycle().value,
+        onSave = { c.settings.setBackupPassword(it); showBackupPass = false; vm.message = if (it == null) "Пароль на копии убран" else "Пароль задан — новые копии будут с паролем" },
+        onClose = { showBackupPass = false },
+    )
+
+    vm.askPassword?.let { ask ->
+        var pass by remember(ask) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { vm.askPassword = null },
+            title = { Text("Копия защищена паролем") },
+            text = {
+                Column {
+                    if (ask.wrong) Text("Пароль не подходит. Попробуйте ещё раз.", color = MaterialTheme.colorScheme.error)
+                    OutlinedTextField(
+                        value = pass, onValueChange = { pass = it }, label = { Text("Пароль копии") }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = pass.isNotEmpty(), onClick = {
+                    vm.askPassword = null
+                    when (val t = ask.target) {
+                        is PendingImport.FromFile -> vm.importFromUri(context, t.uri, ask.mode, pass)
+                        PendingImport.FromCloud -> vm.cloudDownload(ask.mode, pass)
+                    }
+                }) { Text("Открыть") }
+            },
+            dismissButton = { TextButton(onClick = { vm.askPassword = null }) { Text("Отмена") } },
+        )
+    }
+
     pending?.let { p ->
         AlertDialog(
             onDismissRequest = { pending = null },
             title = { Text("Как загрузить данные?") },
             text = {
                 Text(
-                    "«Объединить» — добавит новые записи и обновит изменённые, ничего не удаляя.\n\n" +
+                    "«Объединить» — добавит новые записи и обновит изменённые. То, что вы удалили на этом телефоне, не вернётся.\n\n" +
                         "«Заменить всё» — удалит текущие данные на этом телефоне и загрузит данные из копии."
                 )
             },
@@ -480,6 +543,38 @@ fun SettingsScreen(onBack: () -> Unit, onDirectories: () -> Unit = {}, onTelegra
             },
         )
     }
+}
+
+@Composable
+private fun BackupPasswordDialog(on: Boolean, onSave: (String?) -> Unit, onClose: () -> Unit) {
+    var a by remember { mutableStateOf("") }
+    var b by remember { mutableStateOf("") }
+    val ok = a.length >= 4 && a == b
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(if (on) "Пароль на копии" else "Задать пароль на копии") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Без пароля копию не откроет никто — даже мы. Запишите его: если забудете, копию восстановить нельзя.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                OutlinedTextField(
+                    value = a, onValueChange = { a = it }, label = { Text("Новый пароль (от 4 знаков)") }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = b, onValueChange = { b = it }, label = { Text("Повторите пароль") }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(), isError = b.isNotEmpty() && a != b,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth(),
+                )
+                if (on) TextButton(onClick = { onSave(null) }) { Text("Убрать пароль", color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = { TextButton(enabled = ok, onClick = { onSave(a) }) { Text("Сохранить") } },
+        dismissButton = { TextButton(onClick = onClose) { Text("Отмена") } },
+    )
 }
 
 @Composable

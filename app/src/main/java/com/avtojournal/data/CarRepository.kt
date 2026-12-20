@@ -31,6 +31,14 @@ class CarRepository(
     private val attachmentDao = db.attachmentDao()
     private val codeDao = db.codeDao()
     private val complaintDao = db.complaintDao()
+    private val tombDao = db.tombstoneDao()
+
+    /** Запомнить удалённое (см. [Tombstone]). */
+    private suspend fun tomb(kind: String, ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        val t = now()
+        tombDao.upsertAll(ids.map { Tombstone(it, kind, t) })
+    }
 
     // ---------- Всё сразу (для «Гаража») ----------
     fun observeAllRecords(): Flow<List<CarRecord>> = recordDao.observeAll()
@@ -62,6 +70,10 @@ class CarRepository(
             if (attachments.isNotEmpty()) attachmentDao.deleteAll(attachments)
             complaintDao.deleteByVehicle(id)
             vehicleDao.delete(v) // всё остальное удалится каскадно
+            // машина + её записи и документы: при «Объединить» из старой копии не вернутся
+            tomb(TombKind.VEHICLE, listOf(id))
+            tomb(TombKind.RECORD, recordIds)
+            tomb(TombKind.DOCUMENT, docs.map { it.id })
         }
         files.forEach(photos::delete)
         attachments.forEach { this.files?.delete(it.fileName) }
@@ -117,12 +129,17 @@ class CarRepository(
             if (addedPhotos.isNotEmpty()) photoDao.upsertAll(addedPhotos)
             if (removedPhotos.isNotEmpty()) photoDao.deleteAll(removedPhotos)
             if (removedParts.isNotEmpty()) partDao.deleteAll(removedParts)
+            tomb(TombKind.PHOTO, removedPhotos.map { it.id })
+            tomb(TombKind.PART, removedParts.map { it.id })
+            tomb(TombKind.ATTACHMENT, removedAttachments.map { it.id })
             if (parts.isNotEmpty()) partDao.upsertAll(parts.map { it.copy(recordId = record.id, updatedAt = now()) })
             if (removedAttachments.isNotEmpty()) attachmentDao.deleteAll(removedAttachments)
             if (!attachments.isNullOrEmpty()) attachmentDao.upsertAll(attachments.map { it.copy(ownerId = record.id) })
 
             // коды ошибок + справочник
             if (codes != null) {
+                val keep = codes.map { it.id }.toSet()
+                tomb(TombKind.CODE, codeDao.getByRecord(record.id).map { it.id }.filter { it !in keep })
                 codeDao.deleteByRecord(record.id)
                 codeDao.upsertAll(codes.map { RecordCode(id = it.id, recordId = record.id, code = ErrorCodes.normalize(it.code), status = it.status) })
                 codes.forEach { saveCodeTexts(it.code, record.vehicleId, it.description, it.note) }
@@ -166,6 +183,7 @@ class CarRepository(
                 complaintDao.upsert(it.copy(resolved = false, resolvedRecordId = null, resolvedDate = null, updatedAt = now()))
             }
             recordDao.delete(id)
+            tomb(TombKind.RECORD, listOf(id))
         }
         photoFiles.forEach(photos::delete)
         att.forEach { files?.delete(it.fileName) }
@@ -187,14 +205,14 @@ class CarRepository(
     suspend fun getOpenComplaints(vehicleId: String): List<Complaint> = complaintDao.getOpen(vehicleId)
     suspend fun getComplaintsByRecord(recordId: String): List<Complaint> = complaintDao.getByRecord(recordId)
     suspend fun saveComplaint(c: Complaint) = complaintDao.upsert(c.copy(updatedAt = now()))
-    suspend fun deleteComplaint(id: String) = complaintDao.delete(id)
+    suspend fun deleteComplaint(id: String) = db.withTransaction { complaintDao.delete(id); tomb(TombKind.COMPLAINT, listOf(id)) }
 
     // ---------- Регламент (регулярные и разовые пункты) ----------
     fun observeMaintenance(vehicleId: String): Flow<List<MaintenanceItem>> = maintenanceDao.observeByVehicle(vehicleId)
     suspend fun getMaintenance(vehicleId: String): List<MaintenanceItem> = maintenanceDao.getByVehicle(vehicleId)
     suspend fun getAllMaintenance(): List<MaintenanceItem> = maintenanceDao.getAll()
     suspend fun saveMaintenance(item: MaintenanceItem) = maintenanceDao.upsert(item.copy(updatedAt = now()))
-    suspend fun deleteMaintenance(id: String) = maintenanceDao.delete(id)
+    suspend fun deleteMaintenance(id: String) = db.withTransaction { maintenanceDao.delete(id); tomb(TombKind.MAINTENANCE, listOf(id)) }
 
     suspend fun addMaintenanceTemplate(vehicle: Vehicle) {
         val existing = maintenanceDao.getByVehicle(vehicle.id).map { it.title.lowercase() }.toSet()
@@ -219,6 +237,8 @@ class CarRepository(
             if (added.isNotEmpty()) documentPhotoDao.upsertAll(added)
             if (removed.isNotEmpty()) documentPhotoDao.deleteAll(removed)
             if (removedAttachments.isNotEmpty()) attachmentDao.deleteAll(removedAttachments)
+            tomb(TombKind.DOC_PHOTO, removed.map { it.id })
+            tomb(TombKind.ATTACHMENT, removedAttachments.map { it.id })
             if (attachments.isNotEmpty()) attachmentDao.upsertAll(attachments.map { it.copy(ownerId = doc.id) })
         }
         removed.forEach { photos.delete(it.fileName) }
@@ -231,6 +251,7 @@ class CarRepository(
         db.withTransaction {
             attachmentDao.deleteByOwner(id)
             documentDao.delete(id)
+            tomb(TombKind.DOCUMENT, listOf(id))
         }
         photoFiles.forEach(photos::delete)
         att.forEach { files?.delete(it.fileName) }
@@ -239,7 +260,7 @@ class CarRepository(
     // ---------- Шины ----------
     fun observeTires(vehicleId: String): Flow<List<TireSet>> = tireDao.observeByVehicle(vehicleId)
     suspend fun saveTire(t: TireSet) = tireDao.upsert(t.copy(updatedAt = now()))
-    suspend fun deleteTire(id: String) = tireDao.delete(id)
+    suspend fun deleteTire(id: String) = db.withTransaction { tireDao.delete(id); tomb(TombKind.TIRE, listOf(id)) }
 
     /** Поставить комплект на машину; снятый комплект получает пройденные км. */
     suspend fun installTire(tire: TireSet, odometer: Int?) {
@@ -345,7 +366,7 @@ class CarRepository(
         return p
     }
 
-    suspend fun deletePlace(id: String) = placeDao.delete(id)
+    suspend fun deletePlace(id: String) = db.withTransaction { placeDao.delete(id); tomb(TombKind.PLACE, listOf(id)) }
 
     /** Объединить дубликаты: старые записи переписываются на название [keep]. */
     suspend fun mergePlaces(keep: Place, others: List<Place>) {
@@ -355,6 +376,7 @@ class CarRepository(
                 placeDao.renameInRecords(o.name, keep.name, t)
                 placeDao.renameInParts(o.name, keep.name, t)
                 placeDao.delete(o.id)
+                tomb(TombKind.PLACE, listOf(o.id))
                 if (keep.phone.isBlank() && o.phone.isNotBlank()) placeDao.upsert(keep.copy(phone = o.phone, updatedAt = t))
             }
         }
@@ -399,7 +421,7 @@ class CarRepository(
     }
 
     suspend fun saveCodeNote(n: CodeNote) = codeDao.upsertNote(n.copy(code = ErrorCodes.normalize(n.code), updatedAt = now()))
-    suspend fun deleteCodeNote(id: String) = codeDao.deleteNote(id)
+    suspend fun deleteCodeNote(id: String) = db.withTransaction { codeDao.deleteNote(id); tomb(TombKind.CODE_NOTE, listOf(id)) }
 
     // ---------- Обслуживание ----------
     /** Удаляет файлы, на которые больше нет ссылок (например, если форму закрыли без сохранения). */

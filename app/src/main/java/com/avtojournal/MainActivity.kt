@@ -190,7 +190,7 @@ private fun CrashPrompt() {
         title = { androidx.compose.material3.Text("Приложение закрылось с ошибкой") },
         text = {
             androidx.compose.foundation.layout.Column {
-                androidx.compose.material3.Text("Извините. Отправьте нам отчёт — так мы быстрее найдём и исправим ошибку. Ваших записей, фото и номера машины в отчёте нет.")
+                androidx.compose.material3.Text("Извините. Отправьте нам отчёт — так мы быстрее найдём и исправим ошибку. Ваших записей, фото и номера машины в отчёте нет. Отчёт уйдёт на сервер АвтоЖурнала (api.avtojournal.shop) и хранится 90 дней.")
                 androidx.compose.material3.TextButton(onClick = { showText = !showText }) {
                     androidx.compose.material3.Text(if (showText) "Скрыть отчёт" else "Что именно отправится ›")
                 }
