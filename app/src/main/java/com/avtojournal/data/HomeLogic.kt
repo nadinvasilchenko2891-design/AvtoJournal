@@ -222,4 +222,18 @@ object HomeLogic {
             .sortedBy { if (it.lowercase().startsWith(q)) 0 else 1 }
             .take(max)
     }
+
+    /**
+     * Документ на экране: крупно — что это (ОСАГО, Зелёная карта), мелко — название (страховая, своё имя).
+     * Для «Другое» крупно — своё название.
+     */
+    fun docHeadline(type: String, title: String): Pair<String, String?> {
+        val t = type.trim(); val n = title.trim()
+        val short = if (t == "Страховка (ОСАГО)") "ОСАГО" else t
+        return when {
+            t.isEmpty() || t == "Другое" -> (n.ifEmpty { t.ifEmpty { "Документ" } }) to null
+            n.isEmpty() || n.equals(t, true) || n.equals(short, true) -> short to null
+            else -> short to n
+        }
+    }
 }

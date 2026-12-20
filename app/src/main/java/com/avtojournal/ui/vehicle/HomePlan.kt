@@ -772,10 +772,10 @@ fun MonthTab(build: (Int) -> MonthSummary, vehicle: Vehicle, currency: String, u
         }
         MonthCard {
             Text("Потрачено", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(Fmt.money(m.total, currency), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(Fmt.moneyR(m.total, currency), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             fun cmp(o: Double?, label: String) = o?.takeIf { it > 0 }?.let {
                 val d = m.total - it
-                "${if (d >= 0) "на ${Fmt.money(d, currency)} больше" else "на ${Fmt.money(-d, currency)} меньше"}, чем $label"
+                "${if (d >= 0) "на ${Fmt.moneyR(d, currency)} больше" else "на ${Fmt.moneyR(-d, currency)} меньше"}, чем $label"
             }
             listOfNotNull(cmp(m.prevMonth, "в прошлом месяце"), cmp(m.sameMonthLastYear, "в этом месяце год назад")).forEach {
                 Text(it, style = MaterialTheme.typography.bodySmall)
@@ -784,10 +784,10 @@ fun MonthTab(build: (Int) -> MonthSummary, vehicle: Vehicle, currency: String, u
         MonthCard {
             Text("Из чего сложилось", style = MaterialTheme.typography.titleSmall)
             m.byType.forEach { (t, v) ->
-                Row(Modifier.padding(top = 4.dp)) { Text(t.title, modifier = Modifier.weight(1f)); Text(Fmt.money(v, currency), fontWeight = FontWeight.SemiBold) }
+                Row(Modifier.padding(top = 4.dp)) { Text(t.title, modifier = Modifier.weight(1f)); Text(Fmt.moneyR(v, currency), fontWeight = FontWeight.SemiBold) }
             }
             m.biggest?.let { b ->
-                Text("Самая крупная трата: ${b.title} — ${Fmt.money(b.cost, currency)} (${Fmt.date(b.date)})", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+                Text("Самая крупная трата: ${b.title} — ${Fmt.moneyR(b.cost, currency)} (${Fmt.date(b.date)})", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
             }
         }
         if (m.km != null) {
@@ -819,8 +819,8 @@ fun MonthTab(build: (Int) -> MonthSummary, vehicle: Vehicle, currency: String, u
                 m.cheapest?.let { c ->
                     Text("Самая выгодная АЗС: ${c.name} — ${Fmt.money2(c.avgPrice, currency)}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
                 }
-                m.saving?.let { s ->
-                    Text("Заправляясь только там, сэкономили бы ~${Fmt.money(s, currency)}", style = MaterialTheme.typography.bodySmall, color = Color(0xFF2E7D32))
+                m.saving?.takeIf { it >= 100 }?.let { s ->
+                    Text("Заправляясь только там, сэкономили бы ~${Fmt.moneyR(s, currency)}", style = MaterialTheme.typography.bodySmall, color = Color(0xFF2E7D32))
                 }
             }
         }

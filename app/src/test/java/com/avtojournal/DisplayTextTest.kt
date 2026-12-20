@@ -34,4 +34,13 @@ class DisplayTextTest {
         assertEquals("шт.", PartUnits.of("Термостат"))
         assertEquals("шт.", PartUnits.of("Ремень поликлиновой"))
     }
+
+    @Test
+    fun docHeadline_typeBigCompanySmall() {
+        assertEquals("ОСАГО" to "Арсенал Страхование", HomeLogic.docHeadline("Страховка (ОСАГО)", "Арсенал Страхование"))
+        assertEquals("Зелёная карта" to null, HomeLogic.docHeadline("Зелёная карта", ""))
+        assertEquals("ОСАГО" to null, HomeLogic.docHeadline("Страховка (ОСАГО)", "Страховка (ОСАГО)"))
+        assertEquals("Огнетушитель" to null, HomeLogic.docHeadline("Другое", "Огнетушитель"))
+        assertEquals("Другое" to null, HomeLogic.docHeadline("Другое", ""))
+    }
 }

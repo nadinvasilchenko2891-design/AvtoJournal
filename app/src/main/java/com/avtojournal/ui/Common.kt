@@ -73,6 +73,9 @@ object Fmt {
 
     fun number(v: Int): String = String.format(ru, "%,d", v)
 
+    /** Деньги без копеек: 5 966 ₴ — для итогов и статистики. */
+    fun moneyR(v: Double, currency: String): String = String.format(ru, "%,.0f", Math.round(v).toDouble()) + " " + currency
+
     /** Деньги всегда с копейками: 2,35 ₴ — для цены литра и стоимости км. */
     fun money2(v: Double, currency: String): String = String.format(ru, "%,.2f", v) + " " + currency
 

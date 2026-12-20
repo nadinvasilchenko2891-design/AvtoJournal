@@ -116,12 +116,6 @@ fun MaintenanceTab(
             .thenBy { it.first.dueDate ?: Long.MAX_VALUE }
     )
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
-        item {
-            Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AddRowButton("Добавить пункт", onAdd, Modifier.weight(1.15f))
-                AddRowButton("Один раз", onAddOnce, Modifier.weight(0.85f))
-            }
-        }
         if (recommended.isNotEmpty()) item { RecommendedCards(recommended, onRecommended) }
         if (items.isEmpty()) {
             item {
@@ -135,18 +129,9 @@ fun MaintenanceTab(
         val active = regular.filter { it.first.enabled }
         val off = regular.filter { !it.first.enabled }
         val overdue = active.filter { it.second.status == DueStatus.OVERDUE }
-        if (overdue.isNotEmpty()) item(key = "overdue") {
-            val lv = com.avtojournal.data.Health.OVERDUE
-            Column(
-                Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                    .background(StatusColors.bg(lv)).padding(horizontal = 14.dp, vertical = 10.dp)
-            ) {
-                Text("Просрочено: ${overdue.size}", fontWeight = FontWeight.Bold, color = StatusColors.fg(lv))
-                Text(overdue.joinToString(", ") { it.first.title }, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-        }
         // ---------- сводка: сколько пунктов приложение может считать ----------
-        if (active.isNotEmpty() && overdue.isEmpty()) item(key = "summary") {
+        // подсказка нужна, только пока не у всех пунктов известно, когда делали (V26-6)
+        if (active.isNotEmpty() && active.any { it.second.status == DueStatus.UNKNOWN }) item(key = "summary") {
             val marked = active.count { it.second.status != DueStatus.UNKNOWN }
             val all = marked == active.size
             val lv = if (all) com.avtojournal.data.Health.OK else com.avtojournal.data.Health.EMPTY
@@ -182,7 +167,12 @@ fun MaintenanceTab(
                 TextButton(onClick = { onToggle(extra) }) { Text("Оставить «${keep.title}»", maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         }
-        if (active.isNotEmpty()) item(key = "reg_t") { GroupTitle("Регулярно") }
+        if (active.isNotEmpty()) item(key = "reg_t") {
+            Row(Modifier.fillMaxWidth().padding(end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { GroupTitle("Регулярно") }
+                if (overdue.isNotEmpty()) StatusChip("${overdue.size} просрочено", com.avtojournal.data.Health.OVERDUE)
+            }
+        }
         if (active.isNotEmpty()) item(key = "reg") {
             Column(
                 Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
@@ -198,15 +188,16 @@ fun MaintenanceTab(
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(item.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                            // сначала — что с ним (цветом), потом мелко — как часто
+                            if (due.status != DueStatus.UNKNOWN) {
+                                Text(dueText(item, due, approx, unit), style = MaterialTheme.typography.bodySmall, color = statusColor(due.status), fontWeight = FontWeight.SemiBold)
+                            }
                             val interval = listOfNotNull(
                                 item.intervalKm?.let { "${Fmt.number(it)} $unit" },
                                 item.intervalMonths?.let { "$it мес." },
                             ).joinToString(" или ")
                             if (interval.isNotBlank()) {
                                 Text("каждые $interval", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            if (due.status != DueStatus.UNKNOWN) {
-                                Text(dueText(item, due, approx, unit), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             val kit = Kits.decode(item.kitJson)
                             if (kit.isNotEmpty()) {
@@ -271,6 +262,13 @@ fun MaintenanceTab(
                         Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = statusColor(due.status))
                     }
                 }
+            }
+        }
+        // кнопки «добавить» — под списком: ими пользуются редко, а верх экрана — самое ценное место
+        item(key = "add") {
+            Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AddRowButton("Добавить пункт", onAdd, Modifier.weight(1.15f))
+                AddRowButton("Один раз", onAddOnce, Modifier.weight(0.85f))
             }
         }
         item {
@@ -491,7 +489,6 @@ fun DocumentsTab(documents: List<CarDocument>, onAdd: () -> Unit, onOpen: (Strin
     val t = now()
     val dated = documents.filter { it.expiryDate != null }.sortedBy { it.expiryDate }
     val forever = documents.filter { it.expiryDate == null }
-    val sum = com.avtojournal.data.HomeLogic.documents(documents, t)
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
         if (documents.isEmpty()) {
             item { AddRowButton("Добавить документ", onAdd, Modifier.padding(16.dp)) }
@@ -502,52 +499,7 @@ fun DocumentsTab(documents: List<CarDocument>, onAdd: () -> Unit, onOpen: (Strin
                 )
             }
         } else {
-            // ---------- общий статус ----------
-            item(key = "sum") {
-                val lv = sum.level
-                val title = when (lv) {
-                    com.avtojournal.data.Health.OVERDUE -> "Истёк срок: ${dated.count { it.expiryDate!! < t }}"
-                    com.avtojournal.data.Health.SOON -> "Скоро истекает: ${sum.title.substringAfter(": ")}"
-                    else -> if (dated.isEmpty()) "Документы без сроков" else "Все документы действуют"
-                }
-                val sub = when (lv) {
-                    com.avtojournal.data.Health.OK -> dated.firstOrNull()?.let { "Ближайший срок: ${(it.title.ifBlank { it.type })} — ${Fmt.date(it.expiryDate!!)}" } ?: "Напоминать нечего"
-                    else -> sum.sub
-                }
-                Row(
-                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                        .background(StatusColors.bg(lv)).padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(28.dp).clip(CircleShape).background(StatusColors.solid(lv)), contentAlignment = Alignment.Center) {
-                        Text(if (lv == com.avtojournal.data.Health.OK || lv == com.avtojournal.data.Health.EMPTY) "✓" else "!", color = Color.White, fontWeight = FontWeight.ExtraBold)
-                    }
-                    Column(Modifier.padding(start = 10.dp)) {
-                        Text(title, fontWeight = FontWeight.Bold, color = StatusColors.fg(lv))
-                        Text(sub, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-            // истёк — красная плашка выше; если ещё что-то скоро кончится — оранжевая заранее
-            val soonDocs = dated.filter { val d = Math.floorDiv(it.expiryDate!! - t, DAY_MS); d >= 0 && d <= it.notifyDays }
-            if (sum.level == com.avtojournal.data.Health.OVERDUE && soonDocs.isNotEmpty()) item(key = "soon") {
-                val lv = com.avtojournal.data.Health.SOON
-                val first = soonDocs.first()
-                val dd = Math.floorDiv(first.expiryDate!! - t, DAY_MS).toInt()
-                Row(
-                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                        .background(StatusColors.bg(lv)).padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(28.dp).clip(CircleShape).background(StatusColors.solid(lv)), contentAlignment = Alignment.Center) {
-                        Text("!", color = Color.White, fontWeight = FontWeight.ExtraBold)
-                    }
-                    Column(Modifier.padding(start = 10.dp)) {
-                        Text("Скоро истекает: ${soonDocs.size}", fontWeight = FontWeight.Bold, color = StatusColors.fg(lv))
-                        Text("${first.title.ifBlank { first.type }} — ${com.avtojournal.data.HomeLogic.inDays(dd)}", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
+            // список и так по срочности — без плашек сверху (V26-2)
             if (dated.isNotEmpty()) item(key = "d_t") { GroupTitle("Со сроком") }
             items(dated, key = { it.id }) { d -> DocCard(d, t, onOpen) }
             if (forever.isNotEmpty()) item(key = "f_t") { GroupTitle("Бессрочные") }
@@ -578,19 +530,14 @@ private fun DocCard(d: CarDocument, t: Long, onOpen: (String) -> Unit) {
             if (lv == com.avtojournal.data.Health.EMPTY) com.avtojournal.ui.Palette.other else StatusColors.solid(lv), 40.dp,
         )
         Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-            Text(d.title.ifBlank { d.type }, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val (head, name) = com.avtojournal.data.HomeLogic.docHeadline(d.type, d.title)
+            Text(head, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val sub = listOfNotNull(
-                d.type.takeIf { d.title.isNotBlank() && d.title != d.type },
+                name,
                 d.number.takeIf { it.isNotBlank() }?.let { "№ $it" },
-                exp?.let { "до ${Fmt.date(it)}" },
+                exp?.let { "до ${Fmt.date(it)}" } ?: "без срока",
             ).joinToString(" · ")
-            if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
-            com.avtojournal.data.HomeLogic.docProgress(d, t)?.let { p ->
-                // своя полоска: у стандартной в конце рисуется лишняя точка
-                Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
-                    Box(Modifier.fillMaxWidth(p.coerceAtLeast(0.03f)).height(5.dp).clip(RoundedCornerShape(3.dp)).background(StatusColors.solid(lv)))
-                }
-            }
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
         }
         StatusChip(
             when {

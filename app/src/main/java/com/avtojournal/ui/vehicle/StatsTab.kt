@@ -92,15 +92,15 @@ fun StatsTab(
             Row {
                 StatCell(
                     when (period) { Period.ALL -> "Всего потрачено"; Period.YEAR -> "За $year год"; Period.MONTH -> "За этот месяц" },
-                    Fmt.money(total, currency), Modifier.weight(1f),
+                    Fmt.moneyR(total, currency), Modifier.weight(1f),
                 )
-                if (period == Period.ALL) StatCell("За $year год", Fmt.money(thisYear, currency), Modifier.weight(1f))
+                if (period == Period.ALL) StatCell("За $year год", Fmt.moneyR(thisYear, currency), Modifier.weight(1f))
                 else StatCell("Записей", "${records.size}", Modifier.weight(1f))
             }
             if (foreign.isNotEmpty()) {
                 Text(
                     "Включая записи в другой валюте: " + foreign.groupBy { it.currency }.entries.joinToString(", ") { (c, l) ->
-                        "${Fmt.decimal(l.sumOf { it.amountOriginal ?: 0.0 })} $c = ${Fmt.money(l.sumOf { it.cost }, currency)}"
+                        "${Fmt.decimal(l.sumOf { it.amountOriginal ?: 0.0 })} $c = ${Fmt.moneyR(l.sumOf { it.cost }, currency)}"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 6.dp),
@@ -156,7 +156,7 @@ fun StatsTab(
                         Box(Modifier.fillMaxWidth(share).height(8.dp).background(type.color, CircleShape))
                     }
                     Text(
-                        "${(share * 100).toInt()}%  " + Fmt.money(sum, currency),
+                        "${(share * 100).toInt()}%  " + Fmt.moneyR(sum, currency),
                         style = MaterialTheme.typography.bodySmall,
                         textAlign = TextAlign.End,
                         modifier = Modifier.width(120.dp),
@@ -173,7 +173,7 @@ fun StatsTab(
                 years.forEach { (y, sum) ->
                     Row(Modifier.padding(vertical = 2.dp)) {
                         Text("$y", modifier = Modifier.weight(1f))
-                        Text(Fmt.money(sum, currency), fontWeight = FontWeight.SemiBold)
+                        Text(Fmt.moneyR(sum, currency), fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -205,7 +205,7 @@ fun StatsTab(
                 Spacer(Modifier.height(6.dp))
                 PlaceBars(byPay, currency)
                 val none = records.filter { it.paymentMethod.isBlank() }.sumOf { it.cost }
-                if (none > 0) Text("Без отметки: ${Fmt.money(none, currency)}", style = MaterialTheme.typography.bodySmall)
+                if (none > 0) Text("Без отметки: ${Fmt.moneyR(none, currency)}", style = MaterialTheme.typography.bodySmall)
             }
         }
 
@@ -267,7 +267,7 @@ fun StatsTab(
                 Spacer(Modifier.height(8.dp))
                 Row {
                     StatCell("Заправлено", "${Fmt.decimal(s.totalLiters)} л", Modifier.weight(1f))
-                    StatCell("Потрачено", Fmt.money(s.totalCost, currency), Modifier.weight(1f))
+                    StatCell("Потрачено", Fmt.moneyR(s.totalCost, currency), Modifier.weight(1f))
                 }
                 if (s.points.size >= 2) {
                     Spacer(Modifier.height(12.dp))
@@ -302,7 +302,7 @@ fun StatsTab(
                 val savings = fuel.lpgSavings
                 if (savings != null) {
                     Text(
-                        Fmt.money(savings, currency),
+                        Fmt.moneyR(savings, currency),
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
                         color = if (savings >= 0) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error,
@@ -330,7 +330,7 @@ private fun PlaceBars(list: List<com.avtojournal.data.PlaceSpend>, currency: Str
     list.forEach { p ->
         Row(Modifier.padding(top = 4.dp)) {
             Text(p.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1)
-            Text(Fmt.money(p.total, currency), fontWeight = FontWeight.SemiBold)
+            Text(Fmt.moneyR(p.total, currency), fontWeight = FontWeight.SemiBold)
         }
         Box(Modifier.fillMaxWidth().height(6.dp).background(MaterialTheme.colorScheme.surface, CircleShape)) {
             Box(Modifier.fillMaxWidth((p.total / max).toFloat()).height(6.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
@@ -360,7 +360,7 @@ private fun StatCell(label: String, value: String, modifier: Modifier) {
 @Composable
 private fun BarChart(values: List<Pair<String, Double>>, barColor: Color, currency: String) {
     val max = values.maxOfOrNull { it.second }?.takeIf { it > 0 } ?: 1.0
-    Text("макс. ${Fmt.money(max, currency)}", style = MaterialTheme.typography.labelSmall)
+    Text("макс. ${Fmt.moneyR(max, currency)}", style = MaterialTheme.typography.labelSmall)
     Row(
         Modifier.fillMaxWidth().height(140.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -401,7 +401,7 @@ private fun StackedMonths(months: List<String>, stacks: List<Map<com.avtojournal
     val order = totals.entries.sortedByDescending { it.value }.map { it.key }
     val legend = order.take(4)
     val onBg = MaterialTheme.colorScheme.onSurface
-    Text("макс. ${Fmt.money(max, currency)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("макс. ${Fmt.moneyR(max, currency)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Row(Modifier.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         legend.forEach { t ->
             Row(verticalAlignment = Alignment.CenterVertically) {
