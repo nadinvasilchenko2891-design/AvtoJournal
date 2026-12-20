@@ -15,6 +15,7 @@ adb logcat -c || true
 
 adb shell am instrument -w -e notClass com.avtojournal.BigFontTest com.avtojournal.app.test/androidx.test.runner.AndroidJUnitRunner | tee instrument.txt
 
+echo "===== NAV TRACE (try 1) ====="; adb logcat -d -v time NavTrace:W TestRunner:I '*:S' | tail -60; echo "===== END NAV TRACE ====="
 # один повтор с чистого листа: настоящая ошибка повторится, а сбой медленного эмулятора — нет
 if grep -q "FAILURES!!!" instrument.txt || ! grep -q "^OK (" instrument.txt; then
   echo "::warning::Робот не прошёл с первой попытки — повторяю один раз с чистыми данными"

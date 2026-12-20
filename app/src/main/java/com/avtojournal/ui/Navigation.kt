@@ -65,6 +65,12 @@ fun AppNavHost(
         nav.addOnDestinationChangedListener(l)
         onDispose { nav.removeOnDestinationChangedListener(l) }
     }
+    // отладка (только debug-сборка): как меняется стек экранов — для разбора падений в CI
+    if (com.avtojournal.BuildConfig.DEBUG) LaunchedEffect(nav) {
+        nav.currentBackStack.collect { st ->
+            android.util.Log.w("NavTrace", st.joinToString(" > ") { (it.destination.route ?: "?") + "[" + it.lifecycle.currentState.name.take(4) + "]" })
+        }
+    }
     fun optional(name: String) = navArgument(name) { type = NavType.StringType; nullable = true; defaultValue = null }
 
     // Быстрое действие из виджета / ярлыка на иконке
