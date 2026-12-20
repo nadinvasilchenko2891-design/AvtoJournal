@@ -82,6 +82,14 @@ class AppSettings(context: Context) {
     val onboardingDone: Boolean get() = prefs.getBoolean("onboarding.done", false)
     fun setOnboardingDone(v: Boolean = true) { prefs.edit().putBoolean("onboarding.done", v).apply() }
 
+    /** Экскурсия по примеру: показать при следующем открытии примера. */
+    val tourPending: Boolean get() = prefs.getBoolean("tour.pending", false)
+    fun setTourPending(v: Boolean) { prefs.edit().putBoolean("tour.pending", v).apply() }
+
+    /** Уже спрашивали «Убрать пример?» после добавления своей машины. */
+    val demoAsked: Boolean get() = prefs.getBoolean("demo.asked", false)
+    fun setDemoAsked() { prefs.edit().putBoolean("demo.asked", true).apply() }
+
     /** Карточка «Первые шаги» на Главной скрыта. */
     private val _firstStepsHidden = MutableStateFlow(prefs.getBoolean("firststeps.hidden", false))
     val firstStepsHidden: StateFlow<Boolean> = _firstStepsHidden.asStateFlow()

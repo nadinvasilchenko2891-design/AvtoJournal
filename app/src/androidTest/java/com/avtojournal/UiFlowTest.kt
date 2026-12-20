@@ -250,7 +250,7 @@ class UiFlowTest {
         val app = ctx.applicationContext as AvtoApp
         app.container.settings.setOnboardingDone(false)
         waitFor("Пока нет автомобилей")
-        click("Быстрый старт: 3 шага")
+        click("Добавить свою машину")
         waitFor("Привет! Расскажите про машину")
         shot("onboarding_1")
         type("Марка и модель", "Skoda Octavia")
@@ -274,6 +274,30 @@ class UiFlowTest {
         org.junit.Assert.assertTrue(items.any { it.title.startsWith("Моторное масло") && it.lastDoneOdometer == 196000 })
         org.junit.Assert.assertTrue(items.none { it.title == "Свечи зажигания" })   // дизель
         org.junit.Assert.assertTrue(app.container.settings.onboardingDone)
+    }
+
+    /** Первый запуск → «Сначала посмотреть пример» → экскурсия 6 шагов → своя машина (V27). */
+    @Test
+    fun demoTour() = dumpOnFailure {
+        val app = ctx.applicationContext as AvtoApp
+        waitFor("Сначала посмотреть пример")
+        shot("welcome")
+        click("Сначала посмотреть пример")
+        waitFor("Это пример — данные ненастоящие", timeout = 30_000)
+        waitFor("Шаг 1 из 6")
+        shot("tour_1")
+        for (n in 2..6) {
+            click("Дальше")
+            waitFor("Шаг $n из 6")
+            if (n == 5) shot("tour_5_parts")
+        }
+        shot("tour_6")
+        click("Добавить свою машину")
+        waitFor("Привет! Расскажите про машину")
+        val v = runBlocking { app.container.repository.getVehicles() }.single()
+        org.junit.Assert.assertEquals(com.avtojournal.backup.DemoCar.ID, v.id)
+        org.junit.Assert.assertEquals("Пример · Октавия", v.name)
+        org.junit.Assert.assertFalse(app.container.settings.tourPending)
     }
 
     @Test

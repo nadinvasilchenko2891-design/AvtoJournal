@@ -104,22 +104,18 @@ fun AppNavHost(
             })
         }
         composable(Routes.VEHICLES) {
-            // первый запуск: машин нет и мастер ещё не проходили — показываем его вместо пустого гаража
+            // первый запуск (с 4.30.0): пустой гараж сам предлагает «своя машина / пример» — мастер не открываем без спроса
             val c = LocalAppContainer.current
             androidx.compose.runtime.LaunchedEffect(Unit) {
                 if (c.settings.onboardingDone) return@LaunchedEffect
-                val empty = c.repository.getVehicles().isEmpty()
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
-                    if (c.settings.onboardingDone) return@withContext
-                    if (empty) nav.navigate(Routes.ONBOARDING) { popUpTo(Routes.VEHICLES) { inclusive = true } }
-                    else c.settings.setOnboardingDone()
-                } // у старых пользователей машины уже есть — мастер не нужен
+                if (c.repository.getVehicles().isNotEmpty()) c.settings.setOnboardingDone() // у старых пользователей машины уже есть
             }
             VehicleListScreen(
                 onOpen = { nav.navigate(Routes.vehicle(it)) },
                 onAdd = { nav.navigate(Routes.vehicleEdit()) },
                 onSettings = { nav.navigate(Routes.SETTINGS) },
                 onQuickStart = { nav.navigate(Routes.ONBOARDING) },
+                onRestore = { nav.navigate(Routes.SETTINGS) },
             )
         }
         composable(Routes.VEHICLE_EDIT, arguments = listOf(optional("id"), optional("focus"))) { entry ->
@@ -146,6 +142,7 @@ fun AppNavHost(
                 onOpenBooking = { bid -> nav.navigate(Routes.booking(id, bid)) },
                 onSettings = { nav.navigate(Routes.SETTINGS) },
                 onTelegram = { nav.navigate(Routes.TELEGRAM) },
+                onAddOwnCar = { nav.navigate(Routes.ONBOARDING) },
             )
         }
         composable(Routes.MASTERS) { entry ->

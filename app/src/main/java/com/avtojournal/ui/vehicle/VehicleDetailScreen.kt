@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.verticalScroll
@@ -126,8 +127,13 @@ fun VehicleDetailScreen(
     onOpenBooking: (Long) -> Unit = {},
     onSettings: () -> Unit = {},
     onTelegram: () -> Unit = {},
+    onAddOwnCar: () -> Unit = {},
 ) {
     val container = LocalAppContainer.current
+    // V27: пример-машина — плашка «Это пример», кнопка «?» и экскурсия по шагам
+    val isDemo = com.avtojournal.backup.DemoCar.isDemo(vehicleId)
+    val tour = remember { com.avtojournal.ui.tour.TourState() }
+    var confirmDemoDelete by remember { mutableStateOf(false) }
     val vm = appViewModel { VehicleDetailViewModel(it.repository, vehicleId) }
     val vehicle by vm.vehicle.collectAsStateWithLifecycle()
     val records by vm.records.collectAsStateWithLifecycle()
@@ -198,7 +204,22 @@ fun VehicleDetailScreen(
         if (section != home) { sectionName = home.name; return }
         onBack()
     }
-    androidx.activity.compose.BackHandler(enabled = true) { goBack() }
+    androidx.activity.compose.BackHandler(enabled = true) { if (tour.active) tour.step = -1 else goBack() }
+    LaunchedEffect(isDemo) {
+        if (isDemo && container.settings.tourPending) {
+            container.settings.setTourPending(false)
+            kotlinx.coroutines.delay(600) // дать экрану нарисоваться
+            tour.step = 0
+        }
+    }
+    // каждый шаг экскурсии открывает свой раздел
+    LaunchedEffect(tour.step) {
+        when (com.avtojournal.ui.tour.DemoTour.steps.getOrNull(tour.step)?.key) {
+            "attention", "plus", "nav_MAINTENANCE", "demo_plaque" -> sectionName = CarSection.HOME.name
+            "doc_first" -> sectionName = CarSection.DOCUMENTS.name
+            "part_first" -> { passportPageName = PassportPage.PARTS.name; sectionName = CarSection.PASSPORT.name }
+        }
+    }
     // что включено на сервере (магазины, мастера) — тихо, без ошибок на экране
     val mastersOn by container.settings.mastersEnabled.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) {
@@ -253,6 +274,13 @@ fun VehicleDetailScreen(
                 },
                 navigationIcon = { IconButton(onClick = { goBack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
                 actions = {
+                    if (isDemo) IconButton(onClick = { tour.step = 0 }) {
+                        Box(
+                            Modifier.size(30.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, androidx.compose.foundation.shape.CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) { Text("?", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
+                    }
                     if (section == CarSection.JOURNAL) {
                         IconButton(onClick = { searching = !searching; if (!searching) query = "" }) {
                             Icon(if (searching) Icons.Filled.Close else Icons.Filled.Search, "Поиск")
@@ -275,6 +303,7 @@ fun VehicleDetailScreen(
     ) { padding ->
         if (v == null) return@Scaffold
         Column(Modifier.padding(padding).fillMaxSize()) {
+          if (isDemo) com.avtojournal.ui.tour.DemoPlaque(onDelete = { confirmDemoDelete = true })
           toImport.firstOrNull()?.let { b ->
             MasterDoneBanner(b, toImport.size,
                 onAdd = {
@@ -318,7 +347,7 @@ fun VehicleDetailScreen(
                         onTank = { onEdit(PassportFocus.TANK) },
                         onSoon = { if (it == CarSection.STATS) statsPageName = Period.ALL.name; select(it) },
                         onComplaints = { planPageName = PlanPage.COMPLAINTS.name; select(CarSection.MAINTENANCE) },
-                        firstSteps = if (stepsHidden || records.isEmpty()) null else com.avtojournal.data.FirstStepsLogic.build(
+                        firstSteps = if (stepsHidden || records.isEmpty() || isDemo) null else com.avtojournal.data.FirstStepsLogic.build(
                             hasPlan = maintenance.isNotEmpty(), hasDocument = documents.isNotEmpty(),
                             backupOn = abUri != null || cloudId != null || (tgLinked != null && tgEvery > 0),
                             telegramOn = tgLinked != null,
@@ -493,6 +522,21 @@ fun VehicleDetailScreen(
     }
 
     // ---------- диалоги ----------
+    if (confirmDemoDelete) {
+        ConfirmDialog(
+            title = "Удалить пример?",
+            text = "Пример «Октавия» будет удалён со всеми его записями. Ваших машин это не касается.",
+            onConfirm = { vm.deleteVehicle(onBack) },
+            onDismiss = { confirmDemoDelete = false },
+        )
+    }
+    if (tour.active) com.avtojournal.ui.tour.TourOverlay(
+        state = tour,
+        steps = com.avtojournal.ui.tour.DemoTour.steps,
+        onSkip = { tour.step = -1 },
+        onFinish = { tour.step = -1; onAddOwnCar() },
+        finishLabel = "Добавить свою машину",
+    )
     if (confirmDelete) {
         ConfirmDialog(
             title = "Удалить автомобиль?",

@@ -20,7 +20,12 @@ import java.util.zip.ZipOutputStream
  */
 object DemoCar {
     const val ASSET = "AvtoJournal_demo.zip"
-    const val NAME_PREFIX = "Демо"
+    /** id машины-примера в демо-копии: по нему пример «тихий» (без напоминаний) и с плашкой. */
+    const val ID = "ed33ce6a-de24-4c28-b41a-7994ccfdb4f5"
+    const val NAME = "Пример · Октавия"
+    private const val OLD_NAME = "Демо · Октавия"
+
+    fun isDemo(vehicleId: String?): Boolean = vehicleId == ID
 
     suspend fun load(context: Context, backup: BackupManager): ImportResult {
         val src = context.assets.open(ASSET).use { it.readBytes() }
@@ -35,7 +40,7 @@ object DemoCar {
                 var e = zin.nextEntry
                 while (e != null) {
                     var bytes = zin.readBytes()
-                    if (e.name == "data.json") bytes = shiftJson(bytes.toString(Charsets.UTF_8), now).toByteArray(Charsets.UTF_8)
+                    if (e.name == "data.json") bytes = shiftJson(bytes.toString(Charsets.UTF_8), now).replace(OLD_NAME, NAME).toByteArray(Charsets.UTF_8)
                     zout.putNextEntry(ZipEntry(e.name))
                     zout.write(bytes)
                     zout.closeEntry()

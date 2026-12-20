@@ -1,5 +1,6 @@
 package com.avtojournal.ui.vehicle
 
+import com.avtojournal.ui.tour.tourTarget
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -135,6 +136,7 @@ fun CarBottomBar(
                     Box(
                         Modifier
                             .size(54.dp)
+                            .then(Modifier.tourTarget("plus"))
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primary)
                             .clickable(role = Role.Button, onClick = onAdd)
@@ -156,6 +158,7 @@ private fun NavItem(section: CarSection, selected: Boolean, modifier: Modifier, 
     Column(
         modifier
             .height(60.dp)
+            .then(Modifier.tourTarget("nav_" + section.name))
             .clip(RoundedCornerShape(14.dp))
             .selectable(selected = selected, role = if (section == CarSection.MENU) Role.Button else Role.Tab, onClick = onClick)
             .semantics { if (section == CarSection.MENU) contentDescription = "Ещё" },

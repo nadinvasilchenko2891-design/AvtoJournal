@@ -1,5 +1,6 @@
 package com.avtojournal.ui.vehicle
 
+import com.avtojournal.ui.tour.tourTarget
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Spacer
@@ -501,16 +502,16 @@ fun DocumentsTab(documents: List<CarDocument>, onAdd: () -> Unit, onOpen: (Strin
         } else {
             // список и так по срочности — без плашек сверху (V26-2)
             if (dated.isNotEmpty()) item(key = "d_t") { GroupTitle("Со сроком") }
-            items(dated, key = { it.id }) { d -> DocCard(d, t, onOpen) }
+            items(dated, key = { it.id }) { d -> DocCard(d, t, onOpen, first = d === dated.first()) }
             if (forever.isNotEmpty()) item(key = "f_t") { GroupTitle("Бессрочные") }
-            items(forever, key = { it.id }) { d -> DocCard(d, t, onOpen) }
+            items(forever, key = { it.id }) { d -> DocCard(d, t, onOpen, first = dated.isEmpty() && d === forever.first()) }
             item { AddRowButton("Добавить документ", onAdd, Modifier.padding(16.dp)) }
         }
     }
 }
 
 @Composable
-private fun DocCard(d: CarDocument, t: Long, onOpen: (String) -> Unit) {
+private fun DocCard(d: CarDocument, t: Long, onOpen: (String) -> Unit, first: Boolean = false) {
     val exp = d.expiryDate
     val days = exp?.let { Math.floorDiv(it - t, DAY_MS).toInt() }
     val lv = when {
@@ -520,7 +521,9 @@ private fun DocCard(d: CarDocument, t: Long, onOpen: (String) -> Unit) {
         else -> com.avtojournal.data.Health.OK
     }
     Row(
-        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth()
+            .then(if (first) Modifier.tourTarget("doc_first") else Modifier)
+            .clip(RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer).clickable { onOpen(d.id) }.padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -722,7 +725,9 @@ fun PartsTab(
         items(filtered, key = { it.part.id }) { p ->
             val part = p.part
             Row(
-                Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth()
+                    .then(if (p === filtered.first()) Modifier.tourTarget("part_first") else Modifier)
+                    .clip(RoundedCornerShape(14.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainer)
                     .combinedClickable(
                         onClick = { onOpenRecord(part.recordId) },
