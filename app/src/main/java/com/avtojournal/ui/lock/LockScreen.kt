@@ -39,6 +39,28 @@ fun LockScreen(onUnlocked: () -> Unit, onBiometric: (() -> Unit)?) {
     val settings = LocalAppContainer.current.settings
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    var lockedUntil by remember { mutableStateOf(settings.pinLockedUntil()) }
+    var secondsLeft by remember { mutableStateOf(0L) }
+    // обратный отсчёт паузы после неверных попыток
+    LaunchedEffect(lockedUntil) {
+        while (lockedUntil > System.currentTimeMillis()) {
+            secondsLeft = (lockedUntil - System.currentTimeMillis() + 999) / 1000
+            kotlinx.coroutines.delay(500)
+        }
+        secondsLeft = 0; lockedUntil = 0
+    }
+
+    fun attempt() {
+        when (val r = settings.tryPin(pin)) {
+            com.avtojournal.data.PinResult.Ok -> onUnlocked()
+            is com.avtojournal.data.PinResult.Wrong -> {
+                error = true; pin = ""
+                message = if (r.triesLeft <= 2) "Неверный PIN. Осталось попыток до паузы: ${r.triesLeft}" else "Неверный PIN"
+            }
+            is com.avtojournal.data.PinResult.Locked -> { error = true; pin = ""; lockedUntil = r.untilMs; message = "" }
+        }
+    }
 
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(400)
@@ -46,10 +68,14 @@ fun LockScreen(onUnlocked: () -> Unit, onBiometric: (() -> Unit)?) {
     }
 
     fun press(d: String) {
-        if (pin.length >= 8) return
+        if (secondsLeft > 0 || pin.length >= 8) return
         pin += d
         error = false
-        if (pin.length >= 4 && settings.checkPin(pin)) onUnlocked()
+        // известна длина PIN — проверяем, как только введено столько цифр (каждая проверка — попытка);
+        // старый PIN без сохранённой длины — как раньше, тихо, без подсчёта (неверные считает кнопка «Войти»)
+        val len = settings.pinLength()
+        if (len != null) { if (pin.length == len) attempt() }
+        else if (pin.length >= 4 && settings.checkPin(pin)) attempt()
     }
 
     Box(
@@ -79,7 +105,12 @@ fun LockScreen(onUnlocked: () -> Unit, onBiometric: (() -> Unit)?) {
                 }
             }
             Text(
-                if (error) "Неверный PIN" else " ",
+                when {
+                    secondsLeft > 0 -> "Слишком много попыток. Подождите $secondsLeft с"
+                    error && message.isNotBlank() -> message
+                    error -> "Неверный PIN"
+                    else -> " "
+                },
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.padding(8.dp),
             )
@@ -107,10 +138,8 @@ fun LockScreen(onUnlocked: () -> Unit, onBiometric: (() -> Unit)?) {
                 }
             }
             Spacer(Modifier.height(8.dp))
-            if (pin.length >= 4) {
-                FilledTonalButton(onClick = {
-                    if (settings.checkPin(pin)) onUnlocked() else { error = true; pin = "" }
-                }) { Text("Войти") }
+            if (pin.length >= 4 && secondsLeft == 0L) {
+                FilledTonalButton(onClick = { attempt() }) { Text("Войти") }
             }
         }
     }

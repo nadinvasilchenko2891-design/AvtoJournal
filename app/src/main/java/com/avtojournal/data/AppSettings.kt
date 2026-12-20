@@ -236,12 +236,14 @@ class AppSettings(context: Context) {
 
     fun setPin(pin: String?) {
         if (pin == null) {
-            prefs.edit().remove(KEY_PIN_HASH).remove(KEY_PIN_SALT).putBoolean(KEY_BIO, false).apply()
+            prefs.edit().remove(KEY_PIN_HASH).remove(KEY_PIN_SALT).remove(KEY_PIN_LEN).remove(KEY_PIN_FAILS).remove(KEY_PIN_LOCK)
+                .putBoolean(KEY_BIO, false).apply()
             _pinEnabled.value = false
             _biometric.value = false
         } else {
             val salt = newId()
-            prefs.edit().putString(KEY_PIN_SALT, salt).putString(KEY_PIN_HASH, hash(salt + pin)).apply()
+            prefs.edit().putString(KEY_PIN_SALT, salt).putString(KEY_PIN_HASH, hash(salt + pin))
+                .putInt(KEY_PIN_LEN, pin.length).remove(KEY_PIN_FAILS).remove(KEY_PIN_LOCK).apply()
             _pinEnabled.value = true
         }
     }
@@ -249,6 +251,28 @@ class AppSettings(context: Context) {
     fun checkPin(pin: String): Boolean {
         val salt = prefs.getString(KEY_PIN_SALT, null) ?: return false
         return prefs.getString(KEY_PIN_HASH, null) == hash(salt + pin)
+    }
+
+    /** Длина PIN (сохраняется с 4.24.0; у старых PIN узнаём при первом верном вводе). */
+    fun pinLength(): Int? = prefs.getInt(KEY_PIN_LEN, 0).takeIf { it > 0 }
+
+    /** До какого времени ввод PIN заблокирован после неверных попыток (0 — не заблокирован). */
+    fun pinLockedUntil(nowMs: Long = System.currentTimeMillis()): Long =
+        prefs.getLong(KEY_PIN_LOCK, 0L).takeIf { it > nowMs } ?: 0L
+
+    /** Попытка входа на экране блокировки: с подсчётом ошибок и паузой (см. [PinPolicy]). */
+    fun tryPin(pin: String, nowMs: Long = System.currentTimeMillis()): PinResult {
+        pinLockedUntil(nowMs).takeIf { it > 0 }?.let { return PinResult.Locked(it) }
+        if (checkPin(pin)) {
+            prefs.edit().putInt(KEY_PIN_LEN, pin.length).remove(KEY_PIN_FAILS).remove(KEY_PIN_LOCK).apply()
+            return PinResult.Ok
+        }
+        val fails = prefs.getInt(KEY_PIN_FAILS, 0) + 1
+        val lock = PinPolicy.lockMs(fails)
+        val e = prefs.edit().putInt(KEY_PIN_FAILS, fails)
+        if (lock > 0) e.putLong(KEY_PIN_LOCK, nowMs + lock)
+        e.apply()
+        return if (lock > 0) PinResult.Locked(nowMs + lock) else PinResult.Wrong(PinPolicy.triesLeft(fails))
     }
 
     private fun hash(s: String): String =
@@ -272,6 +296,9 @@ class AppSettings(context: Context) {
         private const val KEY_AB_LAST = "auto_backup_last"
         private const val KEY_PIN_HASH = "pin_hash"
         private const val KEY_PIN_SALT = "pin_salt"
+        private const val KEY_PIN_LEN = "pin_len"
+        private const val KEY_PIN_FAILS = "pin_fails"
+        private const val KEY_PIN_LOCK = "pin_lock_until"
         private const val KEY_BIO = "biometric"
     }
 }

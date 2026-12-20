@@ -38,6 +38,9 @@ object CrashLog {
     }
 
     /** Текст отчёта о последнем падении (и сразу «забываем» его), либо null. */
+    /** Отчёт не ушёл (нет интернета) — вернуть его, спросим при следующем запуске. */
+    fun putBack(ctx: Context, text: String) { runCatching { file(ctx).writeText(text) } }
+
     fun takeReport(ctx: Context): String? {
         file(ctx).takeIf { it.exists() }?.let { f ->
             val s = runCatching { f.readText() }.getOrNull()

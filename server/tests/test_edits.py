@@ -173,8 +173,9 @@ def test_pending_and_ip_limits(env, monkeypatch):
     assert post(a).status_code == 200 and post(a).status_code == 200
     r = post(a)
     assert r.status_code == 429 and "на проверке" in r.json()["detail"]
-    # другой телефон из той же сети — лимит по адресу
-    b = {"X-Device-Id": "other-dev-0123456789", "X-Device-Secret": "other-secret-0123456789", "X-Forwarded-For": "10.0.0.7, 1.2.3.4"}
+    # другой телефон из той же сети — лимит по адресу; подставной адрес в начале заголовка не помогает
+    # (Apache дописывает настоящий адрес в конец, его и берём)
+    b = {"X-Device-Id": "other-dev-0123456789", "X-Device-Secret": "other-secret-0123456789", "X-Forwarded-For": "1.2.3.4, 10.0.0.7"}
     assert post(b).status_code == 200
     r = post(b)
     assert r.status_code == 429 and "сети" in r.json()["detail"]

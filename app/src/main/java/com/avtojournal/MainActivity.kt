@@ -167,7 +167,17 @@ private fun CrashPrompt() {
     val mode by container.settings.crashMode.collectAsState()
     var report by androidx.compose.runtime.remember { mutableStateOf(CrashLog.takeReport(ctx)) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    fun send(t: String) = scope.launch(kotlinx.coroutines.Dispatchers.IO) { CrashSender.send(t) }
+    // сообщаем «отправлен» только после ответа сервера; не ушёл — отчёт вернётся при следующем запуске
+    fun send(t: String, tell: Boolean = false) = scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        val ok = CrashSender.send(t)
+        if (!ok) CrashLog.putBack(ctx, t)
+        if (tell) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+            android.widget.Toast.makeText(
+                ctx, if (ok) "Спасибо! Отчёт отправлен" else "Не удалось отправить — нет связи. Спросим при следующем запуске",
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
     val text = report ?: return
     when (mode) {
         "never" -> { report = null; return }
@@ -199,8 +209,7 @@ private fun CrashPrompt() {
         confirmButton = {
             androidx.compose.material3.Button(onClick = {
                 if (always) container.settings.setCrashMode("auto")
-                send(text); report = null
-                android.widget.Toast.makeText(ctx, "Спасибо! Отчёт отправлен", android.widget.Toast.LENGTH_SHORT).show()
+                send(text, tell = true); report = null
             }) { androidx.compose.material3.Text("Отправить") }
         },
         dismissButton = { androidx.compose.material3.TextButton(onClick = { report = null }) { androidx.compose.material3.Text("Не надо") } },

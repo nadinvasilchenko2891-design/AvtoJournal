@@ -18,7 +18,7 @@ from pydantic import BaseModel
 from . import cabinet, crashes, db, edits, masters, parts, telegram
 from .osm import FUELS, KINDS, SERVICES
 
-VERSION = "0.7.7"
+VERSION = "0.7.8"
 log = logging.getLogger("avtojournal")
 
 
@@ -251,9 +251,11 @@ class EditIn(BaseModel):
 
 
 def client_ip(request: Request) -> str:
-    """Адрес водителя: сервер стоит за Apache, настоящий адрес — в X-Forwarded-For."""
+    """Адрес водителя. Сервер стоит за Apache: он ДОПИСЫВАЕТ настоящий адрес в конец X-Forwarded-For.
+    Первые адреса в заголовке может подставить сам телефон (подделка, чтобы обойти лимиты), поэтому берём последний."""
     fwd = request.headers.get("x-forwarded-for", "")
-    return (fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else ""))[:64]
+    parts = [p.strip() for p in fwd.split(",") if p.strip()]
+    return (parts[-1] if parts else (request.client.host if request.client else ""))[:64]
 
 
 @app.post("/v1/edits")
