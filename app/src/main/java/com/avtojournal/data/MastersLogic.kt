@@ -45,7 +45,7 @@ import java.net.URL
 
 @Serializable data class NotifyPrefs(val linked: Boolean = false, val parts: Boolean = true, val masters: Boolean = true, val reminders: Boolean = true, val phone: String = "")
 @Serializable private data class NotifyBody(val parts: Boolean? = null, val masters: Boolean? = null, val reminders: Boolean? = null)
-@Serializable private data class ReminderBody(val text: String)
+@Serializable private data class ReminderBody(val text: String, val digest: Boolean = false)
 
 object MastersLogic {
     /** Что подставить в заявку: открытые жалобы и просроченное / скоро по регламенту. */
@@ -156,5 +156,10 @@ class MastersApi(private val base: String = "https://api.avtojournal.shop") {
     }
     fun forwardReminder(text: String, id: String, s: String) {
         call("POST", "/v1/notify/reminder", id, s, json.encodeToString(ReminderBody.serializer(), ReminderBody(text)))
+    }
+
+    /** Месячная сводка в Telegram: многострочный текст, первая строка — заголовок. */
+    fun forwardDigest(text: String, id: String, s: String) {
+        call("POST", "/v1/notify/reminder", id, s, json.encodeToString(ReminderBody.serializer(), ReminderBody(text, digest = true)))
     }
 }

@@ -847,6 +847,7 @@ private fun FillReportDialog(r: com.avtojournal.data.FillReport, cur: String, un
                     )
                 }
                 r.nextInDays?.let { ReportLine("Следующая", "примерно через $it дн.") }
+                r.oddHint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Color(0xFFC2410C)) }
             }
         },
         confirmButton = { TextButton(onClick = onClose) { Text("Понятно") } },

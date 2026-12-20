@@ -249,6 +249,11 @@ def test_switch_prefs_and_shop_notify(env):
     cl.post("/v1/me/notify", json={"reminders": True}, headers=DEV)
     assert cl.post("/v1/notify/reminder", json={"text": "Масло — осталось 500 км"}, headers=DEV).json()["sent"] is True
     assert "Масло" in fake.last(DRIVER)
+    dg = "📊 Octavia — итоги: ноябрь\nПотрачено 4 300 ₴\n• Заправка — 3 100 ₴\n\nВпереди (30 дней):\n• Страховка <ОСАГО> — через 20 дней"
+    assert cl.post("/v1/notify/reminder", json={"text": dg, "digest": True}, headers=DEV).json()["sent"] is True
+    last = fake.last(DRIVER)
+    assert last.startswith("<b>📊 Octavia — итоги: ноябрь</b>\nПотрачено") and "\n• Заправка" in last
+    assert "&lt;ОСАГО&gt;" in last and "🔔" not in last
 
     # номер через Telegram
     assert cl.post("/v1/me/phone", headers=DEV).status_code == 200

@@ -56,6 +56,9 @@ class DailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             val approx = if (info.kmPerDay != null && est != info.lastOdometer) "~" else ""
             val lines = ArrayList<String>()
             val keys = ArrayList<String>()
+            var monthLine: String? = null
+            var digest: String? = null
+            var digestKey: String? = null
 
             // --- регламент ---
             for (item in maintenance.filter { it.vehicleId == v.id && it.enabled && !(it.oneTime && it.done) }) {
@@ -111,13 +114,35 @@ class DailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                 if (day <= 3) {
                     val m = com.avtojournal.data.MonthSummaries.build(records, repo.getReadings(v.id), -1, t)
                     val key = "month_${v.id}_${m.start}"
+                    val cur = s.currency.value
                     if (m.count > 0 && (force || s.lastNotified(key) == 0L)) {
-                        val cur = s.currency.value
-                        lines += "Итоги: ${com.avtojournal.ui.Fmt.month(m.start)} — потрачено ${com.avtojournal.ui.Fmt.money(m.total, cur)}" +
-                            (m.km?.let { ", пробег ${com.avtojournal.ui.Fmt.number(it)} $unit" } ?: "") + ". Подробно — в «Итогах месяца»."
+                        monthLine = "Итоги: ${com.avtojournal.ui.Fmt.month(m.start)} — потрачено ${com.avtojournal.ui.Fmt.money(m.total, cur)}" +
+                            (m.km?.let { ", пробег ${com.avtojournal.ui.Fmt.number(it)} $unit" } ?: "") + ". Подробно — в «Статистике»."
+                        lines += monthLine!!
                         keys += key
                     }
+                    // подробная сводка — отдельным сообщением в Telegram, раз в месяц
+                    val dKey = com.avtojournal.data.MonthDigest.key(v.id, m.start)
+                    if (m.count > 0 && s.tgName.value != null && (force || s.lastNotified(dKey) == 0L)) {
+                        val up = com.avtojournal.data.MonthDigest.upcoming(
+                            maintenance.filter { it.vehicleId == v.id }, documents.filter { it.vehicleId == v.id },
+                            info, unit, t, { com.avtojournal.ui.Fmt.number(it) },
+                        )
+                        digest = com.avtojournal.data.MonthDigest.text(
+                            v.name, m, up, unit,
+                            money = { com.avtojournal.ui.Fmt.money(Math.round(it).toDouble(), cur) },
+                            money2 = { com.avtojournal.ui.Fmt.money2(it, cur) },
+                            number = { com.avtojournal.ui.Fmt.number(it) },
+                            date = { com.avtojournal.ui.Fmt.date(it).substring(0, 5) },
+                        ).ifBlank { null }
+                        digestKey = dKey
+                    }
                 }
+            }
+
+            digest?.let { text ->
+                val ok = runCatching { com.avtojournal.data.MastersApi().forwardDigest(text, s.tgDeviceId, s.tgSecret) }.isSuccess
+                if (ok) digestKey?.let { s.setNotified(it, t) }
             }
 
             if (lines.isNotEmpty()) {
@@ -125,7 +150,9 @@ class DailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                 keys.forEach { s.setNotified(it, t) }
                 // дублем в Telegram — доходит, даже если телефон «усыпил» приложение (если подключено и включено)
                 if (s.tgName.value != null) runCatching {
-                    com.avtojournal.data.MastersApi().forwardReminder("${v.name}: " + lines.joinToString("; "), s.tgDeviceId, s.tgSecret)
+                    // итоги месяца в Telegram уходят подробной сводкой — здесь их не дублируем
+                    val tg = if (digest != null) lines.filter { it != monthLine } else lines
+                    if (tg.isNotEmpty()) com.avtojournal.data.MastersApi().forwardReminder("${v.name}: " + tg.joinToString("; "), s.tgDeviceId, s.tgSecret)
                 }
             }
 

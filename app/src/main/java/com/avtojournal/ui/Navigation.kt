@@ -144,6 +144,8 @@ fun AppNavHost(
                 onMasters = { nav.navigate(Routes.masters(id)) },
                 onOpenMaster = { mid -> nav.navigate(Routes.master(id, mid)) },
                 onOpenBooking = { bid -> nav.navigate(Routes.booking(id, bid)) },
+                onSettings = { nav.navigate(Routes.SETTINGS) },
+                onTelegram = { nav.navigate(Routes.TELEGRAM) },
             )
         }
         composable(Routes.MASTERS) { entry ->

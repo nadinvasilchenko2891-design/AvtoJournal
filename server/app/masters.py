@@ -627,8 +627,23 @@ async def ask_phone(c, device_id: str) -> dict:
     return {"ok": True}
 
 
-async def forward_reminder(c, device_id: str, text: str) -> dict:
-    """Напоминание о ТО/документах дублем в Telegram — текст готовит приложение. Не больше 10 в сутки."""
+def digest_html(text: str) -> str:
+    """Месячная сводка: строки сохраняем (лишние пробелы внутри — нет), первую делаем жирной, до 1500 знаков."""
+    lines = [" ".join(l.split()) for l in str(text or "").replace("\r", "").split("\n")][:30]
+    while lines and not lines[-1]:
+        lines.pop()
+    out, size = [], 0
+    for i, l in enumerate(lines):
+        if size + len(l) > 1500:
+            break
+        size += len(l) + 1
+        out.append(f"<b>{html.escape(l)}</b>" if i == 0 else html.escape(l))
+    return "\n".join(out)
+
+
+async def forward_reminder(c, device_id: str, text: str, digest: bool = False) -> dict:
+    """Напоминание о ТО/документах (или месячная сводка) дублем в Telegram — текст готовит приложение. Не больше 10 в сутки."""
+    body = digest_html(text) if digest else None
     text = " ".join(str(text or "").split())[:400]
     if not text:
         raise MasterError(400, "Пусто")
@@ -640,7 +655,7 @@ async def forward_reminder(c, device_id: str, text: str) -> dict:
     if n >= 10:
         return {"sent": False}
     await c.execute("UPDATE tg_devices SET reminders_day=$2, reminders_n=$3 WHERE device_id=$1", device_id, today, n + 1)
-    ok = await notify_driver(c, device_id, "reminders", "🔔 " + html.escape(text))
+    ok = await notify_driver(c, device_id, "reminders", body if body else "🔔 " + html.escape(text))
     return {"sent": ok}
 
 

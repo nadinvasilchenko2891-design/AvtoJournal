@@ -54,6 +54,11 @@ class AppSettings(context: Context) {
     val onboardingDone: Boolean get() = prefs.getBoolean("onboarding.done", false)
     fun setOnboardingDone(v: Boolean = true) { prefs.edit().putBoolean("onboarding.done", v).apply() }
 
+    /** Карточка «Первые шаги» на Главной скрыта. */
+    private val _firstStepsHidden = MutableStateFlow(prefs.getBoolean("firststeps.hidden", false))
+    val firstStepsHidden: StateFlow<Boolean> = _firstStepsHidden.asStateFlow()
+    fun setFirstStepsHidden(v: Boolean = true) { prefs.edit().putBoolean("firststeps.hidden", v).apply(); _firstStepsHidden.value = v }
+
     /** Отчёты об ошибках: ask — спрашивать, auto — отправлять сами, never — не отправлять. */
     private val _crashMode = str("crash.mode", "ask")
     val crashMode: StateFlow<String> = _crashMode.asStateFlow()

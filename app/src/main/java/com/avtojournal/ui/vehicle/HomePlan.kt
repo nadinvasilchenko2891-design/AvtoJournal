@@ -143,6 +143,9 @@ fun HomeTab(
     onComplaints: () -> Unit,
     onJournal: () -> Unit,
     onOpenRecord: (String) -> Unit,
+    firstSteps: com.avtojournal.data.FirstSteps? = null,
+    onFirstStep: (com.avtojournal.data.FirstStep) -> Unit = {},
+    onHideFirstSteps: () -> Unit = {},
 ) {
     val container = LocalAppContainer.current
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
@@ -263,6 +266,11 @@ fun HomeTab(
             }
         }
 
+        // ---------- первые шаги (пока не всё настроено и не скрыто) ----------
+        if (firstSteps != null && !firstSteps.allDone) item(key = "first_steps") {
+            FirstStepsCard(firstSteps, onFirstStep, onHideFirstSteps)
+        }
+
         // ---------- сигналы (расход вырос и т.п.) ----------
         if (signals.isNotEmpty()) {
             item(key = "sig_t") { HomeTitle("Сигналы") }
@@ -273,12 +281,14 @@ fun HomeTab(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .then(if (s.recordId != null) Modifier.clickable { onOpenRecord(s.recordId) } else Modifier)
                         .padding(12.dp)
                 ) {
                     Box(Modifier.padding(top = 6.dp).size(8.dp).clip(CircleShape).background(if (s.warn) Warn else Info))
                     Column(Modifier.padding(start = 10.dp)) {
                         Text(s.title, fontWeight = FontWeight.SemiBold)
                         Text(s.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (s.recordId != null) Text("Открыть заправку ›", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp))
                     }
                 }
             }
@@ -391,6 +401,56 @@ private fun Tile(
             )
             if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (small) 2 else 1, overflow = TextOverflow.Ellipsis)
         }
+    }
+}
+
+@Composable
+private fun FirstStepsCard(
+    steps: com.avtojournal.data.FirstSteps,
+    onStep: (com.avtojournal.data.FirstStep) -> Unit,
+    onHide: () -> Unit,
+) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Column(
+        Modifier
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.secondaryContainer)
+            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Первые шаги · ${steps.count} из ${steps.total}", fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onHide) { Text("Скрыть") }
+        }
+        Row(Modifier.padding(end = 8.dp, bottom = 8.dp).fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.surface)) {
+            if (steps.count > 0) Box(Modifier.weight(steps.count.toFloat()).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
+            if (steps.count < steps.total) Spacer(Modifier.weight((steps.total - steps.count).toFloat()))
+        }
+        val list = if (open) com.avtojournal.data.FirstStep.entries else listOfNotNull(steps.next)
+        list.forEach { st ->
+            val done = st in steps.done
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(enabled = !done) { onStep(st) }.padding(vertical = 6.dp, horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(if (done) "✓" else "○", color = if (done) com.avtojournal.ui.StatusColors.fg(com.avtojournal.data.Health.OK) else MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                Text(
+                    (if (!open) "Дальше: " else "") + st.title,
+                    modifier = Modifier.weight(1f).padding(start = 10.dp),
+                    color = if (done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                if (!done) Text("›", color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 8.dp))
+            }
+        }
+        Text(
+            if (open) "свернуть" else "все шаги",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.clickable { open = !open }.padding(top = 4.dp, bottom = 2.dp, end = 8.dp),
+        )
     }
 }
 

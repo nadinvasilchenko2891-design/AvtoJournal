@@ -96,6 +96,8 @@ data class FillReport(
     val vsAvg: Int?,
     /** Через сколько дней примерно следующая заправка. */
     val nextInDays: Int?,
+    /** Расход на участке сильно отличается от обычного — подсказка, что поправить. */
+    val oddHint: String? = null,
 )
 
 object FillReports {
@@ -138,6 +140,7 @@ object FillReports {
             first = first, notFull = !r.fullTank, missedPrevious = r.missedPrevious,
             consumption = point, km = km, days = days, costPerKm = costPerKm,
             avg5 = avg5, vsAvg = vs, nextInDays = next,
+            oddHint = FuelOutliers.check(records, r)?.let { FuelOutliers.hint(it) },
         )
     }
 }

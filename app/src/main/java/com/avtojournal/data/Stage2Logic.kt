@@ -49,7 +49,7 @@ object Range {
 
 // ======================= Сигналы на Главной =======================
 
-enum class SignalKind { FUEL, OIL, FREQUENT, WARRANTY, RANGE }
+enum class SignalKind { FUEL, OIL, FREQUENT, WARRANTY, RANGE, ODD_FILL }
 
 data class Signal(
     val kind: SignalKind,
@@ -59,6 +59,8 @@ data class Signal(
     val text: String,
     /** Ключ, чтобы не повторять уведомление. */
     val key: String,
+    /** Запись, которую открыть по нажатию (если есть). */
+    val recordId: String? = null,
 )
 
 object Signals {
@@ -92,6 +94,19 @@ object Signals {
                     "sig_fuel_${vehicle.id}_${pts.size}",
                 )
             }
+        }
+
+        // --- один участок с необычным расходом: скорее всего ошибка в записях ---
+        for (k in kinds) {
+            val o = FuelOutliers.find(records, k).filter { it.date >= nowMs - 365 * DAY_MS }.maxByOrNull { it.date } ?: continue
+            val fuel = if (vehicle.isBiFuel) " (${vehicle.fuelName(k)})" else ""
+            out += Signal(
+                SignalKind.ODD_FILL, false,
+                "Странный расход$fuel: ${dec(o.value)} л/100 при обычных ${dec(o.usual)}",
+                FuelOutliers.hint(o),
+                "sig_odd_${o.recordId}",
+                o.fixRecordId,
+            )
         }
 
         // --- долив масла за последние 12 месяцев ---

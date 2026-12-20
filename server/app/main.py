@@ -18,7 +18,7 @@ from pydantic import BaseModel
 from . import cabinet, crashes, db, edits, masters, parts, telegram
 from .osm import FUELS, KINDS, SERVICES
 
-VERSION = "0.7.8"
+VERSION = "0.7.9"
 log = logging.getLogger("avtojournal")
 
 
@@ -527,6 +527,8 @@ async def phone_ask(x_device_id: str | None = Header(None), x_device_secret: str
 
 class ReminderIn(BaseModel):
     text: str
+    # месячная сводка: несколько строк, первая — заголовок
+    digest: bool = False
 
 
 @app.post("/v1/notify/reminder")
@@ -534,7 +536,7 @@ async def reminder_forward(body: ReminderIn, x_device_id: str | None = Header(No
     async with app.state.pool.acquire() as c:
         await _parts_dev(c, x_device_id, x_device_secret)
         try:
-            return await masters.forward_reminder(c, x_device_id, body.text)
+            return await masters.forward_reminder(c, x_device_id, body.text, digest=body.digest)
         except masters.MasterError as e:
             _merr(e)
 

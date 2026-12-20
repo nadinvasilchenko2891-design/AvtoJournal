@@ -124,6 +124,8 @@ fun VehicleDetailScreen(
     onMasters: () -> Unit = {},
     onOpenMaster: (Long) -> Unit = {},
     onOpenBooking: (Long) -> Unit = {},
+    onSettings: () -> Unit = {},
+    onTelegram: () -> Unit = {},
 ) {
     val container = LocalAppContainer.current
     val vm = appViewModel { VehicleDetailViewModel(it.repository, vehicleId) }
@@ -208,6 +210,10 @@ fun VehicleDetailScreen(
     }
     // отметки мастеров «Готово» и «рекомендовано мастером» — только если Telegram подключён
     val tgLinked by container.settings.tgName.collectAsStateWithLifecycle()
+    val tgEvery by container.settings.tgEveryDays.collectAsStateWithLifecycle()
+    val abUri by container.settings.autoBackupUri.collectAsStateWithLifecycle()
+    val cloudId by container.settings.cloudProviderId.collectAsStateWithLifecycle()
+    val stepsHidden by container.settings.firstStepsHidden.collectAsStateWithLifecycle()
     var toImport by remember { mutableStateOf<List<com.avtojournal.data.Booking>>(emptyList()) }
     var masterRecs by remember { mutableStateOf<List<com.avtojournal.data.MasterRec>>(emptyList()) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -312,6 +318,20 @@ fun VehicleDetailScreen(
                         onTank = { onEdit(PassportFocus.TANK) },
                         onSoon = { if (it == CarSection.STATS) statsPageName = Period.ALL.name; select(it) },
                         onComplaints = { planPageName = PlanPage.COMPLAINTS.name; select(CarSection.MAINTENANCE) },
+                        firstSteps = if (stepsHidden || records.isEmpty()) null else com.avtojournal.data.FirstStepsLogic.build(
+                            hasPlan = maintenance.isNotEmpty(), hasDocument = documents.isNotEmpty(),
+                            backupOn = abUri != null || cloudId != null || (tgLinked != null && tgEvery > 0),
+                            telegramOn = tgLinked != null,
+                        ),
+                        onFirstStep = { st ->
+                            when (st) {
+                                com.avtojournal.data.FirstStep.PLAN -> { planPageName = PlanPage.MAINTENANCE.name; select(CarSection.MAINTENANCE) }
+                                com.avtojournal.data.FirstStep.DOCUMENT -> onOpenDocument(null)
+                                com.avtojournal.data.FirstStep.BACKUP -> onSettings()
+                                com.avtojournal.data.FirstStep.TELEGRAM -> onTelegram()
+                            }
+                        },
+                        onHideFirstSteps = { container.settings.setFirstStepsHidden() },
                     )
                 }
                 CarSection.JOURNAL -> JournalTab(
