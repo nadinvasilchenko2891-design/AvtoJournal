@@ -1,6 +1,7 @@
 package com.avtojournal.ui.vehicle
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Arrangement
@@ -732,6 +733,7 @@ fun TireDialog(initial: TireSet, onSave: (TireSet) -> Unit, onDelete: (() -> Uni
 // ======================= Запчасти =======================
 
 @Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 fun PartsTab(
     parts: List<PartWithRecord>, currency: String, unit: String,
     onAskParts: (String?) -> Unit = {}, onOpenRequest: (Long) -> Unit = {},
@@ -739,6 +741,7 @@ fun PartsTab(
     onOpenRecord: (String) -> Unit,
 ) {
     val askEnabled by com.avtojournal.ui.LocalAppContainer.current.settings.partsEnabled.collectAsState()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
     val q = query.trim().lowercase()
     val t = now()
@@ -758,8 +761,7 @@ fun PartsTab(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
             if (query.isNotBlank()) {
-                Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    com.avtojournal.ui.PartSearchButton("", "", query.trim())
+                Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         if (filtered.isEmpty()) "в вашей истории не найдено" else "в вашей истории: ${filtered.size}",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -775,7 +777,11 @@ fun PartsTab(
             Row(
                 Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .clickable { onOpenRecord(part.recordId) }.padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp)
+                    .combinedClickable(
+                        onClick = { onOpenRecord(part.recordId) },
+                        onLongClick = { com.avtojournal.ui.copyPartArticle(ctx, part.name, part.brand, part.partNumber) },
+                        onLongClickLabel = "Скопировать артикул",
+                    ).padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)
             ) {
             val (pic, pcol) = com.avtojournal.ui.itemVisual(com.avtojournal.data.ItemKind.of(part.name + " " + part.brand, isPart = true))
             com.avtojournal.ui.IconTile(pic, pcol, 38.dp, Modifier.padding(top = 2.dp))
@@ -793,7 +799,7 @@ fun PartsTab(
                     listOfNotNull(
                         Fmt.date(p.recordDate),
                         p.recordOdometer?.let { "${Fmt.number(it)} $unit" },
-                        part.shop.ifBlank { null }?.let { "магазин: $it" },
+                        part.shop.ifBlank { null },
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -810,7 +816,6 @@ fun PartsTab(
             Column(horizontalAlignment = Alignment.End) {
                 part.price?.let { Text(Fmt.money(it, currency), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false) }
                 Row {
-                    com.avtojournal.ui.PartSearchButton(part.name, part.brand, part.partNumber, compact = true)
                     if (askEnabled) IconButton(onClick = { onAskParts(listOf(part.name, part.brand, part.partNumber).filter { it.isNotBlank() }.joinToString(" ")) }, modifier = Modifier.size(36.dp)) {
                         Icon(Icons.Filled.Storefront, "Спросить у магазинов", tint = com.avtojournal.ui.Palette.parts, modifier = Modifier.size(20.dp))
                     }

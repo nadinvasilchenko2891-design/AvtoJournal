@@ -6,6 +6,7 @@ import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -58,7 +59,8 @@ object PassportFocus {
  * Подпись сверху, значение под ней; «Изменить» открывает ту же раскладку с полями.
  */
 @Composable
-fun PassportTab(vehicle: Vehicle, parts: List<PartWithRecord>, unit: String, estimated: Int, onEdit: (focus: String?) -> Unit) {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+fun PassportTab(vehicle: Vehicle, parts: List<PartWithRecord>, unit: String, estimated: Int, onEdit: (focus: String?) -> Unit, onDelete: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     val container = LocalAppContainer.current
     val fields = Passport.decode(vehicle.passportJson)
@@ -147,15 +149,15 @@ fun PassportTab(vehicle: Vehicle, parts: List<PartWithRecord>, unit: String, est
         items(installed, key = { it.current.part.id }) { ip ->
             val p = ip.current.part
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp)
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+                    .combinedClickable(
+                        onClick = {},
+                        onLongClick = { com.avtojournal.ui.copyPartArticle(ctx, p.name, p.brand, p.partNumber) },
+                        onLongClickLabel = "Скопировать артикул",
+                    ).padding(12.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(p.name, fontWeight = FontWeight.SemiBold)
-                        partDetails(p.name, p.brand, p.partNumber)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                    }
-                    com.avtojournal.ui.PartSearchButton(p.name, p.brand, p.partNumber, compact = true)
-                }
+                Text(p.name, fontWeight = FontWeight.SemiBold)
+                partDetails(p.name, p.brand, p.partNumber)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                 Text(
                     listOfNotNull(
                         "с ${Fmt.date(ip.current.recordDate)}",
@@ -185,6 +187,14 @@ fun PassportTab(vehicle: Vehicle, parts: List<PartWithRecord>, unit: String, est
         if (vehicle.notes.isNotBlank()) {
             item(key = "notes") {
                 Block("Заметки") { Text(vehicle.notes, modifier = Modifier.padding(4.dp)) }
+            }
+        }
+        // удаление — в самом низу Паспорта, а не в быстром меню: случайно не нажмёшь (подтверждение — как раньше)
+        if (onDelete != null) {
+            item(key = "delete") {
+                androidx.compose.material3.TextButton(onClick = onDelete, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    Text("Удалить автомобиль", color = MaterialTheme.colorScheme.error)
+                }
             }
         }
     }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -366,7 +367,7 @@ fun VehicleDetailScreen(
                     SubTabs(PassportPage.entries.map { it.title }, page.ordinal) { passportPageName = PassportPage.entries[it].name }
                     Box(Modifier.weight(1f)) {
                         when (page) {
-                            PassportPage.DATA -> PassportTab(v, parts, unit, estimated, onEdit = onEdit)
+                            PassportPage.DATA -> PassportTab(v, parts, unit, estimated, onEdit = onEdit, onDelete = { confirmDelete = true })
                             PassportPage.PARTS -> PartsTab(parts, currency, unit, onAskParts = onAskParts, onOpenRequest = onOpenPartsRequest, vehicleId = vehicleId) { onOpenRecord(it) }
                             PassportPage.TIRES -> TiresTab(
                                 tires, estimated, unit,
@@ -424,23 +425,26 @@ fun VehicleDetailScreen(
                     MenuHeader("Сервис")
                     MenuRow(Icons.Filled.CarRepair, "Записаться к мастеру", tile = androidx.compose.ui.graphics.Color(0xFFF97316)) { menu = false; onMasters() }
                 }
+                // разделы — плитками по 3 в ряд (V26): всё меню помещается на один экран даже при крупном шрифте
                 val others = CarSection.entries.filter { it !in slots && it != CarSection.MENU }
-                others.groupBy { it.group }.forEach { (g, list) ->
-                    MenuHeader(g)
-                    list.forEach { s ->
-                        MenuRow(s.icon, s.full, tile = s.tint, sub = s.sub) {
-                            menu = false; select(s)
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    others.chunked(3).forEach { row ->
+                        Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            row.forEach { s -> MenuTile(s, Modifier.weight(1f).fillMaxHeight()) { menu = false; select(s) } }
+                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
                 }
-                MenuHeader("Продажа")
-                MenuRow(Icons.Filled.PictureAsPdf, "Отчёт для покупателя (PDF)") { menu = false; showReport = true }
-                MenuRow(Icons.Filled.SwapHoriz, "Передать историю новому владельцу") { menu = false; showTransfer = true }
-                HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                MenuHeader("Действия")
-                MenuRow(Icons.Filled.Speed, "Обновить пробег") { menu = false; showOdometer = true }
-                MenuRow(Icons.Filled.Dashboard, "Настроить нижнюю панель", accent = true) { menu = false; onNavSettings() }
-                MenuRow(Icons.Filled.Delete, "Удалить автомобиль", danger = true) { menu = false; confirmDelete = true }
+                // действия — одним списком; «Удалить автомобиль» теперь внизу Паспорта (случайно не нажмёшь)
+                Column(
+                    Modifier.padding(horizontal = 16.dp, vertical = 10.dp).clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                ) {
+                    MenuRow(Icons.Filled.Speed, "Обновить пробег") { menu = false; showOdometer = true }
+                    MenuRow(Icons.Filled.PictureAsPdf, "Отчёт для покупателя (PDF)") { menu = false; showReport = true }
+                    MenuRow(Icons.Filled.SwapHoriz, "Передать историю новому владельцу") { menu = false; showTransfer = true }
+                    MenuRow(Icons.Filled.Dashboard, "Настроить нижнюю панель", accent = true) { menu = false; onNavSettings() }
+                }
             }
         }
     }
@@ -521,6 +525,23 @@ private fun MenuHeader(text: String) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 24.dp, top = 6.dp, bottom = 2.dp),
     )
+}
+
+@Composable
+private fun MenuTile(s: CarSection, modifier: Modifier, onClick: () -> Unit) {
+    Column(
+        modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface)
+            .clickable(onClick = onClick).padding(horizontal = 4.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        com.avtojournal.ui.IconTile(s.icon, s.tint, 40.dp)
+        // одной строкой, при нехватке места шрифт уменьшается: «Статистика» не должна ломаться на «Статисти-ка»
+        com.avtojournal.ui.AutoSizeText(s.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, minSize = 10.sp)
+        s.sub?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
+    }
 }
 
 @Composable

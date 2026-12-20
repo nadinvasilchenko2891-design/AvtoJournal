@@ -1116,7 +1116,6 @@ private fun PartDialog(
                 OutlinedTextField(brand, { brand = it }, label = { Text("Производитель") }, singleLine = true)
                 SuggestionList(brand, brandSuggestions) { brand = it }
                 OutlinedTextField(number, { number = it }, label = { Text("Артикул") }, singleLine = true)
-                com.avtojournal.ui.PartSearchButton(name, brand, number)
                 PlaceField(
                     label = "Магазин", value = shop, kind = PlaceKind.SHOP, places = places, usage = usage,
                     onChange = { shop = it },

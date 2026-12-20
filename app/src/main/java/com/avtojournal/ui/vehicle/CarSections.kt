@@ -57,13 +57,13 @@ import androidx.compose.ui.unit.sp
  * Шины и Запчасти — вкладки Паспорта, Итоги месяца — вкладка Статистики, Осмотр/ДТП/Граница — вкладки «На дороге».
  */
 enum class CarSection(val title: String, val icon: ImageVector, val group: String, val full: String = title, val sub: String? = null) {
-    HOME("Главная", Icons.Filled.Home, "Машина"),
-    JOURNAL("Журнал", Icons.Filled.FormatListBulleted, "Машина"),
-    MAINTENANCE("План", Icons.Filled.CalendarMonth, "Машина"),
-    DOCUMENTS("Документы", Icons.Filled.Description, "Машина"),
+    HOME("Главная", Icons.Filled.Home, "Машина", sub = "что сделать"),
+    JOURNAL("Журнал", Icons.Filled.FormatListBulleted, "Машина", sub = "все записи"),
+    MAINTENANCE("План", Icons.Filled.CalendarMonth, "Машина", sub = "регламент, бюджет"),
+    DOCUMENTS("Документы", Icons.Filled.Description, "Машина", sub = "сроки"),
     PASSPORT("Паспорт", Icons.Filled.DirectionsCar, "Машина", "Паспорт автомобиля", "данные, запчасти, шины"),
     STATS("Статистика", Icons.Filled.BarChart, "Анализ", sub = "месяц, год, всё время"),
-    MAP("Карта", Icons.Filled.Map, "Дорога", "Карта: всё для машины рядом"),
+    MAP("Карта", Icons.Filled.Map, "Дорога", "Карта: всё для машины рядом", "АЗС, СТО рядом"),
     SITUATIONS("На дороге", Icons.Filled.ReportProblem, "Дорога", sub = "осмотр, ДТП, граница"),
     MENU("Меню", Icons.Filled.Menu, "");
 

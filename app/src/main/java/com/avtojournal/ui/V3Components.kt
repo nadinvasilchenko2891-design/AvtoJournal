@@ -423,3 +423,17 @@ fun PartSearchButton(name: String, brand: String, number: String, compact: Boole
         }
     }
 }
+
+
+/**
+ * Скопировать артикул запчасти (долгое нажатие на строку): «Contitech 6PK1153».
+ * Дальше человек вставляет его в любой магазин или приложение. Без артикула — название.
+ */
+fun copyPartArticle(ctx: android.content.Context, name: String, brand: String, number: String) {
+    val text = (if (number.isNotBlank()) listOf(brand, number) else listOf(brand, name))
+        .map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(" ")
+    if (text.isBlank()) return
+    val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+    cm.setPrimaryClip(android.content.ClipData.newPlainText("Артикул", text))
+    android.widget.Toast.makeText(ctx, if (number.isNotBlank()) "Артикул скопирован: $text" else "Скопировано: $text", android.widget.Toast.LENGTH_SHORT).show()
+}

@@ -160,7 +160,7 @@ class BigFontTest {
 
         click("Ещё"); check("меню"); shot("меню"); click("Документы", last = true); checkScreen("документы")
 
-        fromMenu("Паспорт автомобиля"); click("Данные"); checkScreen("паспорт_данные")
+        fromMenu("Паспорт"); click("Данные"); checkScreen("паспорт_данные")
         click("Запчасти"); checkScreen("паспорт_запчасти")
         click("Шины"); checkScreen("паспорт_шины")
 
