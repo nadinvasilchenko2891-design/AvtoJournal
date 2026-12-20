@@ -29,6 +29,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,6 +61,7 @@ import com.avtojournal.ui.monthIn
 import com.avtojournal.ui.StatusChip
 import com.avtojournal.ui.StatusColors
 import com.avtojournal.ui.LocalAppContainer
+import kotlinx.coroutines.launch
 import com.avtojournal.ui.appViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -160,6 +162,24 @@ class GarageViewModel(repo: CarRepository, private val unit: () -> String) : Vie
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VehicleListScreen(onOpen: (String) -> Unit, onAdd: () -> Unit, onSettings: () -> Unit, onQuickStart: () -> Unit = {}) {
+    val demoCtx = androidx.compose.ui.platform.LocalContext.current
+    val demoContainer = LocalAppContainer.current
+    val demoScope = androidx.compose.runtime.rememberCoroutineScope()
+    var demoBusy by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val openDemo: () -> Unit = {
+        if (!demoBusy) {
+            demoBusy = true
+            demoScope.launch {
+                val ok = runCatching { com.avtojournal.backup.DemoCar.load(demoCtx, demoContainer.backup) }.isSuccess
+                demoBusy = false
+                android.widget.Toast.makeText(
+                    demoCtx,
+                    if (ok) "Демо-машина добавлена. Удалить её можно в Паспорте → Данные" else "Не удалось открыть демо",
+                    android.widget.Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
     val container = LocalAppContainer.current
     val vm = appViewModel { c -> GarageViewModel(c.repository) { c.settings.distanceUnit.value } }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -216,7 +236,7 @@ fun VehicleListScreen(onOpen: (String) -> Unit, onAdd: () -> Unit, onSettings: (
                     }
                 }
             } else {
-                item { EmptyGarage(onQuickStart) }
+                item { EmptyGarage(onQuickStart, openDemo, demoBusy) }
             }
             items(st.items, key = { it.vehicle.id }) { item ->
                 GarageCard(item, container.photos, currency, unit) { onOpen(item.vehicle.id) }
@@ -229,7 +249,7 @@ fun VehicleListScreen(onOpen: (String) -> Unit, onAdd: () -> Unit, onSettings: (
 }
 
 @Composable
-private fun EmptyGarage(onQuickStart: () -> Unit) {
+private fun EmptyGarage(onQuickStart: () -> Unit, onDemo: () -> Unit = {}, demoBusy: Boolean = false) {
     Column(
         Modifier.fillMaxWidth().padding(vertical = 48.dp, horizontal = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -246,6 +266,15 @@ private fun EmptyGarage(onQuickStart: () -> Unit) {
         )
         Spacer(Modifier.height(16.dp))
         androidx.compose.material3.Button(onClick = onQuickStart) { Text("Быстрый старт: 3 шага") }
+        Spacer(Modifier.height(8.dp))
+        androidx.compose.material3.OutlinedButton(onClick = onDemo, enabled = !demoBusy) {
+            Text(if (demoBusy) "Загружаю демо…" else "Посмотреть на демо-машине")
+        }
+        Text(
+            "Заполненный журнал для примера — потом его можно удалить.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp),
+        )
     }
 }
 

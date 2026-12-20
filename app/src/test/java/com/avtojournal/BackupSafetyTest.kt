@@ -95,4 +95,16 @@ class BackupSafetyTest {
         assertTrue(Tombstones.shouldDeleteLocal(m["a"]!!, 90))
         assertFalse(Tombstones.shouldDeleteLocal(m["a"]!!, 150))
     }
+
+    @Test
+    fun demo_datesShiftedToToday() {
+        val src = """{"exportedAt":1796637600000,"records":[{"date":1796551200000,"odometer":120000,"cost":1500.5,"note":"1796551200000"}]}"""
+        val out = com.avtojournal.backup.DemoCar.shiftJson(src, 1800000000000)
+        val delta = 1800000000000 - 1796637600000
+        assertTrue(out, out.contains("\"exportedAt\":1800000000000"))
+        assertTrue(out, out.contains("\"date\":${1796551200000 + delta}"))
+        assertTrue(out.contains("\"odometer\":120000"))
+        assertTrue(out.contains("1500.5"))
+        assertTrue("строки не трогаем", out.contains("\"note\":\"1796551200000\""))
+    }
 }

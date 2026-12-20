@@ -4,11 +4,26 @@ set -u
 APP=app/build/outputs/apk/debug/app-debug.apk
 TEST=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 
+# эмулятор иногда отвечает не сразу — ждём полной загрузки и даём ему «успокоиться»
+adb wait-for-device
+for i in $(seq 1 60); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break; sleep 2; done
+sleep 10
+
 adb install -r "$APP"
 adb install -r "$TEST"
 adb logcat -c || true
 
 adb shell am instrument -w -e notClass com.avtojournal.BigFontTest com.avtojournal.app.test/androidx.test.runner.AndroidJUnitRunner | tee instrument.txt
+
+# один повтор с чистого листа: настоящая ошибка повторится, а сбой медленного эмулятора — нет
+if grep -q "FAILURES!!!" instrument.txt || ! grep -q "^OK (" instrument.txt; then
+  echo "::warning::Робот не прошёл с первой попытки — повторяю один раз с чистыми данными"
+  cp instrument.txt instrument-try1.txt
+  adb shell pm clear com.avtojournal.app >/dev/null 2>&1 || true
+  sleep 5
+  adb shell am instrument -w -e notClass com.avtojournal.BigFontTest com.avtojournal.app.test/androidx.test.runner.AndroidJUnitRunner | tee instrument.txt
+  if grep -q "^OK (" instrument.txt; then echo "::warning::Робот прошёл со ВТОРОЙ попытки — первая: instrument-try1.txt"; fi
+fi
 
 # --- крупный шрифт (как на телефонах с увеличенным текстом): отдельный прогон BigFontTest ---
 adb shell settings put system font_scale 1.3
@@ -21,7 +36,7 @@ mkdir -p test-output
 adb exec-out run-as com.avtojournal.app tar cf - files/test-output > test-output/shots.tar 2>/dev/null || true
 tar xf test-output/shots.tar -C test-output 2>/dev/null && rm -f test-output/shots.tar || true
 adb logcat -d -v time AndroidRuntime:E TestRunner:I UiFlowTest:W '*:S' > test-output/logcat.txt || true
-cp instrument.txt instrument-bigfont.txt test-output/ || true
+cp instrument.txt instrument-bigfont.txt instrument-try1.txt test-output/ 2>/dev/null || true
 ls -la test-output test-output/files/test-output 2>/dev/null || true
 if [ -f test-output/files/test-output/bigfont-report.txt ]; then
   echo "===== BIG FONT REPORT ====="

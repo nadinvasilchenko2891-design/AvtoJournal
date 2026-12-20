@@ -77,7 +77,7 @@ class UiFlowTest {
         return this
     }
 
-    private fun waitFor(text: String, substring: Boolean = false, timeout: Long = 10_000) {
+    private fun waitFor(text: String, substring: Boolean = false, timeout: Long = 20_000) {
         rule.waitUntil(timeout) {
             rule.onAllNodes(hasText(text, substring = substring) or hasContentDescription(text, substring = substring))
                 .fetchSemanticsNodes().isNotEmpty()
@@ -88,7 +88,7 @@ class UiFlowTest {
         waitFor(text, substring)
         val m = (hasText(text, substring = substring) or hasContentDescription(text, substring = substring)) and hasClickAction()
         // экран мог ещё переключаться (уходит форма, приходит список) — ждём кликабельный узел и повторяем
-        rule.waitUntil(10_000) { rule.onAllNodes(m).fetchSemanticsNodes().size == 1 }
+        rule.waitUntil(20_000) { rule.onAllNodes(m).fetchSemanticsNodes().size == 1 }
         var last: Throwable? = null
         repeat(3) {
             try {
@@ -123,7 +123,8 @@ class UiFlowTest {
     }
 
     private fun type(label: String, text: String) {
-        rule.waitUntil(10_000) {
+        // 20 с: на медленном эмуляторе CI поле иногда появляется дольше 10 с (ложные падения 20.12)
+        rule.waitUntil(20_000) {
             rule.onAllNodes(hasSetTextAction() and hasText(label)).fetchSemanticsNodes().isNotEmpty()
         }
         val node = rule.onNode(hasSetTextAction() and hasText(label)).scrollSafe()
