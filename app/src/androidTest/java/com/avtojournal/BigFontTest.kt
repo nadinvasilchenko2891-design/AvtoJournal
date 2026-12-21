@@ -173,6 +173,23 @@ class BigFontTest {
         click("ДТП"); checkScreen("на_дороге_дтп")
         click("Граница"); checkScreen("на_дороге_граница")
 
+        // ---- обучение (V28): список тем и каждый шаг каждой темы (кроме знакомства — оно ведёт к новой машине) ----
+        click("?"); waitFor("Что умеет АвтоЖурнал"); check("темы"); shot("темы")
+        click(com.avtojournal.ui.tour.Guides.fuel.title)
+        var first = true
+        for (t in com.avtojournal.ui.tour.Guides.all.drop(1)) {
+            if (!first) { click("?"); waitFor("Что умеет АвтоЖурнал"); click(t.title) }
+            first = false
+            val n = t.steps.size
+            for (i in 1..n) {
+                waitFor("${t.label} · шаг $i из $n")
+                Thread.sleep(500)
+                check("тема_${t.id}_$i")
+                if (i == 1) shot("тема_${t.id}")
+                click(if (i == n) t.finishLabel else "Дальше")
+            }
+        }
+
         val report = buildString {
             append("Крупный шрифт: fontScale=$scale\n\n")
             append("РАЗОРВАННЫЕ СЛОВА (ошибка): ${broken.size}\n")

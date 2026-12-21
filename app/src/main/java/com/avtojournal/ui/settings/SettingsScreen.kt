@@ -1,5 +1,6 @@
 package com.avtojournal.ui.settings
 
+import com.avtojournal.ui.tour.tourTarget
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -306,15 +307,15 @@ fun SettingsScreen(onBack: () -> Unit, onDirectories: () -> Unit = {}, onTelegra
             GroupCard {
                 val tgName by c.settings.tgName.collectAsStateWithLifecycle()
                 val tgEvery by c.settings.tgEveryDays.collectAsStateWithLifecycle()
-                SettingRow(
+                Box(Modifier.tourTarget("set_tg")) { SettingRow(
                     Icons.Filled.Send, "Копия в Telegram",
                     if (tgName == null) "не подключено — подключить" else "подключено · $tgName · " + when (tgEvery) {
                         1 -> "каждый день"; 7 -> "раз в неделю"; 14 -> "раз в 2 недели"; 30 -> "раз в месяц"; else -> "каждые $tgEvery дн."
                     },
                     color = Color(0xFF229ED9),
                     ok = tgName != null, onClick = onTelegram,
-                )
-                SettingFold(Icons.Filled.FileDownload, "Файл копии", "выгрузить, отправить, загрузить", Color(0xFFF59E0B)) {
+                ) }
+                Box(Modifier.tourTarget("set_file")) { SettingFold(Icons.Filled.FileDownload, "Файл копии", "выгрузить, отправить, загрузить", Color(0xFFF59E0B)) {
                     Text(
                         "Все автомобили, записи, фото, файлы и справочники — в один .zip-файл. " +
                             "Перенесите его на другой телефон и нажмите «Загрузить из файла».",
@@ -345,9 +346,9 @@ fun SettingsScreen(onBack: () -> Unit, onDirectories: () -> Unit = {}, onTelegra
                         }
                         TextButton(onClick = { showBackupPass = true }) { Text(if (passOn) "Изменить" else "Задать") }
                     }
-                }
+                } }
                 val folder = backupUri
-                SettingFold(
+                Box(Modifier.tourTarget("set_folder")) { SettingFold(
                     Icons.Filled.FolderOpen, "Автокопия в папку",
                     if (folder == null) "выключена" else "каждые $backupDays дн." + (if (lastAuto > 0) " · последняя ${Fmt.date(lastAuto)}" else ""),
                     Color(0xFF0D9488),
@@ -374,7 +375,7 @@ fun SettingsScreen(onBack: () -> Unit, onDirectories: () -> Unit = {}, onTelegra
                         }
                         TextButton(onClick = { vm.disableAutoBackup(context) }) { Text("Выключить автокопии", color = MaterialTheme.colorScheme.error) }
                     }
-                }
+                } }
                 val active = c.cloud.providers.firstOrNull { it.id == providerId }
                 SettingFold(Icons.Filled.CloudUpload, "Облако", active?.title ?: "отключено", Color(0xFF0EA5E9)) {
                     ProviderOption(title = "Отключено", subtitle = "Данные хранятся только на телефоне", selected = providerId == null) {

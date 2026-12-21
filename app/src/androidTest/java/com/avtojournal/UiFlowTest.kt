@@ -335,6 +335,29 @@ class UiFlowTest {
         org.junit.Assert.assertTrue("plan" in app.container.settings.guideDone)
     }
 
+    /** V28: все остальные темы проходятся до конца (Настройки, разделы, карта) и отмечаются изученными. */
+    @Test
+    fun demoAllTopics() = dumpOnFailure {
+        val app = ctx.applicationContext as AvtoApp
+        click("Сначала посмотреть пример")
+        waitFor("Шаг 1 из 6", timeout = 30_000)
+        click("Пропустить")
+        val rest = com.avtojournal.ui.tour.Guides.all.drop(3)
+        for (t in rest) {
+            click("?")
+            click(t.title)
+            val n = t.steps.size
+            for (i in 1..n) {
+                waitFor("${t.label} · шаг $i из $n", timeout = 30_000)
+                if (i == 1) shot("topic_${t.id}")
+                click(if (i == n) t.finishLabel else "Дальше")
+            }
+            waitFor("Это пример — данные ненастоящие", timeout = 30_000)
+        }
+        val done = app.container.settings.guideDone
+        rest.forEach { org.junit.Assert.assertTrue(it.id, it.id in done) }
+    }
+
     @Test
     fun fullUserJourney() = dumpOnFailure {
         // 1. Пустой гараж

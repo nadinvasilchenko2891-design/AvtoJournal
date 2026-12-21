@@ -122,7 +122,7 @@ fun StatsTab(
         }
 
         // ---- По месяцам ----
-        StatCard {
+        Box(Modifier.tourTarget("stats_12m")) { StatCard {
             Text("Расходы за 12 месяцев", style = MaterialTheme.typography.titleSmall)
             Spacer(Modifier.height(8.dp))
             val fmt = remember { SimpleDateFormat("LLL", Locale("ru")) }
@@ -140,7 +140,7 @@ fun StatsTab(
                 },
                 currency = currency,
             )
-        }
+        } }
 
         // ---- По категориям ----
         StatCard {

@@ -1,5 +1,6 @@
 package com.avtojournal.ui.vehicle
 
+import com.avtojournal.ui.tour.tourTarget
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -103,7 +104,7 @@ fun InspectionTab(records: List<CarRecord>, onSave: (checked: Int, problems: Lis
             progress = { marks.size / Inspection.items.size.toFloat() },
             modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
         )
-        Text("Проверено ${marks.size} из ${Inspection.items.size}", style = MaterialTheme.typography.labelLarge)
+        Text("Проверено ${marks.size} из ${Inspection.items.size}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.tourTarget("insp_top"))
         Inspection.items.forEach { item ->
             val m = marks[item.key]
             Column(
@@ -181,7 +182,7 @@ fun AccidentTab(documents: List<CarDocument>, onSave: (AccidentForm, List<String
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(16.dp)) {
         // ---- экстренные звонки ----
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.errorContainer).padding(12.dp)
+            Modifier.fillMaxWidth().tourTarget("acc_sos").clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.errorContainer).padding(12.dp)
         ) {
             Text("Есть пострадавшие или опасность — сразу звоните", color = MaterialTheme.colorScheme.onErrorContainer, fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
@@ -312,7 +313,7 @@ fun BorderTab(vehicleId: String, documents: List<CarDocument>, onAddDocument: ()
         DateTimeRow(until, { until = it; persist() }, showTime = false)
         val done = checked.size
         LinearProgressIndicator(progress = { done / Border.items.size.toFloat() }, modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp))
-        Text("Готово $done из ${Border.items.size}", style = MaterialTheme.typography.labelLarge)
+        Text("Готово $done из ${Border.items.size}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.tourTarget("border_top"))
 
         status.forEach { st ->
             val key = st.item.key

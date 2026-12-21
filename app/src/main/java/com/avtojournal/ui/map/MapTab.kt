@@ -1,5 +1,6 @@
 package com.avtojournal.ui.map
 
+import com.avtojournal.ui.tour.tourTarget
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -263,7 +264,7 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
     Column(Modifier.fillMaxSize()) {
         // ---------- фильтры по видам ----------
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().tourTarget("map_kinds").horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             FilterChip(selected = kind == null, onClick = { kind = null }, label = { Text("Все") })
@@ -317,7 +318,7 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
                             else -> Toast.makeText(ctx, "Местоположение пока неизвестно — подержите палец на нужной точке карты", Toast.LENGTH_LONG).show()
                         }
                     },
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 68.dp),
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 68.dp).tourTarget("map_add"),
                 ) { Icon(Icons.Filled.Add, "Добавить место") }
                 Surface(
                     Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 12.dp, end = 72.dp), shape = RoundedCornerShape(12.dp),
@@ -341,7 +342,7 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
                 }
             }
             Surface(
-                Modifier.align(Alignment.TopEnd).padding(10.dp).clip(RoundedCornerShape(10.dp)).clickable { listMode = !listMode },
+                Modifier.align(Alignment.TopEnd).padding(10.dp).tourTarget("map_list").clip(RoundedCornerShape(10.dp)).clickable { listMode = !listMode },
                 shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 3.dp,
             ) {
                 Text(

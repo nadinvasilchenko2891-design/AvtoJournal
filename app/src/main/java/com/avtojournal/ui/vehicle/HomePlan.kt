@@ -763,7 +763,7 @@ fun MonthTab(build: (Int) -> MonthSummary, vehicle: Vehicle, currency: String, u
     var offset by rememberSaveable { mutableIntStateOf(0) }
     val m = remember(offset, build) { build(offset) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.tourTarget("month_head"), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { offset-- }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Предыдущий месяц") }
             Text(Fmt.month(m.start), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
             IconButton(onClick = { if (offset < 0) offset++ }, enabled = offset < 0) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Следующий месяц") }

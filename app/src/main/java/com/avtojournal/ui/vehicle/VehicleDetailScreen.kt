@@ -224,6 +224,7 @@ fun VehicleDetailScreen(
                 CarSection.MAINTENANCE -> planPageName = pg
                 CarSection.PASSPORT -> passportPageName = pg
                 CarSection.STATS -> statsPageName = pg
+                CarSection.SITUATIONS -> situationPageName = pg
                 else -> {}
             }
         }

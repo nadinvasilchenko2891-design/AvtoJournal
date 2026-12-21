@@ -108,15 +108,23 @@ fun AppNavHost(
     LaunchedEffect(G.topic, G.step) {
         val st = G.current
         val vid = G.vehicleId
-        val onRecord = nav.currentDestination?.route == Routes.RECORD_EDIT
+        val route = nav.currentDestination?.route
+        val opened = route == Routes.RECORD_EDIT || route == Routes.SETTINGS
         val want = st?.screen?.takeIf { it != com.avtojournal.ui.tour.GuideScreen.CAR }
         if (want == null) {
-            // шаг на экране машины (или экскурсия закончилась) — закрыть запись, которую открыли сами
-            if (G.openedRecord && onRecord) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) { nav.popBackStack() }
+            // шаг на экране машины (или экскурсия закончилась) — закрыть экран, который открыли сами
+            if (G.openedRecord && opened) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) { nav.popBackStack() }
             G.openedRecord = false
             return@LaunchedEffect
         }
-        if (onRecord || vid == null) return@LaunchedEffect
+        if (want == com.avtojournal.ui.tour.GuideScreen.SETTINGS) {
+            if (route != Routes.SETTINGS) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                G.openedRecord = true
+                nav.navigate(Routes.SETTINGS) { launchSingleTop = true }
+            }
+            return@LaunchedEffect
+        }
+        if (route == Routes.RECORD_EDIT || vid == null) return@LaunchedEffect
         val rid = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val recs = container.repository.getRecords(vid).sortedByDescending { it.date }
             when (want) {

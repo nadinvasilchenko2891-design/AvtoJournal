@@ -3,6 +3,7 @@ package com.avtojournal.ui.tour
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.background
@@ -68,7 +69,7 @@ object TourRects {
 }
 
 /** Где в приложении показывается шаг: экран машины или открытая запись примера. */
-enum class GuideScreen { CAR, RECORD_FUEL, RECORD_SERVICE }
+enum class GuideScreen { CAR, RECORD_FUEL, RECORD_SERVICE, SETTINGS }
 
 /**
  * Шаг экскурсии: [key] — помеченное место (null — подпись по центру), [section]/[page] — какой раздел машины
@@ -141,7 +142,65 @@ object Guides {
             TourStep(null, "Напомним заранее", "За 7 дней до срока — уведомлением на телефоне и в Telegram, если он подключён. У примера напоминаний нет.", "MAINTENANCE", "MAINTENANCE"),
         ),
     )
-    val all = listOf(intro, fuel, plan)
+    val docs = GuideTopic(
+        "docs", "Документы и сроки", "Документы",
+        listOf(
+            TourStep("doc_first", "Документы по срокам", "Сверху — у которых срок ближе. Крупно — что это, мелко — номер и до какого числа. Скоро истекает — жёлтым, истёк — красным.", "DOCUMENTS"),
+            TourStep(null, "Добавить документ", "Кнопка — внизу списка. Сфотографируйте полис: фото всегда под рукой, даже без интернета.", "DOCUMENTS"),
+            TourStep(null, "Напомним заранее", "За 14 дней до конца срока — уведомлением и в Telegram. Число дней меняется в самом документе: «Напомнить заранее за».", "DOCUMENTS"),
+        ),
+    )
+    val parts = GuideTopic(
+        "parts", "Запчасти и артикулы", "Запчасти",
+        listOf(
+            TourStep("parts_search", "Поиск по истории", "Артикул или название — найдёт по всем записям этой машины.", "PASSPORT", "PARTS"),
+            TourStep("part_first", "Что, где и почём", "Название, марка, артикул, когда и на каком пробеге поставили, сколько стоило. Подержите палец — артикул скопируется. Нажмите — откроется запись.", "PASSPORT", "PARTS"),
+            TourStep(null, "Откуда берутся", "Запчасти вписываются в записи ТО и ремонта — блок «Запчасти». Укажите гарантию — напомним за 14 дней до конца.", "PASSPORT", "PARTS"),
+        ),
+    )
+    val money = GuideTopic(
+        "money", "Куда уходят деньги", "Деньги",
+        listOf(
+            TourStep("month_head", "Каждый месяц", "Стрелками листайте месяцы. Видно, сколько потратили, из чего сложилось и больше или меньше, чем в прошлом месяце.", "STATS", "MONTH"),
+            TourStep("stats_12m", "Год столбиками", "Расходы за 12 месяцев. Цвет показывает, на что ушли деньги.", "STATS", "ALL"),
+            TourStep("stats_km", "Цена 1 км", "Честная цифра: все траты на машину, делённые на пробег. Рядом — только топливо.", "STATS", "ALL"),
+            TourStep(null, "И ещё", "Ниже — по категориям, по годам, по местам и по способу оплаты. Сводку за месяц пришлём и в Telegram 1–3 числа.", "STATS", "ALL"),
+        ),
+    )
+    val copies = GuideTopic(
+        "copies", "Копия и новый телефон", "Копии",
+        listOf(
+            TourStep("set_file", "Файл копии", "Весь журнал одним файлом: машины, записи, фото, документы. Выгрузите или отправьте себе в Telegram или на почту.", screen = GuideScreen.SETTINGS),
+            TourStep("set_folder", "Автокопия в папку", "Приложение само сохраняет копию раз в несколько дней. Выберите папку Google Диска — копия будет и вне телефона.", screen = GuideScreen.SETTINGS),
+            TourStep("set_file", "Пароль на копию", "Внутри «Файл копии». Защищает все копии: файл, папку, облако и Telegram. Не забудьте пароль — без него копию не открыть.", screen = GuideScreen.SETTINGS),
+            TourStep(null, "Новый телефон", "Поставьте АвтоЖурнал → Настройки → «Файл копии» → «Загрузить из файла» → «Заменить всё». Журнал вернётся. Настройки и Telegram подключите заново.", screen = GuideScreen.SETTINGS),
+        ),
+    )
+    val telegram = GuideTopic(
+        "telegram", "Telegram: напоминания и сводка", "Telegram",
+        listOf(
+            TourStep("set_tg", "Подключить один раз", "Нажмите здесь, а в Telegram — «Старт» у бота @AvtoJournal_bot.", screen = GuideScreen.SETTINGS),
+            TourStep(null, "Что будет приходить", "Копия журнала по расписанию. Напоминания о ТО и документах — дублем: доходят, даже если телефон спрятал уведомление. 1–3 числа — сводка за месяц.", screen = GuideScreen.SETTINGS),
+            TourStep(null, "Всё настраивается", "Что присылать — выбирается здесь же, в Настройках, после подключения. Отключить можно в любой момент.", screen = GuideScreen.SETTINGS),
+        ),
+    )
+    val road = GuideTopic(
+        "road", "На дороге: осмотр, ДТП, граница", "На дороге",
+        listOf(
+            TourStep("insp_top", "Осмотр перед поездкой", "Пройдите по списку: «Норма» или «Проблема». Проблемы можно сразу добавить в жалобы мастеру.", "SITUATIONS", "INSPECTION"),
+            TourStep("acc_sos", "ДТП", "Сверху — звонок 112, 103, 102 одним нажатием. Ниже — что делать по шагам, фото, номер полиса из Документов и когда можно европротокол.", "SITUATIONS", "ACCIDENT"),
+            TourStep("border_top", "Граница", "Список того, что взять, с галочками и дата возврата. Документы из раздела «Документы» проверяются по срокам сами.", "SITUATIONS", "BORDER"),
+        ),
+    )
+    val map = GuideTopic(
+        "map", "Карта: АЗС и СТО", "Карта",
+        listOf(
+            TourStep("map_kinds", "Что рядом", "АЗС, СТО, шиномонтаж, мойки. Выберите вид — останутся только они.", "MAP"),
+            TourStep("map_list", "Списком", "Те же места строкой — ближние сверху. Для АЗС — фильтр по топливу, видно ваши чеки: где заправлялись и почём.", "MAP"),
+            TourStep("map_add", "Нет места или ошибка?", "Подержите палец на карте — добавить место. В карточке места — «Исправить». Остальные увидят после проверки.", "MAP"),
+        ),
+    )
+    val all = listOf(intro, fuel, plan, docs, parts, money, copies, telegram, road, map)
 }
 
 /** «1 шаг», «4 шага», «6 шагов». */
@@ -156,7 +215,7 @@ fun stepsWord(n: Int): String = when {
 @Composable
 fun TopicsSheet(done: Set<String>, onPick: (GuideTopic) -> Unit, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
+        Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
             Text("Что умеет АвтоЖурнал", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("Короткие экскурсии на примере. Выберите любую.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             val n = Guides.all.count { it.id in done }
@@ -177,8 +236,6 @@ fun TopicsSheet(done: Set<String>, onPick: (GuideTopic) -> Unit, onDismiss: () -
                         color = if (t.id in done) Color(0xFF1B7F3B) else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Text("Скоро: документы, запчасти, статистика, копии, Telegram.", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
         }
     }
 }
