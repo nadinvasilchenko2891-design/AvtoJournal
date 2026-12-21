@@ -6,7 +6,9 @@
 Результат — обычный файл резервной копии (.zip): Настройки → «Файл копии» → «Загрузить из файла» → «Объединить».
 В приложение НЕ входит. Для робота — отдельный gen_demo.py (там проверяются точные числа).
 
-Запуск: python3 tools/demo/gen_year.py <папка> [ГГГГ-ММ-ДД — «сегодня», по умолчанию 2026-12-21]
+Запуск: python3 tools/demo/gen_year.py <папка> [ГГГГ-ММ-ДД — «сегодня», по умолчанию 2026-12-21] [--long] [--photos]
+  --long   — два года (все 13 видов записей в каждом году; удобно для статистики «по годам»)
+  --photos — фото почти к каждой записи (чек к каждой заправке, фото шин, долива, осмотра, мойки)
 """
 import io
 import json
@@ -23,7 +25,11 @@ KYIV = timezone(timedelta(hours=2))
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 FONT_B = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 FONT_M = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
-NOW = datetime(*map(int, (sys.argv[2] if len(sys.argv) > 2 else "2026-12-21").split("-")), 12, 0, tzinfo=KYIV)
+FLAGS = {a for a in sys.argv[1:] if a.startswith("--")}
+ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
+LONG = "--long" in FLAGS
+PHOTOS = "--photos" in FLAGS
+NOW = datetime(*map(int, (ARGS[1] if len(ARGS) > 1 else "2026-12-21").split("-")), 12, 0, tzinfo=KYIV)
 
 
 def ms(dt):
@@ -191,7 +197,7 @@ def work_order(no, date, odo, works, parts, total):
 
 # ---------------------------------------------------------------- данные
 V = nid()
-created0 = d("2025-12-20", 18)
+created0 = d("2024-12-18", 18) if LONG else d("2025-12-20", 18)
 
 
 def stamp(dt, late_days=0):
@@ -331,12 +337,12 @@ mitem("extinguisher", "Заменить огнетушитель (срок вы�
 
 # ---------------- заправки: от пробега 168 200 до ~197 900
 odo = 168200
-dt = d("2025-12-20", 8, 30)
+dt = d("2024-12-20", 8, 30) if LONG else d("2025-12-20", 8, 30)
 fuel_places = ["OKKO Измаил", "WOG Измаил"]
 price = 52.4
 fills = 0
 end = d("2026-12-19")
-romania_trips = {d("2026-07-18").date(), d("2026-12-14").date()}
+romania_trips = {d("2026-07-18").date(), d("2026-12-14").date()} | ({d("2025-07-19").date()} if LONG else set())
 while dt < end:
     step_days = random.randint(12, 17)
     km = random.randint(620, 780)
@@ -352,7 +358,7 @@ while dt < end:
     near_trip = any(abs((dt.date() - t).days) <= 9 for t in romania_trips)
     if near_trip and "Rompetrol" not in [r["place"] for r in records[-3:]]:
         ron = round(random.uniform(7.1, 7.5), 2)
-        rate = 9.25 if dt.month < 10 else 9.4
+        rate = 9.05 if dt.year == 2025 else (9.25 if dt.month < 10 else 9.4)
         orig = round(liters * ron, 2)
         r = add_record("FUEL", "Заправка", dt, odo, orig * rate, "Rompetrol Galați", liters=liters,
                        currency="RON", amountOriginal=orig, rate=rate, paymentMethod="Карта")
@@ -370,7 +376,7 @@ while dt < end:
         total = round(liters2 * price, 2)
         odo -= km // 2
     r = add_record("FUEL", title, dt, odo, total, fuel_places[fills % 2], **kw)
-    if fills % 5 == 0:
+    if PHOTOS or fills % 5 == 0:
         add_photo(r, fuel_receipt(fuel_places[fills % 2].split()[0], kw["liters"], price, total, dt))
 
 LAST_ODO = odo
@@ -388,6 +394,77 @@ def odo_at(date):
     k = (t - a["date"]) / max(1, b["date"] - a["date"])
     return int(a["odometer"] + k * (b["odometer"] - a["odometer"]))
 
+
+# ---------------- (--long) первый год: все виды записей ещё раз, чтобы «по годам» было что сравнить
+if LONG:
+    dt = d("2025-02-15", 10)
+    o = odo_at(dt)
+    r = add_record("SERVICE", "ТО: масло, масляный и салонный фильтры", dt, o, 500 + 2050 + 360 + 590, "Автосервис «Мотор»",
+                   laborCost=500.0, paymentMethod="Карта", notes="Сразу после покупки — сменил всё по маслу.")
+    add_part(r, "Моторное масло", "Castrol EDGE 5W-30 LL", "15669E", "Автозапчасти «Деталь»", 2050.0, 4.5)
+    add_part(r, "Масляный фильтр", "MANN", "HU 7020 z", "Автозапчасти «Деталь»", 360.0, 1)
+    add_part(r, "Салонный фильтр", "MANN", "CUK 26 010", "Автозапчасти «Деталь»", 590.0, 1)
+    done(r, "oil", "cabin")
+    add_photo(r, work_order(1188, dt, o, [("Замена масла и фильтров", 500)], [("Castrol EDGE 5W-30 LL, 4,5 л", 2050), ("MANN HU 7020 z", 360), ("MANN CUK 26 010", 590)], 3500))
+    for s_, l_ in [("2025-03-15", "Мойка"), ("2025-06-07", "Мойка"), ("2025-08-30", "Мойка + химчистка салона"), ("2025-11-22", "Мойка")]:
+        dt = d(s_, 14)
+        r = add_record("WASH", l_, dt, odo_at(dt), 1200 if "химчистка" in l_ else random.choice([250, 300]), "Мойка «Блеск»", paymentMethod="Наличные")
+        if PHOTOS:
+            add_photo(r, scene("Чистая машина", (70, 130, 180), (30, 60, 100)))
+    dt = d("2025-03-01", 12)
+    r = add_record("INSURANCE", "ОСАГО на год", dt, odo_at(dt), 2240, "", paymentMethod="Карта")
+    add_photo(r, receipt("Страховая «Арсенал»", [("ОСЦПВ, 1 рік", 2240)], 2240, dt))
+    for s_, title_ in [("2025-04-12", "Переобувка на лето"), ("2025-11-15", "Переобувка на зиму")]:
+        dt = d(s_, 9, 30)
+        r = add_record("TIRES", title_, dt, odo_at(dt), 750, "Шиномонтаж «Колесо»", laborCost=750.0, paymentMethod="Наличные")
+        if PHOTOS:
+            add_photo(r, scene(title_, (60, 60, 70), (20, 20, 25)))
+    dt = d("2025-05-10", 15)
+    r = add_record("DIAG", "Диагностика: загорелся ABS", dt, odo_at(dt), 350, "Диагностика «Сканер»",
+                   notes="Датчик ABS переднего правого — грязь на кольце, почистили.", laborCost=350.0,
+                   diagSystem="ABS", diagTool="VCDS", paymentMethod="Наличные")
+    codes.append({"id": nid(), "recordId": r["id"], "code": "C0035", "status": "CLEARED", "createdAt": r["createdAt"], "updatedAt": r["createdAt"]})
+    code_notes.append({"id": nid(), "code": "C0035", "vehicleId": "", "description": "Датчик скорости колеса передний левый/правый — цепь",
+                       "notes": "", "createdAt": r["createdAt"], "updatedAt": r["createdAt"]})
+    add_photo(r, scene("Горит ABS на приборке", (40, 40, 50), (220, 160, 30)))
+    dt = d("2025-06-14", 11)
+    o = odo_at(dt)
+    r = add_record("REPAIR", "Сайлентблоки передних рычагов", dt, o, 1600 + 2380, "Автосервис «Мотор»", laborCost=1600.0,
+                   paymentMethod="Карта", notes="Стук на ямах ушёл. Развал после замены — сделали.")
+    add_part(r, "Сайлентблок рычага передний", "Lemförder", "37286 01", "Exist.ua", 1190.0, 2, warranty=d("2026-06-14"))
+    add_photo(r, part_photo("LEMFÖRDER", "37286 01", (240, 200, 0)))
+    add_photo(r, receipt("Exist.ua", [("Lemförder 37286 01 x2", 2380)], 2380, dt - timedelta(days=3), extra="Нова Пошта"))
+    dt = d("2025-06-28", 19)
+    r = add_record("OIL", "Долив масла 0,3 л", dt, odo_at(dt), 0, notes="Castrol EDGE 5W-30 из остатков", liters=0.3)
+    if PHOTOS:
+        add_photo(r, scene("Щуп: уровень между MIN и MAX", (120, 100, 60), (60, 50, 30)))
+    dt = d("2025-07-16", 12)
+    r = add_record("INSURANCE", "Зелёная карта на 15 дней", dt, odo_at(dt), 1100, "", paymentMethod="Карта")
+    add_photo(r, receipt("Страховая «Арсенал»", [("Зелена картка 15 днів", 1100)], 1100, dt))
+    dt = d("2025-07-17", 9)
+    r = add_record("OTHER", "Rovinieta (Румыния), 30 дней", dt, odo_at(dt), 0, "", notes="Купил онлайн на erovinieta.ro",
+                   currency="RON", amountOriginal=70.0, rate=9.05, paymentMethod="Карта")
+    r["cost"] = round(70.0 * 9.05, 2)
+    dt = d("2025-07-18", 7)
+    r = add_record("INSPECTION", "Осмотр перед дорогой — замечаний: 1", dt, odo_at(dt), 0,
+                   notes="Проверено пунктов: 12 из 12. Замечания: Омыватель.\nДолил омывайку.")
+    if PHOTOS:
+        add_photo(r, scene("Осмотр перед поездкой", (90, 150, 110), (40, 80, 50)))
+    dt = d("2025-09-12", 10)
+    add_record("FINE", "Штраф: не пристёгнут ремень", dt, odo_at(dt), 510, "", paymentMethod="Карта", notes="Оплачено в Дії.")
+    dt = d("2025-10-04", 17)
+    r = add_record("PARTS", "Коврики в салон и аптечка", dt, odo_at(dt), 1450 + 380, "Автозапчасти «Деталь»", paymentMethod="Наличные")
+    add_part(r, "Коврики резиновые (комплект)", "Novline", "NLC.45.24.210k", "Автозапчасти «Деталь»", 1450.0, 1)
+    add_part(r, "Аптечка автомобильная", "", "", "Автозапчасти «Деталь»", 380.0, 1)
+    add_photo(r, receipt("Автозапчасти «Деталь»", [("Novline коврики", 1450), ("Аптечка", 380)], 1830, dt, "Наличные"))
+    dt = d("2025-10-25", 13, 40)
+    acc0 = add_record("ACCIDENT", "Задели зеркало на парковке (виновник уехал)", dt, odo_at(dt), 0,
+                      notes="Что случилось: на парковке у рынка сбили левое зеркало, виновника нет.\nОформление: без полиции, сам.")
+    add_photo(acc0, scene("Сбитое левое зеркало", (130, 130, 140), (60, 60, 70)))
+    dt = d("2025-10-30", 12)
+    r = add_record("REPAIR", "Корпус и стекло левого зеркала", dt, odo_at(dt), 300 + 1650, "Автосервис «Мотор»", laborCost=300.0,
+                   paymentMethod="Карта")
+    add_part(r, "Стекло зеркала левое с подогревом", "", "5E0857521", "Exist.ua", 1650.0, 1)
 
 # ---------------- ТО №1 (январь 2026): масло, фильтры
 dt = d("2026-01-24", 10)
@@ -461,6 +538,8 @@ M["wipers"]["lastDoneDate"] = r["date"]
 for s, title, cost in [("2026-04-05", "Переобувка на лето", 800), ("2026-11-14", "Переобувка на зиму + балансировка", 950)]:
     dt = d(s, 9, 30)
     r = add_record("TIRES", title, dt, odo_at(dt), cost, "Шиномонтаж «Колесо»", laborCost=float(cost), paymentMethod="Наличные")
+    if PHOTOS:
+        add_photo(r, scene(title, (60, 60, 70), (20, 20, 25)))
 
 # ---------------- Аккумулятор (январь 2026)
 dt = d("2026-01-09", 8)
@@ -505,10 +584,14 @@ complaint_belt.update(resolvedRecordId=r["id"], resolvedDate=r["date"])
 # ---------------- Долив масла, мойки, штраф, осмотр
 for s, l in [("2026-02-28", 0.4), ("2026-09-28", 0.5)]:
     dt = d(s, 19)
-    add_record("OIL", f"Долив масла {l:g} л".replace(".", ","), dt, odo_at(dt), 0, notes="Castrol EDGE 5W-30 из остатков", liters=l)
+    r = add_record("OIL", f"Долив масла {l:g} л".replace(".", ","), dt, odo_at(dt), 0, notes="Castrol EDGE 5W-30 из остатков", liters=l)
+    if PHOTOS:
+        add_photo(r, scene("Щуп: уровень у MIN", (120, 100, 60), (60, 50, 30)))
 for s in ["2026-01-17", "2026-03-14", "2026-05-23", "2026-07-25", "2026-09-19", "2026-11-28"]:
     dt = d(s, 14)
-    add_record("WASH", "Мойка", dt, odo_at(dt), random.choice([250, 300, 350]), "Мойка «Блеск»", paymentMethod="Наличные")
+    r = add_record("WASH", "Мойка", dt, odo_at(dt), random.choice([250, 300, 350]), "Мойка «Блеск»", paymentMethod="Наличные")
+    if PHOTOS:
+        add_photo(r, scene("Чистая машина", (70, 130, 180), (30, 60, 100)))
 dt = d("2026-08-22", 16)
 r = add_record("FINE", "Штраф: превышение скорости (+24 км/ч)", dt, odo_at(dt), 340, "", paymentMethod="Карта",
                notes="Оплачено в Дії в течение 10 дней — 50% скидки.")
@@ -568,7 +651,7 @@ add_doc("Страховка (ОСАГО)", "Арсенал Страховани�
         doc_card("Поліс ОСЦПВ", [("Номер", "ЕР-000000000"), ("Страховик", "Арсенал (демо)"), ("Діє до", "28.02.2027"), ("Авто", "BH 4521 KX")], (20, 90, 160)))
 add_doc("Зелёная карта", "Арсенал Страхование", "UA/000/0000000", d("2026-12-11"), d("2026-12-31"), "На поездку в Румынию",
         doc_card("Green Card", [("Номер", "UA/000/0000000"), ("Країни", "RO, MD"), ("Діє до", "31.12.2026")], (30, 140, 70)))
-add_doc("Техпаспорт", "Свидетельство о регистрации", "ВХА 000000", d("2025-12-19"), None, "",
+add_doc("Техпаспорт", "Свидетельство о регистрации", "ВХА 000000", d("2024-12-17") if LONG else d("2025-12-19"), None, "",
         doc_card("Свідоцтво про реєстрацію", [("Серія, номер", "ВХА 000000"), ("Номер", "BH 4521 KX"), ("VIN", "TMBAG7NE5G0123456")], (90, 70, 140)))
 add_doc("Водительские права", "", "ВХТ 000000", d("2021-05-12"), d("2051-05-12"), "", None)
 doc_ext = add_doc("Другое", "Огнетушитель", "", d("2021-11-01"), d("2026-11-01"), "Срок годности на баллоне", None)
@@ -618,8 +701,8 @@ data = {
     "recordCodes": codes, "codeNotes": code_notes, "complaints": complaints,
 }
 
-out_dir = sys.argv[1] if len(sys.argv) > 1 else "."
-path = f"{out_dir}/AvtoJournal_test_year.zip"
+out_dir = ARGS[0] if ARGS else "."
+path = f"{out_dir}/AvtoJournal_test_{'2years' if LONG else 'year'}{'_photos' if PHOTOS else ''}.zip"
 with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
     z.writestr("data.json", json.dumps(data, ensure_ascii=False, indent=1))
     for n, b in images.items():
