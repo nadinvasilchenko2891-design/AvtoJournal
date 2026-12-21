@@ -57,7 +57,7 @@ class BigFontTest {
     fun loadDemo() {
         val app = ctx.applicationContext as AvtoApp
         app.container.settings.setOnboardingDone(true)
-        app.container.settings.setTourPending(false) // экскурсия по примеру мешала бы проходу
+        app.container.settings.setHintsSeen(com.avtojournal.ui.vehicle.CarSection.entries.map { it.name }) // подсказки разделов мешали бы проходу
         runBlocking {
             app.container.db.clearAllTables()
             ins.context.assets.open("AvtoJournal_demo.zip").use { app.container.backup.import(it, ImportMode.MERGE) }
@@ -173,11 +173,11 @@ class BigFontTest {
         click("ДТП"); checkScreen("на_дороге_дтп")
         click("Граница"); checkScreen("на_дороге_граница")
 
-        // ---- обучение (V28): список тем и каждый шаг каждой темы (кроме знакомства — оно ведёт к новой машине) ----
+        // ---- обучение (V28): список тем и каждый шаг каждой темы ----
         click("?"); waitFor("Что умеет АвтоЖурнал"); check("темы"); shot("темы")
         click(com.avtojournal.ui.tour.Guides.fuel.title)
         var first = true
-        for (t in com.avtojournal.ui.tour.Guides.all.drop(1)) {
+        for (t in com.avtojournal.ui.tour.Guides.all) {
             if (!first) { click("?"); waitFor("Что умеет АвтоЖурнал"); click(t.title) }
             first = false
             val n = t.steps.size

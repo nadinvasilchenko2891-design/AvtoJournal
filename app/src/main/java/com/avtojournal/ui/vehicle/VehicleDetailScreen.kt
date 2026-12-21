@@ -127,15 +127,12 @@ fun VehicleDetailScreen(
     onOpenBooking: (Long) -> Unit = {},
     onSettings: () -> Unit = {},
     onTelegram: () -> Unit = {},
-    onAddOwnCar: () -> Unit = {},
 ) {
     val container = LocalAppContainer.current
-    // V27: пример-машина — плашка «Это пример», кнопка «?» и экскурсия по шагам
-    val isDemo = com.avtojournal.backup.DemoCar.isDemo(vehicleId)
+    // V28: кнопка «?» — короткие экскурсии по разделам машины
     val G = com.avtojournal.ui.tour.Guide
     var topicsSheet by remember { mutableStateOf(false) }
     var guideDone by remember { mutableStateOf(container.settings.guideDone) }
-    var confirmDemoDelete by remember { mutableStateOf(false) }
     val vm = appViewModel { VehicleDetailViewModel(it.repository, vehicleId) }
     val vehicle by vm.vehicle.collectAsStateWithLifecycle()
     val records by vm.records.collectAsStateWithLifecycle()
@@ -207,13 +204,6 @@ fun VehicleDetailScreen(
         onBack()
     }
     androidx.activity.compose.BackHandler(enabled = true) { if (G.active) G.stop() else goBack() }
-    LaunchedEffect(isDemo) {
-        if (isDemo && container.settings.tourPending) {
-            container.settings.setTourPending(false)
-            kotlinx.coroutines.delay(600) // дать экрану нарисоваться
-            G.start(com.avtojournal.ui.tour.Guides.intro, vehicleId)
-        }
-    }
     // каждый шаг экскурсии открывает свой раздел (и вкладку в нём)
     LaunchedEffect(G.topic, G.step) {
         val st = G.current ?: return@LaunchedEffect
@@ -313,10 +303,9 @@ fun VehicleDetailScreen(
     ) { padding ->
         if (v == null) return@Scaffold
         Column(Modifier.padding(padding).fillMaxSize()) {
-          if (isDemo) com.avtojournal.ui.tour.DemoPlaque(onDelete = { confirmDemoDelete = true })
-          // своя машина: подсказка при первом входе в раздел (V28-9)
+          // подсказка при первом входе в раздел (V28-9)
           val hintsSeen by container.settings.hintsSeen.collectAsStateWithLifecycle()
-          if (!isDemo && !G.active && section.name !in hintsSeen) com.avtojournal.ui.tour.Guides.hint(section.name)?.let { (text, topic) ->
+          if (!G.active && section.name !in hintsSeen) com.avtojournal.ui.tour.Guides.hint(section.name)?.let { (text, topic) ->
               com.avtojournal.ui.tour.SectionHint(
                   text,
                   onOk = { container.settings.setHintSeen(section.name) },
@@ -369,7 +358,7 @@ fun VehicleDetailScreen(
                         onTank = { onEdit(PassportFocus.TANK) },
                         onSoon = { if (it == CarSection.STATS) statsPageName = Period.ALL.name; select(it) },
                         onComplaints = { planPageName = PlanPage.COMPLAINTS.name; select(CarSection.MAINTENANCE) },
-                        firstSteps = if (stepsHidden || records.isEmpty() || isDemo) null else com.avtojournal.data.FirstStepsLogic.build(
+                        firstSteps = if (stepsHidden || records.isEmpty()) null else com.avtojournal.data.FirstStepsLogic.build(
                             hasPlan = maintenance.isNotEmpty(), hasDocument = documents.isNotEmpty(),
                             backupOn = abUri != null || cloudId != null || (tgLinked != null && tgEvery > 0),
                             telegramOn = tgLinked != null,
@@ -544,17 +533,8 @@ fun VehicleDetailScreen(
     }
 
     // ---------- диалоги ----------
-    if (confirmDemoDelete) {
-        ConfirmDialog(
-            title = "Удалить пример?",
-            text = "Пример «Октавия» будет удалён со всеми его записями. Ваших машин это не касается.",
-            onConfirm = { vm.deleteVehicle(onBack) },
-            onDismiss = { confirmDemoDelete = false },
-        )
-    }
     if (topicsSheet) com.avtojournal.ui.tour.TopicsSheet(
         done = guideDone,
-        topics = if (isDemo) com.avtojournal.ui.tour.Guides.all else com.avtojournal.ui.tour.Guides.own,
         onPick = { t -> topicsSheet = false; G.start(t, vehicleId) },
         onDismiss = { topicsSheet = false },
     )

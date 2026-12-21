@@ -50,8 +50,7 @@ class DailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         val documents = repo.getAllDocuments()
         val maintenance = repo.getAllMaintenance()
 
-        // пример (демо-машина) — тихий: без напоминаний, вопросов о пробеге и сводок в Telegram
-        for (v in repo.getVehicles().filter { !com.avtojournal.backup.DemoCar.isDemo(it.id) }) {
+        for (v in repo.getVehicles()) {
             val info = repo.odometerInfo(v.id)
             val est = info.estimate(t)
             val approx = if (info.kmPerDay != null && est != info.lastOdometer) "~" else ""

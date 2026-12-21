@@ -47,6 +47,19 @@ class AvtoApp : Application() {
         appScope.launch {
             runCatching { container.repository.cleanupOrphanPhotos() }
             runCatching { container.repository.collectPlacesFromHistory() }
+            runCatching { removeOldDemoCar() }
         }
+    }
+
+    /**
+     * До 4.34.0 в приложении была машина-пример «Пример · Октавия» (фиксированный id). Её больше нет —
+     * у тех, кто её открывал, тихо удаляем её со всеми записями один раз. Свои машины не трогаем.
+     */
+    private suspend fun removeOldDemoCar() {
+        val s = container.settings
+        if (s.oldDemoRemoved) return
+        val id = "ed33ce6a-de24-4c28-b41a-7994ccfdb4f5"
+        if (container.repository.getVehicle(id) != null) container.repository.deleteVehicle(id)
+        s.setOldDemoRemoved()
     }
 }

@@ -60,7 +60,6 @@ class UiFlowTest {
         val app = ctx.applicationContext as AvtoApp
         runBlocking { app.container.db.clearAllTables() }
         app.container.settings.setOnboardingDone(true) // основной сценарий — с пустого гаража
-        app.container.settings.setTourPending(false)
         app.container.settings.clearGuideDone()
         app.container.settings.setHintsSeen(com.avtojournal.ui.vehicle.CarSection.entries.map { it.name }) // подсказки разделов — только в своём сценарии
         rule.waitForIdle()
@@ -279,37 +278,21 @@ class UiFlowTest {
         org.junit.Assert.assertTrue(app.container.settings.onboardingDone)
     }
 
-    /** Первый запуск → «Сначала посмотреть пример» → экскурсия 6 шагов → своя машина (V27). */
-    @Test
-    fun demoTour() = dumpOnFailure {
+    /** Тестовая машина с полной историей (только для робота, в приложение не входит). */
+    private fun openTestCar() {
         val app = ctx.applicationContext as AvtoApp
-        waitFor("Сначала посмотреть пример")
-        shot("welcome")
-        click("Сначала посмотреть пример")
-        waitFor("Это пример — данные ненастоящие", timeout = 30_000)
-        waitFor("Шаг 1 из 6")
-        shot("tour_1")
-        for (n in 2..6) {
-            click("Дальше")
-            waitFor("Шаг $n из 6")
-            if (n == 5) shot("tour_5_parts")
+        runBlocking {
+            InstrumentationRegistry.getInstrumentation().context.assets.open("AvtoJournal_demo.zip")
+                .use { app.container.backup.import(it, com.avtojournal.backup.ImportMode.MERGE) }
         }
-        shot("tour_6")
-        click("Добавить свою машину")
-        waitFor("Привет! Расскажите про машину")
-        val v = runBlocking { app.container.repository.getVehicles() }.single()
-        org.junit.Assert.assertEquals(com.avtojournal.backup.DemoCar.ID, v.id)
-        org.junit.Assert.assertEquals("Пример · Октавия", v.name)
-        org.junit.Assert.assertFalse(app.container.settings.tourPending)
+        click("Демо · Октавия")
     }
 
-    /** V28: «?» на примере → «Что умеет АвтоЖурнал» → темы «Заправка» (с переходом в запись) и «План». */
+    /** V28: «?» у машины → «Что умеет АвтоЖурнал» → темы «Заправка» (с переходом в запись) и «План». */
     @Test
     fun demoTopics() = dumpOnFailure {
         val app = ctx.applicationContext as AvtoApp
-        click("Сначала посмотреть пример")
-        waitFor("Шаг 1 из 6", timeout = 30_000)
-        click("Пропустить")
+        openTestCar()
         click("?")
         waitFor("Что умеет АвтоЖурнал")
         shot("topics")
@@ -321,7 +304,7 @@ class UiFlowTest {
             shot("topic_fuel_$n")
         }
         click("Готово")
-        waitFor("Это пример — данные ненастоящие")
+        waitFor("Демо · Октавия")
         org.junit.Assert.assertTrue("fuel" in app.container.settings.guideDone)
         click("?")
         click("План и напоминания")
@@ -332,7 +315,7 @@ class UiFlowTest {
             if (n == 3) shot("topic_plan_3")
         }
         click("Готово")
-        waitFor("Это пример — данные ненастоящие")
+        waitFor("Демо · Октавия")
         org.junit.Assert.assertTrue("plan" in app.container.settings.guideDone)
     }
 
@@ -340,10 +323,8 @@ class UiFlowTest {
     @Test
     fun demoAllTopics() = dumpOnFailure {
         val app = ctx.applicationContext as AvtoApp
-        click("Сначала посмотреть пример")
-        waitFor("Шаг 1 из 6", timeout = 30_000)
-        click("Пропустить")
-        val rest = com.avtojournal.ui.tour.Guides.all.drop(3)
+        openTestCar()
+        val rest = com.avtojournal.ui.tour.Guides.all.drop(2)
         for (t in rest) {
             click("?")
             click(t.title)
@@ -353,13 +334,13 @@ class UiFlowTest {
                 if (i == 1) shot("topic_${t.id}")
                 click(if (i == n) t.finishLabel else "Дальше")
             }
-            waitFor("Это пример — данные ненастоящие", timeout = 30_000)
+            waitFor("Демо · Октавия", timeout = 30_000)
         }
         val done = app.container.settings.guideDone
         rest.forEach { org.junit.Assert.assertTrue(it.id, it.id in done) }
     }
 
-    /** V28-9: своя машина — подсказка при первом входе в раздел, «Подробнее» запускает тему, «?» без знакомства с примером. */
+    /** V28-9: своя машина — подсказка при первом входе в раздел, «Подробнее» запускает тему, «?» со списком тем. */
     @Test
     fun ownCarHints() = dumpOnFailure {
         val app = ctx.applicationContext as AvtoApp

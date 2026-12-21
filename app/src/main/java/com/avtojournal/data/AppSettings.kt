@@ -82,14 +82,18 @@ class AppSettings(context: Context) {
     val onboardingDone: Boolean get() = prefs.getBoolean("onboarding.done", false)
     fun setOnboardingDone(v: Boolean = true) { prefs.edit().putBoolean("onboarding.done", v).apply() }
 
-    /** Экскурсия по примеру: показать при следующем открытии примера. */
-    val tourPending: Boolean get() = prefs.getBoolean("tour.pending", false)
-    fun setTourPending(v: Boolean) { prefs.edit().putBoolean("tour.pending", v).commit() }
 
-    /** Пройденные темы обучения (V28): «intro», «fuel», «plan»… — галочки в списке «Что умеет АвтоЖурнал». */
+    /** Пройденные темы обучения (V28): «fuel», «plan»… — галочки в списке «Что умеет АвтоЖурнал». */
     val guideDone: Set<String> get() = prefs.getStringSet("guide.done", emptySet())!!.toSet()
     fun setGuideDone(id: String) { prefs.edit().putStringSet("guide.done", guideDone + id).apply() }
     fun clearGuideDone() { prefs.edit().remove("guide.done").commit() }
+
+    /** С 4.34.0 машины-примера нет: её и её отметки один раз убираем у тех, кто её открывал. */
+    val oldDemoRemoved: Boolean get() = prefs.getBoolean("demo.removed", false)
+    fun setOldDemoRemoved() {
+        prefs.edit().putBoolean("demo.removed", true).remove("tour.pending").remove("demo.asked")
+            .putStringSet("guide.done", guideDone - "intro").apply()
+    }
 
     /** Подсказки разделов на своей машине (V28-9): какие разделы человек уже видел (имена CarSection). */
     private val _hintsSeen = MutableStateFlow(prefs.getStringSet("hints.seen", emptySet())!!.toSet())
@@ -99,9 +103,6 @@ class AppSettings(context: Context) {
     fun resetHints() = saveHints(emptySet())
     private fun saveHints(v: Set<String>) { _hintsSeen.value = v; prefs.edit().putStringSet("hints.seen", v).commit() }
 
-    /** Уже спрашивали «Убрать пример?» после добавления своей машины. */
-    val demoAsked: Boolean get() = prefs.getBoolean("demo.asked", false)
-    fun setDemoAsked() { prefs.edit().putBoolean("demo.asked", true).apply() }
 
     /** Карточка «Первые шаги» на Главной скрыта. */
     private val _firstStepsHidden = MutableStateFlow(prefs.getBoolean("firststeps.hidden", false))

@@ -86,9 +86,8 @@ data class GarageItem(
 )
 
 data class GarageState(val items: List<GarageItem>, val monthTotal: Double, val attention: Int) {
-    private val own get() = items.filter { !com.avtojournal.backup.DemoCar.isDemo(it.vehicle.id) }.ifEmpty { items }
-    val overdue get() = own.sumOf { it.overdueCount }
-    val ownCount get() = own.size
+    val overdue get() = items.sumOf { it.overdueCount }
+    val ownCount get() = items.size
     val soon get() = attention - overdue
 }
 
@@ -159,64 +158,18 @@ class GarageViewModel(repo: CarRepository, private val unit: () -> String) : Vie
                 planEmpty = ex.maintenance.none { it.vehicleId == v.id && it.enabled && !it.oneTime },
             )
         }
-        // пример не смешиваем с итогами своих машин (если свои есть)
-        val own = items.filter { !com.avtojournal.backup.DemoCar.isDemo(it.vehicle.id) }.ifEmpty { items }
-        return GarageState(items, own.sumOf { it.monthTotal }, own.sumOf { it.attention })
+        return GarageState(items, items.sumOf { it.monthTotal }, items.sumOf { it.attention })
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VehicleListScreen(onOpen: (String) -> Unit, onAdd: () -> Unit, onSettings: () -> Unit, onQuickStart: () -> Unit = {}, onRestore: () -> Unit = onSettings) {
-    val demoCtx = androidx.compose.ui.platform.LocalContext.current
-    val demoContainer = LocalAppContainer.current
-    val demoScope = androidx.compose.runtime.rememberCoroutineScope()
-    var demoBusy by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    val openDemo: () -> Unit = {
-        if (!demoBusy) {
-            demoBusy = true
-            demoScope.launch {
-                val ok = runCatching { com.avtojournal.backup.DemoCar.load(demoCtx, demoContainer.backup) }.isSuccess
-                // переход — строго в главном потоке (как в мастере первого запуска): иначе Navigation
-                // создаёт экран, который «застревает», и приложение падает при закрытии
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
-                    demoBusy = false
-                    if (ok) {
-                        demoContainer.settings.setTourPending(true) // экскурсия по примеру — сразу при открытии
-                        onOpen(com.avtojournal.backup.DemoCar.ID)
-                    } else android.widget.Toast.makeText(demoCtx, "Не удалось открыть пример", android.widget.Toast.LENGTH_LONG).show()
-                }
-            }
-        }
-    }
     val container = LocalAppContainer.current
     val vm = appViewModel { c -> GarageViewModel(c.repository) { c.settings.distanceUnit.value } }
     val state by vm.state.collectAsStateWithLifecycle()
     val currency by container.settings.currency.collectAsStateWithLifecycle()
     val unit by container.settings.distanceUnit.collectAsStateWithLifecycle()
-
-    // V27-9: своя машина появилась, а пример ещё есть — один раз спрашиваем, убрать ли его
-    val askDemo = state?.items?.let { list ->
-        !container.settings.demoAsked && list.any { com.avtojournal.backup.DemoCar.isDemo(it.vehicle.id) } &&
-            list.any { !com.avtojournal.backup.DemoCar.isDemo(it.vehicle.id) }
-    } == true
-    var demoDialogClosed by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    if (askDemo && !demoDialogClosed) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { demoDialogClosed = true; container.settings.setDemoAsked() },
-            title = { Text("Убрать пример?") },
-            text = { Text("Ваша машина добавлена. Пример «Октавия» больше не нужен — его можно удалить. Ваши записи это не затронет.") },
-            confirmButton = {
-                androidx.compose.material3.TextButton(onClick = {
-                    demoDialogClosed = true; container.settings.setDemoAsked()
-                    demoScope.launch { container.repository.deleteVehicle(com.avtojournal.backup.DemoCar.ID) }
-                }) { Text("Удалить пример", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { demoDialogClosed = true; container.settings.setDemoAsked() }) { Text("Оставить") }
-            },
-        )
-    }
 
     Scaffold { padding ->
         val st = state ?: return@Scaffold
@@ -268,7 +221,7 @@ fun VehicleListScreen(onOpen: (String) -> Unit, onAdd: () -> Unit, onSettings: (
                     }
                 }
             } else {
-                item { EmptyGarage(onQuickStart, openDemo, demoBusy, onRestore) }
+                item { EmptyGarage(onQuickStart, onRestore) }
             }
             items(st.items, key = { it.vehicle.id }) { item ->
                 GarageCard(item, container.photos, currency, unit) { onOpen(item.vehicle.id) }
@@ -281,8 +234,8 @@ fun VehicleListScreen(onOpen: (String) -> Unit, onAdd: () -> Unit, onSettings: (
 }
 
 @Composable
-private fun EmptyGarage(onQuickStart: () -> Unit, onDemo: () -> Unit = {}, demoBusy: Boolean = false, onRestore: () -> Unit = {}) {
-    // первый запуск (V27-1): выбор «своя машина» или «пример» — человек сразу понимает, что пример не его данные
+private fun EmptyGarage(onQuickStart: () -> Unit, onRestore: () -> Unit = {}) {
+    // первый запуск: пустой гараж — добавить свою машину или загрузить копию
     Column(
         Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -305,21 +258,6 @@ private fun EmptyGarage(onQuickStart: () -> Unit, onDemo: () -> Unit = {}, demoB
         ) {
             Text("Добавить свою машину", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
             Text("3 шага · около минуты", color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall)
-        }
-        Spacer(Modifier.height(10.dp))
-        Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-                .border(1.5.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
-                .clickable(enabled = !demoBusy, onClick = onDemo).padding(horizontal = 18.dp, vertical = 14.dp)
-        ) {
-            Text(
-                if (demoBusy) "Открываю пример…" else "Сначала посмотреть пример",
-                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium,
-            )
-            Text(
-                "Готовый журнал и короткая экскурсия. Пример потом удаляется одной кнопкой.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
-            )
         }
         Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {

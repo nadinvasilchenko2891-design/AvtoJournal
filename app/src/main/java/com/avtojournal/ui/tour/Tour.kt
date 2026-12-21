@@ -60,7 +60,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 
 /**
- * Экскурсия по примеру (V27): затемнение, «светлое окно» над нужным местом и подпись рядом.
+ * Экскурсия (V28): затемнение, «светлое окно» над нужным местом и подпись рядом.
  * Места помечаются [tourTarget] — где бы они ни были на экране; без экскурсии метки ничего не делают.
  */
 /** Где на экране сейчас помеченные места (координаты корня окна). Меток мало — держим всегда. */
@@ -68,12 +68,12 @@ object TourRects {
     val rects = mutableStateMapOf<String, Rect>()
 }
 
-/** Где в приложении показывается шаг: экран машины или открытая запись примера. */
+/** Где в приложении показывается шаг: экран машины, открытая запись или Настройки. */
 enum class GuideScreen { CAR, RECORD_FUEL, RECORD_SERVICE, SETTINGS }
 
 /**
  * Шаг экскурсии: [key] — помеченное место (null — подпись по центру), [section]/[page] — какой раздел машины
- * открыть (имена CarSection и вкладки), [screen] — открыть запись примера (заправку или ТО).
+ * открыть (имена CarSection и вкладки), [screen] — открыть запись машины (заправку или ТО) или Настройки.
  */
 data class TourStep(
     val key: String?, val title: String, val text: String,
@@ -81,16 +81,14 @@ data class TourStep(
     val screen: GuideScreen = GuideScreen.CAR,
 )
 
-/** Тема обучения (V28): знакомство или мини-экскурсия по одной возможности. */
+/** Тема обучения (V28): мини-экскурсия по одной возможности. */
 data class GuideTopic(
     val id: String,
     val title: String,
-    /** Короткое имя над шагом («Заправка · шаг 1 из 4»); пусто — просто «Шаг 1 из 6». */
+    /** Короткое имя над шагом («Заправка · шаг 1 из 4»). */
     val label: String,
     val steps: List<TourStep>,
     val finishLabel: String = "Готово",
-    /** В конце — к своей машине (знакомство). */
-    val addCarAtEnd: Boolean = false,
 )
 
 /** Идущая экскурсия — одна на всё приложение: шаги бывают и на экране машины, и в записи. */
@@ -112,18 +110,6 @@ private const val CAR = "HOME"
 
 /** Все темы. Новые добавлять сюда — список «Что умеет АвтоЖурнал» соберётся сам. */
 object Guides {
-    val intro = GuideTopic(
-        "intro", "Знакомство: где что лежит", "",
-        listOf(
-            TourStep("attention", "Главное — сверху", "Что просрочено и что скоро. Нажмите на строку — откроется, что делать.", CAR),
-            TourStep("plus", "＋ — добавить запись", "Заправка, ТО, ремонт, мойка. Можно голосом или сфотографировать чек.", CAR),
-            TourStep("nav_MAINTENANCE", "План", "Когда менять масло, ремень, антифриз. Считает по пробегу и сам напомнит.", CAR),
-            TourStep("doc_first", "Документы", "Страховка, техосмотр, права. Предупредим заранее, когда срок подходит к концу.", "DOCUMENTS"),
-            TourStep("part_first", "Подержите палец на запчасти", "Артикул скопируется — вставьте его в сообщение магазину.", "PASSPORT", "PARTS"),
-            TourStep("demo_plaque", "Это был пример", "Добавьте свою машину — 3 шага. Пример уберёте кнопкой «Удалить» на жёлтой плашке.", CAR),
-        ),
-        finishLabel = "Добавить свою машину", addCarAtEnd = true,
-    )
     val fuel = GuideTopic(
         "fuel", "Заправка и расход", "Заправка",
         listOf(
@@ -139,7 +125,7 @@ object Guides {
             TourStep("plan_first", "Как читать План", "Цветом — что с пунктом: зелёный — в порядке, жёлтый — скоро, красный — пора. Мелко — как часто. Срок — по пробегу или по времени, что наступит раньше.", "MAINTENANCE", "MAINTENANCE"),
             TourStep(null, "Своё добавить просто", "Внизу списка — «Добавить пункт» для регулярного и «Один раз» для разовых дел: купить щётки, записаться на СТО. Нажмите на пункт — его можно изменить.", "MAINTENANCE", "MAINTENANCE"),
             TourStep("rec_items", "Сделали — отметьте", "Поменяли масло — запишите ТО и выберите пункты регламента. План сам пересчитает следующий срок.", screen = GuideScreen.RECORD_SERVICE),
-            TourStep(null, "Напомним заранее", "За 7 дней до срока — уведомлением на телефоне и в Telegram, если он подключён. (У примера напоминаний нет — он тихий.)", "MAINTENANCE", "MAINTENANCE"),
+            TourStep(null, "Напомним заранее", "За 7 дней до срока — уведомлением на телефоне и в Telegram, если он подключён.", "MAINTENANCE", "MAINTENANCE"),
         ),
     )
     val docs = GuideTopic(
@@ -200,9 +186,7 @@ object Guides {
             TourStep("map_add", "Нет места или ошибка?", "Подержите палец на карте — добавить место. В карточке места — «Исправить». Остальные увидят после проверки.", "MAP"),
         ),
     )
-    val all = listOf(intro, fuel, plan, docs, parts, money, copies, telegram, road, map)
-    /** На своей машине — всё, кроме знакомства с примером. */
-    val own = all - intro
+    val all = listOf(fuel, plan, docs, parts, money, copies, telegram, road, map)
 
     /** Подсказка при первом входе в раздел своей машины (V28-9): текст и тема для «Подробнее» (null — список тем). */
     fun hint(section: String): Pair<String, GuideTopic?>? = when (section) {
@@ -225,14 +209,14 @@ fun stepsWord(n: Int): String = when {
     else -> "$n шагов"
 }
 
-/** «?» → «Что умеет АвтоЖурнал» (V28-1): список тем, пройденные — с галочкой. */
+/** «?» у машины → «Что умеет АвтоЖурнал» (V28-1): список тем, пройденные — с галочкой. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TopicsSheet(done: Set<String>, onPick: (GuideTopic) -> Unit, onDismiss: () -> Unit, topics: List<GuideTopic> = Guides.all) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
             Text("Что умеет АвтоЖурнал", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text(if (topics.contains(Guides.intro)) "Короткие экскурсии на примере. Выберите любую." else "Короткие экскурсии по вашей машине. Выберите любую.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Короткие экскурсии по вашей машине. Выберите любую.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             val n = topics.count { it.id in done }
             Text("Изучено $n из ${topics.size}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp))
             LinearProgressIndicator(progress = { n / topics.size.toFloat() }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 8.dp))
@@ -297,9 +281,9 @@ fun TourOverlay(onSkip: () -> Unit, onFinish: () -> Unit) {
         Layout(content = {
             Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                    Text(if (topic.label.isEmpty()) "Шаг ${i + 1} из ${steps.size}" else "${topic.label} · шаг ${i + 1} из ${steps.size}",
+                    Text("${topic.label} · шаг ${i + 1} из ${steps.size}",
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (topic.label.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary)
+                        color = MaterialTheme.colorScheme.primary)
                     Text(step.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
                     Text(step.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp))
                     Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -309,7 +293,7 @@ fun TourOverlay(onSkip: () -> Unit, onFinish: () -> Unit) {
                             }
                         }
                         val last = i == steps.lastIndex
-                        if (!last) TextButton(onClick = onSkip) { Text(if (topic.label.isEmpty()) "Пропустить" else "Закрыть") }
+                        if (!last) TextButton(onClick = onSkip) { Text("Закрыть") }
                         Spacer(Modifier.width(4.dp))
                         Button(onClick = { if (last) onFinish() else Guide.step = i + 1 }) { Text(if (last) topic.finishLabel else "Дальше") }
                     }
@@ -331,28 +315,7 @@ fun TourOverlay(onSkip: () -> Unit, onFinish: () -> Unit) {
     }
 }
 
-/** Жёлтая плашка над экраном примера (V27-2). */
-@Composable
-fun DemoPlaque(onDelete: () -> Unit) {
-    Row(
-        Modifier
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .fillMaxWidth()
-            .tourTarget("demo_plaque")
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFFFEF3C7))
-            .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text("Это пример — данные ненастоящие", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color(0xFF3F2E00))
-            Text("Напоминаний о нём не будет", style = MaterialTheme.typography.bodySmall, color = Color(0xFF7A5A00))
-        }
-        TextButton(onClick = onDelete) { Text("Удалить", color = Color(0xFFB42318), fontWeight = FontWeight.Bold) }
-    }
-}
-
-/** Подсказка раздела на своей машине (V28-9): 1–2 строки, «Понятно» — навсегда, «Подробнее» — тема. */
+/** Подсказка раздела (V28-9): 1–2 строки, «Понятно» — навсегда, «Подробнее» — тема. */
 @Composable
 fun SectionHint(text: String, onOk: () -> Unit, onMore: () -> Unit) {
     Row(

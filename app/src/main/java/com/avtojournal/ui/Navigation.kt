@@ -103,7 +103,7 @@ fun AppNavHost(
         }
     }
 
-    // ---------- экскурсии по примеру (V27/V28): шаги бывают и на экране машины, и в записи ----------
+    // ---------- экскурсии (V28): шаги бывают и на экране машины, и в записи, и в Настройках ----------
     val G = com.avtojournal.ui.tour.Guide
     LaunchedEffect(G.topic, G.step) {
         val st = G.current
@@ -155,7 +155,7 @@ fun AppNavHost(
             })
         }
         composable(Routes.VEHICLES) {
-            // первый запуск (с 4.30.0): пустой гараж сам предлагает «своя машина / пример» — мастер не открываем без спроса
+            // первый запуск: пустой гараж сам предлагает добавить машину или загрузить копию — мастер не открываем без спроса
             val c = LocalAppContainer.current
             androidx.compose.runtime.LaunchedEffect(Unit) {
                 if (c.settings.onboardingDone) return@LaunchedEffect
@@ -193,7 +193,6 @@ fun AppNavHost(
                 onOpenBooking = { bid -> nav.navigate(Routes.booking(id, bid)) },
                 onSettings = { nav.navigate(Routes.SETTINGS) },
                 onTelegram = { nav.navigate(Routes.TELEGRAM) },
-                onAddOwnCar = { nav.navigate(Routes.ONBOARDING) { popUpTo(Routes.VEHICLES); launchSingleTop = true } },
             )
         }
         composable(Routes.MASTERS) { entry ->
@@ -276,10 +275,8 @@ fun AppNavHost(
         com.avtojournal.ui.tour.TourOverlay(
             onSkip = { G.stop() },
             onFinish = {
-                val t = G.topic
-                t?.let { container.settings.setGuideDone(it.id) }
+                G.topic?.let { container.settings.setGuideDone(it.id) }
                 G.stop()
-                if (t?.addCarAtEnd == true) nav.navigate(Routes.ONBOARDING) { popUpTo(Routes.VEHICLES); launchSingleTop = true }
             },
         )
     }
