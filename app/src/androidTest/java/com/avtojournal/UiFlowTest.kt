@@ -61,6 +61,7 @@ class UiFlowTest {
         runBlocking { app.container.db.clearAllTables() }
         app.container.settings.setOnboardingDone(true) // основной сценарий — с пустого гаража
         app.container.settings.setTourPending(false)
+        app.container.settings.clearGuideDone()
         rule.waitForIdle()
         // при самом первом запуске приложение могло открыть мастер раньше, чем мы поставили отметку
         if (rule.onAllNodesWithText("Пропустить").fetchSemanticsNodes().isNotEmpty()) {
@@ -299,6 +300,39 @@ class UiFlowTest {
         org.junit.Assert.assertEquals(com.avtojournal.backup.DemoCar.ID, v.id)
         org.junit.Assert.assertEquals("Пример · Октавия", v.name)
         org.junit.Assert.assertFalse(app.container.settings.tourPending)
+    }
+
+    /** V28: «?» на примере → «Что умеет АвтоЖурнал» → темы «Заправка» (с переходом в запись) и «План». */
+    @Test
+    fun demoTopics() = dumpOnFailure {
+        val app = ctx.applicationContext as AvtoApp
+        click("Сначала посмотреть пример")
+        waitFor("Шаг 1 из 6", timeout = 30_000)
+        click("Пропустить")
+        click("?")
+        waitFor("Что умеет АвтоЖурнал")
+        shot("topics")
+        click("Заправка и расход")
+        waitFor("Заправка · шаг 1 из 4")
+        for (n in 2..4) {
+            click("Дальше")
+            waitFor("Заправка · шаг $n из 4", timeout = 30_000)
+            shot("topic_fuel_$n")
+        }
+        click("Готово")
+        waitFor("Это пример — данные ненастоящие")
+        org.junit.Assert.assertTrue("fuel" in app.container.settings.guideDone)
+        click("?")
+        click("План и напоминания")
+        waitFor("План · шаг 1 из 4")
+        for (n in 2..4) {
+            click("Дальше")
+            waitFor("План · шаг $n из 4", timeout = 30_000)
+            if (n == 3) shot("topic_plan_3")
+        }
+        click("Готово")
+        waitFor("Это пример — данные ненастоящие")
+        org.junit.Assert.assertTrue("plan" in app.container.settings.guideDone)
     }
 
     @Test

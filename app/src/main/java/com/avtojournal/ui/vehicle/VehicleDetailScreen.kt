@@ -132,7 +132,9 @@ fun VehicleDetailScreen(
     val container = LocalAppContainer.current
     // V27: пример-машина — плашка «Это пример», кнопка «?» и экскурсия по шагам
     val isDemo = com.avtojournal.backup.DemoCar.isDemo(vehicleId)
-    val tour = remember { com.avtojournal.ui.tour.TourState() }
+    val G = com.avtojournal.ui.tour.Guide
+    var topicsSheet by remember { mutableStateOf(false) }
+    var guideDone by remember { mutableStateOf(container.settings.guideDone) }
     var confirmDemoDelete by remember { mutableStateOf(false) }
     val vm = appViewModel { VehicleDetailViewModel(it.repository, vehicleId) }
     val vehicle by vm.vehicle.collectAsStateWithLifecycle()
@@ -204,21 +206,28 @@ fun VehicleDetailScreen(
         if (section != home) { sectionName = home.name; return }
         onBack()
     }
-    androidx.activity.compose.BackHandler(enabled = true) { if (tour.active) tour.step = -1 else goBack() }
+    androidx.activity.compose.BackHandler(enabled = true) { if (G.active) G.stop() else goBack() }
     LaunchedEffect(isDemo) {
         if (isDemo && container.settings.tourPending) {
             container.settings.setTourPending(false)
             kotlinx.coroutines.delay(600) // дать экрану нарисоваться
-            tour.step = 0
+            G.start(com.avtojournal.ui.tour.Guides.intro, vehicleId)
         }
     }
-    // каждый шаг экскурсии открывает свой раздел
-    LaunchedEffect(tour.step) {
-        when (com.avtojournal.ui.tour.DemoTour.steps.getOrNull(tour.step)?.key) {
-            "attention", "plus", "nav_MAINTENANCE", "demo_plaque" -> sectionName = CarSection.HOME.name
-            "doc_first" -> sectionName = CarSection.DOCUMENTS.name
-            "part_first" -> { passportPageName = PassportPage.PARTS.name; sectionName = CarSection.PASSPORT.name }
+    // каждый шаг экскурсии открывает свой раздел (и вкладку в нём)
+    LaunchedEffect(G.topic, G.step) {
+        val st = G.current ?: return@LaunchedEffect
+        if (G.vehicleId != vehicleId || st.screen != com.avtojournal.ui.tour.GuideScreen.CAR) return@LaunchedEffect
+        val sec = st.section?.let { n -> CarSection.entries.firstOrNull { it.name == n } } ?: return@LaunchedEffect
+        st.page?.let { pg ->
+            when (sec) {
+                CarSection.MAINTENANCE -> planPageName = pg
+                CarSection.PASSPORT -> passportPageName = pg
+                CarSection.STATS -> statsPageName = pg
+                else -> {}
+            }
         }
+        sectionName = sec.name
     }
     // что включено на сервере (магазины, мастера) — тихо, без ошибок на экране
     val mastersOn by container.settings.mastersEnabled.collectAsStateWithLifecycle()
@@ -274,7 +283,7 @@ fun VehicleDetailScreen(
                 },
                 navigationIcon = { IconButton(onClick = { goBack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
                 actions = {
-                    if (isDemo) IconButton(onClick = { tour.step = 0 }) {
+                    if (isDemo) IconButton(onClick = { guideDone = container.settings.guideDone; topicsSheet = true }) {
                         Box(
                             Modifier.size(30.dp).clip(androidx.compose.foundation.shape.CircleShape)
                                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, androidx.compose.foundation.shape.CircleShape),
@@ -530,12 +539,10 @@ fun VehicleDetailScreen(
             onDismiss = { confirmDemoDelete = false },
         )
     }
-    if (tour.active) com.avtojournal.ui.tour.TourOverlay(
-        state = tour,
-        steps = com.avtojournal.ui.tour.DemoTour.steps,
-        onSkip = { tour.step = -1 },
-        onFinish = { tour.step = -1; onAddOwnCar() },
-        finishLabel = "Добавить свою машину",
+    if (topicsSheet) com.avtojournal.ui.tour.TopicsSheet(
+        done = guideDone,
+        onPick = { t -> topicsSheet = false; G.start(t, vehicleId) },
+        onDismiss = { topicsSheet = false },
     )
     if (confirmDelete) {
         ConfirmDialog(

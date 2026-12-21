@@ -86,6 +86,11 @@ class AppSettings(context: Context) {
     val tourPending: Boolean get() = prefs.getBoolean("tour.pending", false)
     fun setTourPending(v: Boolean) { prefs.edit().putBoolean("tour.pending", v).commit() }
 
+    /** Пройденные темы обучения (V28): «intro», «fuel», «plan»… — галочки в списке «Что умеет АвтоЖурнал». */
+    val guideDone: Set<String> get() = prefs.getStringSet("guide.done", emptySet())!!.toSet()
+    fun setGuideDone(id: String) { prefs.edit().putStringSet("guide.done", guideDone + id).apply() }
+    fun clearGuideDone() { prefs.edit().remove("guide.done").commit() }
+
     /** Уже спрашивали «Убрать пример?» после добавления своей машины. */
     val demoAsked: Boolean get() = prefs.getBoolean("demo.asked", false)
     fun setDemoAsked() { prefs.edit().putBoolean("demo.asked", true).apply() }

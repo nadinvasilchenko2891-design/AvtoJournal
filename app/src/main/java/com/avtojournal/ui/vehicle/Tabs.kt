@@ -181,7 +181,9 @@ fun MaintenanceTab(
             ) {
                 active.forEach { (item, due) ->
                     Row(
-                        Modifier.fillMaxWidth().clickable { onEdit(item) }.padding(horizontal = 12.dp, vertical = 10.dp),
+                        Modifier.fillMaxWidth()
+                            .then(if (item === active.first().first) Modifier.tourTarget("plan_first") else Modifier)
+                            .clickable { onEdit(item) }.padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         val (ic, col) = com.avtojournal.ui.itemVisual(com.avtojournal.data.ItemKind.of(item.title))

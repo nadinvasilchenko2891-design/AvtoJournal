@@ -1,5 +1,6 @@
 package com.avtojournal.ui.record
 
+import com.avtojournal.ui.tour.tourTarget
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.imePadding
 import android.net.Uri
@@ -495,7 +496,7 @@ fun RecordEditScreen(
                 // ---------- редкое и второстепенное — свёрнутыми строками ----------
                 val pays = container.settings.payMethods.value
                 if (isFuel) {
-                    FoldRow("Бак", if (f.fullTank) "✓ до полного" + (if (f.missedPrevious) " · пропущена прошлая" else "") else "не до полного") {
+                    FoldRow("Бак", if (f.fullTank) "✓ до полного" + (if (f.missedPrevious) " · пропущена прошлая" else "") else "не до полного", modifier = Modifier.tourTarget("fuel_full")) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { vm.form = vm.form.copy(fullTank = !vm.form.fullTank) }) {
                             Checkbox(checked = f.fullTank, onCheckedChange = { vm.form = vm.form.copy(fullTank = it) })
                             Text("Заправил до полного бака")
@@ -568,6 +569,7 @@ fun RecordEditScreen(
                     var pick by remember { mutableStateOf(false) }
                     val matched = com.avtojournal.data.HomeLogic.matchItems(f.title, itemsToShow.filter { it.id !in vm.doneItems })
                     val chosen = itemsToShow.filter { it.id in vm.doneItems }
+                    Column(Modifier.tourTarget("rec_items")) {
                     SectionTitle("Регламент")
                     if (matched.isNotEmpty()) {
                         Text("Похоже, это:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -579,6 +581,7 @@ fun RecordEditScreen(
                     }
                     TextButton(onClick = { pick = true }) {
                         Text(if (chosen.isEmpty()) "Выбрать из регламента (${itemsToShow.size}) ▾" else "Изменить выбор ▾")
+                    }
                     }
                     if (pick) RegulationPicker(itemsToShow, vm.doneItems, matched.map { it.id }.toSet(), { vm.toggleItem(it) }) { pick = false }
                 }
@@ -734,10 +737,10 @@ fun RecordEditScreen(
 
 /** Свёрнутая строка «Когда: Сегодня, 16:02 ▸» — по нажатию раскрывается. */
 @Composable
-private fun FoldRow(label: String, summary: String, startOpen: Boolean = false, content: @Composable () -> Unit) {
+private fun FoldRow(label: String, summary: String, startOpen: Boolean = false, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     var open by rememberSaveable(label) { mutableStateOf(startOpen) }
     Column(
-        Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
+        modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
     ) {
         Row(

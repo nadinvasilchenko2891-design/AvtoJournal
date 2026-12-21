@@ -1,6 +1,10 @@
 package com.avtojournal.ui.tour
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -16,12 +20,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -57,46 +67,143 @@ object TourRects {
     val rects = mutableStateMapOf<String, Rect>()
 }
 
-class TourState {
-    val rects get() = TourRects.rects
-    /** Номер шага, -1 — экскурсии нет. */
+/** Где в приложении показывается шаг: экран машины или открытая запись примера. */
+enum class GuideScreen { CAR, RECORD_FUEL, RECORD_SERVICE }
+
+/**
+ * Шаг экскурсии: [key] — помеченное место (null — подпись по центру), [section]/[page] — какой раздел машины
+ * открыть (имена CarSection и вкладки), [screen] — открыть запись примера (заправку или ТО).
+ */
+data class TourStep(
+    val key: String?, val title: String, val text: String,
+    val section: String? = null, val page: String? = null,
+    val screen: GuideScreen = GuideScreen.CAR,
+)
+
+/** Тема обучения (V28): знакомство или мини-экскурсия по одной возможности. */
+data class GuideTopic(
+    val id: String,
+    val title: String,
+    /** Короткое имя над шагом («Заправка · шаг 1 из 4»); пусто — просто «Шаг 1 из 6». */
+    val label: String,
+    val steps: List<TourStep>,
+    val finishLabel: String = "Готово",
+    /** В конце — к своей машине (знакомство). */
+    val addCarAtEnd: Boolean = false,
+)
+
+/** Идущая экскурсия — одна на всё приложение: шаги бывают и на экране машины, и в записи. */
+object Guide {
+    var topic by mutableStateOf<GuideTopic?>(null)
+        private set
     var step by mutableStateOf(-1)
-    val active get() = step >= 0
+    var vehicleId: String? = null
+        private set
+    /** Экскурсия сама открыла запись — сама её и закроет. */
+    var openedRecord = false
+    val active get() = topic != null && step >= 0
+    val current: TourStep? get() = topic?.steps?.getOrNull(step)
+    fun start(t: GuideTopic, vid: String) { vehicleId = vid; topic = t; step = 0 }
+    fun stop() { step = -1; topic = null }
 }
 
-/** Пометить место на экране для экскурсии. */
-fun Modifier.tourTarget(key: String): Modifier = composed {
-    DisposableEffect(key) { onDispose { TourRects.rects.remove(key) } }
-    this.onGloballyPositioned { TourRects.rects[key] = it.boundsInRoot() }
-}
+private const val CAR = "HOME"
 
-data class TourStep(val key: String?, val title: String, val text: String)
-
-/** Шаги экскурсии по примеру — что показываем и в каком порядке. */
-object DemoTour {
-    val steps = listOf(
-        TourStep("attention", "Главное — сверху", "Что просрочено и что скоро. Нажмите на строку — откроется, что делать."),
-        TourStep("plus", "＋ — добавить запись", "Заправка, ТО, ремонт, мойка. Можно голосом или сфотографировать чек."),
-        TourStep("nav_MAINTENANCE", "План", "Когда менять масло, ремень, антифриз. Считает по пробегу и сам напомнит."),
-        TourStep("doc_first", "Документы", "Страховка, техосмотр, права. Предупредим заранее, когда срок подходит к концу."),
-        TourStep("part_first", "Подержите палец на запчасти", "Артикул скопируется — вставьте его в сообщение магазину."),
-        TourStep("demo_plaque", "Это был пример", "Добавьте свою машину — 3 шага. Пример уберёте кнопкой «Удалить» на жёлтой плашке."),
+/** Все темы. Новые добавлять сюда — список «Что умеет АвтоЖурнал» соберётся сам. */
+object Guides {
+    val intro = GuideTopic(
+        "intro", "Знакомство: где что лежит", "",
+        listOf(
+            TourStep("attention", "Главное — сверху", "Что просрочено и что скоро. Нажмите на строку — откроется, что делать.", CAR),
+            TourStep("plus", "＋ — добавить запись", "Заправка, ТО, ремонт, мойка. Можно голосом или сфотографировать чек.", CAR),
+            TourStep("nav_MAINTENANCE", "План", "Когда менять масло, ремень, антифриз. Считает по пробегу и сам напомнит.", CAR),
+            TourStep("doc_first", "Документы", "Страховка, техосмотр, права. Предупредим заранее, когда срок подходит к концу.", "DOCUMENTS"),
+            TourStep("part_first", "Подержите палец на запчасти", "Артикул скопируется — вставьте его в сообщение магазину.", "PASSPORT", "PARTS"),
+            TourStep("demo_plaque", "Это был пример", "Добавьте свою машину — 3 шага. Пример уберёте кнопкой «Удалить» на жёлтой плашке.", CAR),
+        ),
+        finishLabel = "Добавить свою машину", addCarAtEnd = true,
     )
+    val fuel = GuideTopic(
+        "fuel", "Заправка и расход", "Заправка",
+        listOf(
+            TourStep("plus", "Три способа записать заправку", "Нажмите ＋ → «Заправка». Или скажите голосом: «заправил 40 литров на 2 260». Или сфотографируйте чек — цифры подставятся сами.", CAR),
+            TourStep("fuel_full", "«До полного» — важная галочка", "Расход считается между двумя полными баками. Заправили не до полного — снимите галочку, и расход не исказится.", screen = GuideScreen.RECORD_FUEL),
+            TourStep("stats_km", "Всё считается само", "Сколько стоит 1 км: со всеми расходами и только топливо. Вам — только литры, сумма и пробег. Странный расход на одном участке — подскажем на Главной.", "STATS", "ALL"),
+            TourStep("stats_azs", "Где дешевле", "Средняя цена литра на каждой АЗС. Ниже — средний расход и график по заправкам.", "STATS", "ALL"),
+        ),
+    )
+    val plan = GuideTopic(
+        "plan", "План и напоминания", "План",
+        listOf(
+            TourStep("plan_first", "Как читать План", "Цветом — что с пунктом: зелёный — в порядке, жёлтый — скоро, красный — пора. Мелко — как часто. Срок — по пробегу или по времени, что наступит раньше.", "MAINTENANCE", "MAINTENANCE"),
+            TourStep(null, "Своё добавить просто", "Внизу списка — «Добавить пункт» для регулярного и «Один раз» для разовых дел: купить щётки, записаться на СТО. Нажмите на пункт — его можно изменить.", "MAINTENANCE", "MAINTENANCE"),
+            TourStep("rec_items", "Сделали — отметьте", "Поменяли масло — запишите ТО и выберите пункты регламента. План сам пересчитает следующий срок.", screen = GuideScreen.RECORD_SERVICE),
+            TourStep(null, "Напомним заранее", "За 7 дней до срока — уведомлением на телефоне и в Telegram, если он подключён. У примера напоминаний нет.", "MAINTENANCE", "MAINTENANCE"),
+        ),
+    )
+    val all = listOf(intro, fuel, plan)
+}
+
+/** «1 шаг», «4 шага», «6 шагов». */
+fun stepsWord(n: Int): String = when {
+    n % 10 == 1 && n % 100 != 11 -> "$n шаг"
+    n % 10 in 2..4 && n % 100 !in 12..14 -> "$n шага"
+    else -> "$n шагов"
+}
+
+/** «?» → «Что умеет АвтоЖурнал» (V28-1): список тем, пройденные — с галочкой. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TopicsSheet(done: Set<String>, onPick: (GuideTopic) -> Unit, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
+            Text("Что умеет АвтоЖурнал", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text("Короткие экскурсии на примере. Выберите любую.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val n = Guides.all.count { it.id in done }
+            Text("Изучено $n из ${Guides.all.size}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp))
+            LinearProgressIndicator(progress = { n / Guides.all.size.toFloat() }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 8.dp))
+            Guides.all.forEachIndexed { i, t ->
+                if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Row(
+                    Modifier.fillMaxWidth().clickable { onPick(t) }.padding(vertical = 12.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(t.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                        Text(stepsWord(t.steps.size) + if (t.id in done) " · изучено" else " · около минуты",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text(if (t.id in done) "✓" else "›", fontWeight = FontWeight.Bold,
+                        color = if (t.id in done) Color(0xFF1B7F3B) else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Text("Скоро: документы, запчасти, статистика, копии, Telegram.", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
+        }
+    }
+}
+
+/** Пометить место на экране для экскурсии. Когда до него дошёл шаг — прокрутить к нему. */
+@OptIn(ExperimentalFoundationApi::class)
+fun Modifier.tourTarget(key: String): Modifier = composed {
+    val req = remember { BringIntoViewRequester() }
+    val want = Guide.current?.key == key
+    LaunchedEffect(want) {
+        if (want) { kotlinx.coroutines.delay(150); runCatching { req.bringIntoView() } }
+    }
+    DisposableEffect(key) { onDispose { TourRects.rects.remove(key) } }
+    this.bringIntoViewRequester(req).onGloballyPositioned { TourRects.rects[key] = it.boundsInRoot() }
 }
 
 @Composable
-fun TourOverlay(
-    state: TourState,
-    steps: List<TourStep>,
-    onSkip: () -> Unit,
-    onFinish: () -> Unit,
-    finishLabel: String,
-) {
-    val i = state.step
+fun TourOverlay(onSkip: () -> Unit, onFinish: () -> Unit) {
+    val topic = Guide.topic ?: return
+    val steps = topic.steps
+    val i = Guide.step
     if (i !in steps.indices) return
     val step = steps[i]
     var origin by remember { mutableStateOf(Offset.Zero) }
-    val hole = step.key?.let { state.rects[it] }?.translate(-origin)
+    val hole = step.key?.let { TourRects.rects[it] }?.translate(-origin)
     val pad = with(androidx.compose.ui.platform.LocalDensity.current) { 6.dp.toPx() }
     val yellow = Color(0xFFFBBF24)
     Box(
@@ -118,7 +225,9 @@ fun TourOverlay(
         Layout(content = {
             Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                    Text("Шаг ${i + 1} из ${steps.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (topic.label.isEmpty()) "Шаг ${i + 1} из ${steps.size}" else "${topic.label} · шаг ${i + 1} из ${steps.size}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (topic.label.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary)
                     Text(step.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
                     Text(step.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp))
                     Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -128,9 +237,9 @@ fun TourOverlay(
                             }
                         }
                         val last = i == steps.lastIndex
-                        if (!last) TextButton(onClick = onSkip) { Text("Пропустить") }
+                        if (!last) TextButton(onClick = onSkip) { Text(if (topic.label.isEmpty()) "Пропустить" else "Закрыть") }
                         Spacer(Modifier.width(4.dp))
-                        Button(onClick = { if (last) onFinish() else state.step = i + 1 }) { Text(if (last) finishLabel else "Дальше") }
+                        Button(onClick = { if (last) onFinish() else Guide.step = i + 1 }) { Text(if (last) topic.finishLabel else "Дальше") }
                     }
                 }
             }

@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -102,6 +103,38 @@ fun AppNavHost(
         }
     }
 
+    // ---------- экскурсии по примеру (V27/V28): шаги бывают и на экране машины, и в записи ----------
+    val G = com.avtojournal.ui.tour.Guide
+    LaunchedEffect(G.topic, G.step) {
+        val st = G.current
+        val vid = G.vehicleId
+        val onRecord = nav.currentDestination?.route == Routes.RECORD_EDIT
+        val want = st?.screen?.takeIf { it != com.avtojournal.ui.tour.GuideScreen.CAR }
+        if (want == null) {
+            // шаг на экране машины (или экскурсия закончилась) — закрыть запись, которую открыли сами
+            if (G.openedRecord && onRecord) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) { nav.popBackStack() }
+            G.openedRecord = false
+            return@LaunchedEffect
+        }
+        if (onRecord || vid == null) return@LaunchedEffect
+        val rid = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val recs = container.repository.getRecords(vid).sortedByDescending { it.date }
+            when (want) {
+                com.avtojournal.ui.tour.GuideScreen.RECORD_FUEL -> recs.firstOrNull { it.type == com.avtojournal.data.RecordType.FUEL && it.fullTank }
+                else -> recs.firstOrNull { it.doneItems().isNotEmpty() }
+            }?.id
+        }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+            if (rid == null) { // нечего показать — шаг пропускаем
+                if (G.step < (G.topic?.steps?.lastIndex ?: -1)) G.step++ else G.stop()
+            } else {
+                G.openedRecord = true
+                nav.navigate(Routes.recordEdit(vid, rid)) { launchSingleTop = true }
+            }
+        }
+    }
+
+    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
     NavHost(navController = nav, startDestination = Routes.VEHICLES) {
         composable(Routes.ONBOARDING) {
             com.avtojournal.ui.onboarding.OnboardingScreen(onDone = { id ->
@@ -229,5 +262,18 @@ fun AppNavHost(
         composable(Routes.DIRECTORIES) {
             com.avtojournal.ui.settings.DirectoriesScreen(onBack = { nav.popBackStack() })
         }
+    }
+    if (G.active) {
+        androidx.activity.compose.BackHandler { G.stop() }
+        com.avtojournal.ui.tour.TourOverlay(
+            onSkip = { G.stop() },
+            onFinish = {
+                val t = G.topic
+                t?.let { container.settings.setGuideDone(it.id) }
+                G.stop()
+                if (t?.addCarAtEnd == true) nav.navigate(Routes.ONBOARDING) { popUpTo(Routes.VEHICLES); launchSingleTop = true }
+            },
+        )
+    }
     }
 }

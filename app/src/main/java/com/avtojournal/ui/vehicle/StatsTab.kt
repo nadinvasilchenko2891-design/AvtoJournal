@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import com.avtojournal.ui.tour.tourTarget
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -107,7 +108,7 @@ fun StatsTab(
                 )
             }
             Spacer(Modifier.height(8.dp))
-            Row {
+            Row(Modifier.tourTarget("stats_km")) {
                 StatCell("1 $unit (все расходы)", fuel.totalCostPerKm?.let { Fmt.money2(it, currency) } ?: "—", Modifier.weight(1f))
                 StatCell("1 $unit (топливо)", fuel.fuelCostPerKm?.let { Fmt.money2(it, currency) } ?: "—", Modifier.weight(1f))
             }
@@ -240,7 +241,7 @@ fun StatsTab(
         }
 
         val stations = PlaceStats.fuel(records)
-        if (stations.isNotEmpty()) {
+        if (stations.isNotEmpty()) Box(Modifier.tourTarget("stats_azs")) {
             StatCard {
                 Text("Цена литра по АЗС", style = MaterialTheme.typography.titleSmall)
                 stations.forEach { st ->
