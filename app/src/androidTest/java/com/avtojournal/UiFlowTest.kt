@@ -62,6 +62,7 @@ class UiFlowTest {
         app.container.settings.setOnboardingDone(true) // основной сценарий — с пустого гаража
         app.container.settings.setTourPending(false)
         app.container.settings.clearGuideDone()
+        app.container.settings.setHintsSeen(com.avtojournal.ui.vehicle.CarSection.entries.map { it.name }) // подсказки разделов — только в своём сценарии
         rule.waitForIdle()
         // при самом первом запуске приложение могло открыть мастер раньше, чем мы поставили отметку
         if (rule.onAllNodesWithText("Пропустить").fetchSemanticsNodes().isNotEmpty()) {
@@ -356,6 +357,34 @@ class UiFlowTest {
         }
         val done = app.container.settings.guideDone
         rest.forEach { org.junit.Assert.assertTrue(it.id, it.id in done) }
+    }
+
+    /** V28-9: своя машина — подсказка при первом входе в раздел, «Подробнее» запускает тему, «?» без знакомства с примером. */
+    @Test
+    fun ownCarHints() = dumpOnFailure {
+        val app = ctx.applicationContext as AvtoApp
+        app.container.settings.resetHints()
+        click("Добавить автомобиль")
+        type("Название *", "Мой Passat")
+        type("Пробег при добавлении", "200000")
+        save()
+        click("Мой Passat")
+        waitFor("Это Главная.", substring = true)
+        shot("hint_home")
+        click("Понятно")
+        tab("План")
+        waitFor("Это План.", substring = true)
+        click("Подробнее")
+        waitFor("План · шаг 1 из 4", timeout = 30_000)
+        click("Закрыть")
+        val seen = app.container.settings.hintsSeen.value
+        org.junit.Assert.assertTrue("HOME" in seen && "MAINTENANCE" in seen)
+        click("?")
+        waitFor("Что умеет АвтоЖурнал")
+        org.junit.Assert.assertTrue(rule.onAllNodes(hasText("Знакомство: где что лежит")).fetchSemanticsNodes().isEmpty())
+        click("Документы и сроки")
+        waitFor("Документы · шаг 1 из 3", timeout = 30_000)
+        click("Закрыть")
     }
 
     @Test

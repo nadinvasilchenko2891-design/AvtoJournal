@@ -91,6 +91,14 @@ class AppSettings(context: Context) {
     fun setGuideDone(id: String) { prefs.edit().putStringSet("guide.done", guideDone + id).apply() }
     fun clearGuideDone() { prefs.edit().remove("guide.done").commit() }
 
+    /** Подсказки разделов на своей машине (V28-9): какие разделы человек уже видел (имена CarSection). */
+    private val _hintsSeen = MutableStateFlow(prefs.getStringSet("hints.seen", emptySet())!!.toSet())
+    val hintsSeen: StateFlow<Set<String>> = _hintsSeen.asStateFlow()
+    fun setHintSeen(section: String) = saveHints(_hintsSeen.value + section)
+    fun setHintsSeen(sections: Collection<String>) = saveHints(_hintsSeen.value + sections)
+    fun resetHints() = saveHints(emptySet())
+    private fun saveHints(v: Set<String>) { _hintsSeen.value = v; prefs.edit().putStringSet("hints.seen", v).commit() }
+
     /** Уже спрашивали «Убрать пример?» после добавления своей машины. */
     val demoAsked: Boolean get() = prefs.getBoolean("demo.asked", false)
     fun setDemoAsked() { prefs.edit().putBoolean("demo.asked", true).apply() }

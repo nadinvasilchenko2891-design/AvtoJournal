@@ -284,7 +284,7 @@ fun VehicleDetailScreen(
                 },
                 navigationIcon = { IconButton(onClick = { goBack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
                 actions = {
-                    if (isDemo) IconButton(onClick = { guideDone = container.settings.guideDone; topicsSheet = true }) {
+                    IconButton(onClick = { guideDone = container.settings.guideDone; topicsSheet = true }) {
                         Box(
                             Modifier.size(30.dp).clip(androidx.compose.foundation.shape.CircleShape)
                                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, androidx.compose.foundation.shape.CircleShape),
@@ -314,6 +314,18 @@ fun VehicleDetailScreen(
         if (v == null) return@Scaffold
         Column(Modifier.padding(padding).fillMaxSize()) {
           if (isDemo) com.avtojournal.ui.tour.DemoPlaque(onDelete = { confirmDemoDelete = true })
+          // своя машина: подсказка при первом входе в раздел (V28-9)
+          val hintsSeen by container.settings.hintsSeen.collectAsStateWithLifecycle()
+          if (!isDemo && !G.active && section.name !in hintsSeen) com.avtojournal.ui.tour.Guides.hint(section.name)?.let { (text, topic) ->
+              com.avtojournal.ui.tour.SectionHint(
+                  text,
+                  onOk = { container.settings.setHintSeen(section.name) },
+                  onMore = {
+                      container.settings.setHintSeen(section.name)
+                      if (topic != null) G.start(topic, vehicleId) else { guideDone = container.settings.guideDone; topicsSheet = true }
+                  },
+              )
+          }
           toImport.firstOrNull()?.let { b ->
             MasterDoneBanner(b, toImport.size,
                 onAdd = {
@@ -542,6 +554,7 @@ fun VehicleDetailScreen(
     }
     if (topicsSheet) com.avtojournal.ui.tour.TopicsSheet(
         done = guideDone,
+        topics = if (isDemo) com.avtojournal.ui.tour.Guides.all else com.avtojournal.ui.tour.Guides.own,
         onPick = { t -> topicsSheet = false; G.start(t, vehicleId) },
         onDismiss = { topicsSheet = false },
     )

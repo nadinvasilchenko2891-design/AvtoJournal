@@ -139,7 +139,7 @@ object Guides {
             TourStep("plan_first", "Как читать План", "Цветом — что с пунктом: зелёный — в порядке, жёлтый — скоро, красный — пора. Мелко — как часто. Срок — по пробегу или по времени, что наступит раньше.", "MAINTENANCE", "MAINTENANCE"),
             TourStep(null, "Своё добавить просто", "Внизу списка — «Добавить пункт» для регулярного и «Один раз» для разовых дел: купить щётки, записаться на СТО. Нажмите на пункт — его можно изменить.", "MAINTENANCE", "MAINTENANCE"),
             TourStep("rec_items", "Сделали — отметьте", "Поменяли масло — запишите ТО и выберите пункты регламента. План сам пересчитает следующий срок.", screen = GuideScreen.RECORD_SERVICE),
-            TourStep(null, "Напомним заранее", "За 7 дней до срока — уведомлением на телефоне и в Telegram, если он подключён. У примера напоминаний нет.", "MAINTENANCE", "MAINTENANCE"),
+            TourStep(null, "Напомним заранее", "За 7 дней до срока — уведомлением на телефоне и в Telegram, если он подключён. (У примера напоминаний нет — он тихий.)", "MAINTENANCE", "MAINTENANCE"),
         ),
     )
     val docs = GuideTopic(
@@ -201,6 +201,21 @@ object Guides {
         ),
     )
     val all = listOf(intro, fuel, plan, docs, parts, money, copies, telegram, road, map)
+    /** На своей машине — всё, кроме знакомства с примером. */
+    val own = all - intro
+
+    /** Подсказка при первом входе в раздел своей машины (V28-9): текст и тема для «Подробнее» (null — список тем). */
+    fun hint(section: String): Pair<String, GuideTopic?>? = when (section) {
+        "HOME" -> "Это Главная. Сверху — что пора сделать, ниже — сигналы и последние записи. Кнопка «?» вверху — короткие экскурсии." to null
+        "JOURNAL" -> "Это Журнал — все записи. Новая — кнопкой ＋ внизу: заправка, ТО, ремонт. Можно голосом или по фото чека." to fuel
+        "MAINTENANCE" -> "Это План. Здесь всё, что меняется по пробегу или времени. Приложение напомнит заранее." to plan
+        "DOCUMENTS" -> "Это Документы: страховка, техпаспорт, права — с фото и сроком. Напомним, пока срок не кончился." to docs
+        "PASSPORT" -> "Это Паспорт: данные машины, запчасти и шины. Подержите палец на запчасти — артикул скопируется." to parts
+        "STATS" -> "Это Статистика: сколько потратили, на что и сколько стоит 1 км." to money
+        "MAP" -> "Это Карта: АЗС, СТО, шиномонтаж рядом. Подержите палец на карте — добавить место." to map
+        "SITUATIONS" -> "Это «На дороге»: осмотр перед поездкой, что делать при ДТП, что взять на границу." to road
+        else -> null
+    }
 }
 
 /** «1 шаг», «4 шага», «6 шагов». */
@@ -213,15 +228,15 @@ fun stepsWord(n: Int): String = when {
 /** «?» → «Что умеет АвтоЖурнал» (V28-1): список тем, пройденные — с галочкой. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TopicsSheet(done: Set<String>, onPick: (GuideTopic) -> Unit, onDismiss: () -> Unit) {
+fun TopicsSheet(done: Set<String>, onPick: (GuideTopic) -> Unit, onDismiss: () -> Unit, topics: List<GuideTopic> = Guides.all) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
             Text("Что умеет АвтоЖурнал", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text("Короткие экскурсии на примере. Выберите любую.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            val n = Guides.all.count { it.id in done }
-            Text("Изучено $n из ${Guides.all.size}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp))
-            LinearProgressIndicator(progress = { n / Guides.all.size.toFloat() }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 8.dp))
-            Guides.all.forEachIndexed { i, t ->
+            Text(if (topics.contains(Guides.intro)) "Короткие экскурсии на примере. Выберите любую." else "Короткие экскурсии по вашей машине. Выберите любую.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val n = topics.count { it.id in done }
+            Text("Изучено $n из ${topics.size}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp))
+            LinearProgressIndicator(progress = { n / topics.size.toFloat() }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 8.dp))
+            topics.forEachIndexed { i, t ->
                 if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(
                     Modifier.fillMaxWidth().clickable { onPick(t) }.padding(vertical = 12.dp),
@@ -334,5 +349,27 @@ fun DemoPlaque(onDelete: () -> Unit) {
             Text("Напоминаний о нём не будет", style = MaterialTheme.typography.bodySmall, color = Color(0xFF7A5A00))
         }
         TextButton(onClick = onDelete) { Text("Удалить", color = Color(0xFFB42318), fontWeight = FontWeight.Bold) }
+    }
+}
+
+/** Подсказка раздела на своей машине (V28-9): 1–2 строки, «Понятно» — навсегда, «Подробнее» — тема. */
+@Composable
+fun SectionHint(text: String, onOk: () -> Unit, onMore: () -> Unit) {
+    Row(
+        Modifier
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
+            .padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 2.dp),
+    ) {
+        Text("💡", modifier = Modifier.padding(end = 8.dp, top = 1.dp))
+        Column(Modifier.weight(1f)) {
+            Text(text, style = MaterialTheme.typography.bodyMedium)
+            Row {
+                TextButton(onClick = onOk) { Text("Понятно", fontWeight = FontWeight.Bold) }
+                TextButton(onClick = onMore) { Text("Подробнее", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        }
     }
 }

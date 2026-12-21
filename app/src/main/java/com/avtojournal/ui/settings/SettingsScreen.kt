@@ -431,6 +431,10 @@ fun SettingsScreen(onBack: () -> Unit, onDirectories: () -> Unit = {}, onTelegra
             // ======= Защита и общие =======
             GroupHeader("Защита и общие")
             GroupCard {
+                SettingRow(Icons.Filled.MenuBook, "Подсказки в разделах", "показать снова · экскурсии — кнопка «?» у машины", color = Color(0xFF0EA5E9)) {
+                    c.settings.resetHints()
+                    android.widget.Toast.makeText(context, "Подсказки снова покажутся в каждом разделе", android.widget.Toast.LENGTH_SHORT).show()
+                }
                 SwitchSettingRow(Icons.Filled.Lock, Color(0xFF64748B), "Вход по PIN-коду", if (pinEnabled) "включён" else "выключен", pinEnabled) { on -> if (on) showPinSetup = true else showPinOff = true }
                 Column(Modifier.padding(horizontal = 12.dp)) {
                     val canBio = remember {
