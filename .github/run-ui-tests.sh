@@ -9,7 +9,9 @@ adb wait-for-device
 for i in $(seq 1 60); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break; sleep 2; done
 sleep 10
 
-adb install -r "$APP"
+# -g: сразу выдать разрешения (с Android 13 окно «Разрешить уведомления?» иначе закрывает экран)
+adb install -r -g "$APP"
+echo "Эмулятор: Android $(adb shell getprop ro.build.version.release | tr -d '\r')"
 adb install -r "$TEST"
 adb logcat -c || true
 
@@ -39,6 +41,7 @@ if grep -q "FAILURES!!!" instrument.txt || ! grep -q "^OK (" instrument.txt; the
   echo "::warning::Робот не прошёл с первой попытки — повторяю один раз с чистыми данными"
   cp instrument.txt instrument-try1.txt
   adb shell pm clear com.avtojournal.app >/dev/null 2>&1 || true
+  adb shell pm grant com.avtojournal.app android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
   sleep 5
   run_main
   if grep -q "^OK (all parts)" instrument.txt; then echo "::warning::Робот прошёл со ВТОРОЙ попытки — первая: instrument-try1.txt"; fi
@@ -73,7 +76,7 @@ REL=$(ls app/build/outputs/apk/release/*.apk 2>/dev/null | head -1)
 REL_OK=1
 if [ -n "$REL" ]; then
   adb uninstall com.avtojournal.app >/dev/null 2>&1 || true
-  adb install "$REL"
+  adb install -g "$REL"
   adb logcat -c || true
   adb shell am start -W -n com.avtojournal.app/com.avtojournal.MainActivity
   sleep 6

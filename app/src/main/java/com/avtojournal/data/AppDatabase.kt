@@ -38,7 +38,7 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "avtojournal.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                .addMigrations(*MIGRATIONS)
                 .build()
 
         /**
@@ -222,5 +222,14 @@ abstract class AppDatabase : RoomDatabase() {
                 )
             }
         }
+
+        /**
+         * Все переходы по порядку. ПРАВИЛО: записи людей при обновлении не стираем — никакого
+         * fallbackToDestructiveMigration. Новая версия базы = новый переход здесь + данные новых таблиц
+         * в DatabaseTest.seedVersion (тест проверяет обновление с КАЖДОЙ старой версии).
+         */
+        val MIGRATIONS = arrayOf(
+            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
+        )
     }
 }

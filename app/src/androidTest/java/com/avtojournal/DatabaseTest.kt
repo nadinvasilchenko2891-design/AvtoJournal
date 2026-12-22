@@ -45,7 +45,7 @@ import java.io.ByteArrayOutputStream
 class DatabaseTest {
     private val ctx: Context = InstrumentationRegistry.getInstrumentation().targetContext
 
-    // ===================== Миграция 1 → 2 =====================
+    // ===================== Обновление базы со старых версий =====================
 
     /** Схема базы версии 1.0 — ровно так её создавал Room в первой версии приложения. */
     private val v1Schema = listOf(
@@ -71,7 +71,7 @@ class DatabaseTest {
     )
 
     @Test
-    fun migration_1_to_4_keepsAllData() {
+    fun migration_fromV1_keepsAllData() {
         val name = "migration-test.db"
         ctx.deleteDatabase(name)
         val helper = FrameworkSQLiteOpenHelperFactory().create(
@@ -100,7 +100,7 @@ class DatabaseTest {
 
         // Room откроет базу версии 1, применит миграцию и проверит, что схема в точности совпадает.
         val db = Room.databaseBuilder(ctx, AppDatabase::class.java, name)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8)
+            .addMigrations(*AppDatabase.MIGRATIONS)
             .build()
         runBlocking {
             val v = db.vehicleDao().get("v1")
@@ -150,6 +150,106 @@ class DatabaseTest {
         }
         db.close()
         ctx.deleteDatabase(name)
+    }
+
+    /** Что могло лежать в базе версии [v]: строки таблиц и полей, появившихся именно в этой версии. */
+    private fun seedVersion(db: SupportSQLiteDatabase, v: Int) = when (v) {
+        1 -> {
+            db.execSQL("INSERT INTO vehicles VALUES ('v1','Октавия','Skoda','Octavia',2015,'AA1234BB','VIN123','Бензин',150000,'car.jpg','заметка',1000,1001)")
+            db.execSQL("INSERT INTO records VALUES ('r1','v1','SERVICE','ТО',2000,151000,1500.5,NULL,'СТО','прим.',2000,2001)")
+            db.execSQL("INSERT INTO records VALUES ('r2','v1','FUEL','А-95',3000,151500,2000,40.5,'АЗС','',3000,3001)")
+            db.execSQL("INSERT INTO photos VALUES ('p1','r1','photo.jpg',2000)")
+            db.execSQL("INSERT INTO reminders VALUES ('m1','v1','Щётки',9000,155000,0,'взять Bosch',2000,2001)")
+        }
+        2 -> {
+            db.execSQL("UPDATE vehicles SET secondFuel='Газ', odometerPromptDays=7, baseConsumption=9.5")
+            db.execSQL("UPDATE records SET fullTank=0, fuelKind=1 WHERE id='r2'")
+            db.execSQL("UPDATE records SET doneItemIds='mi1' WHERE id='r1'")
+            db.execSQL("INSERT INTO parts VALUES ('pt1','r1','Фильтр','MANN','W712','Деталь',350.5,1,8000,'гарантия',2000,2001)")
+            db.execSQL("INSERT INTO maintenance_items (id,vehicleId,title,intervalKm,intervalMonths,enabled,lastDoneDate,lastDoneOdometer,notifyKm,notifyDays,notes,createdAt,updatedAt) VALUES ('mi1','v1','Масло',10000,12,1,2000,151000,500,7,'5W-30',2000,2001)")
+            db.execSQL("INSERT INTO documents VALUES ('d1','v1','ОСАГО','Полис','AB123',1000,9000,14,'e-полис',2000,2001)")
+            db.execSQL("INSERT INTO document_photos VALUES ('dp1','d1','doc.jpg',2000)")
+            db.execSQL("INSERT INTO tires VALUES ('t1','v1','WINTER','Nokian','WR','205/55 R16',2023,'Гараж',6.8,1,3000,151500,5200,'',2000,2001)")
+            db.execSQL("INSERT INTO odometer_readings VALUES ('o1','v1',4000,152000,4000)")
+        }
+        3 -> {
+            db.execSQL("UPDATE vehicles SET passportJson='[{\"label\":\"Масло\"}]'")
+            db.execSQL("UPDATE records SET laborCost=500, currency='RON', amountOriginal=30.5, rate=9.4, diagSystem='ABS', diagTool='VCDS' WHERE id='r1'")
+            db.execSQL("UPDATE maintenance_items SET kitJson='[1]' WHERE id='mi1'")
+            db.execSQL("INSERT INTO places (id,name,kind,phone,address,notes,createdAt,updatedAt) VALUES ('pl1','СТО Мотор','SERVICE','+380','Измаил','',2000,2001)")
+            db.execSQL("INSERT INTO attachments VALUES ('a1','r1','log.txt','VCDS.txt','text/plain',15,'лог','',2000,2001)")
+            db.execSQL("INSERT INTO record_codes VALUES ('c1','r1','P0128','PENDING',2000,2001)")
+            db.execSQL("INSERT INTO code_notes VALUES ('cn1','P0128','v1','Термостат','менял',2000,2001)")
+        }
+        4 -> {
+            db.execSQL("UPDATE vehicles SET tankVolume=50.5")
+            db.execSQL("UPDATE records SET missedPrevious=1 WHERE id='r2'")
+        }
+        5 -> db.execSQL("INSERT INTO complaints VALUES ('cp1','v1','Стук справа',4000,152000,1,'r1',5000,'стойка',4000,5000)")
+        6 -> db.execSQL("UPDATE records SET paymentMethod='Карта' WHERE id='r1'")
+        7 -> db.execSQL("UPDATE places SET mapId='osm:1', lat=45.35, lon=28.84")
+        else -> error("База версии $v: добавьте сюда данные её новых таблиц и полей")
+    }
+
+    /** Все таблицы целиком: таблица → id строки → поле → значение. */
+    private fun dump(db: SupportSQLiteDatabase): Map<String, Map<String, Map<String, String?>>> {
+        val tables = mutableListOf<String>()
+        db.query("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('android_metadata','room_master_table')")
+            .use { while (it.moveToNext()) tables += it.getString(0) }
+        return tables.associateWith { t ->
+            db.query("SELECT * FROM `$t`").use { c ->
+                val rows = LinkedHashMap<String, Map<String, String?>>()
+                while (c.moveToNext()) {
+                    val row = (0 until c.columnCount).associate { c.getColumnName(it) to if (c.isNull(it)) null else c.getString(it) }
+                    rows[row["id"]!!] = row
+                }
+                rows
+            }
+        }
+    }
+
+    /** Обновление с КАЖДОЙ старой версии: каждая строка и каждое поле остаются как были. */
+    @Test
+    fun migration_fromEveryVersion_keepsEveryRow() {
+        val latest = AppDatabase.MIGRATIONS.last().endVersion
+        assertEquals("переходы идут подряд", (1 until latest).toList(), AppDatabase.MIGRATIONS.map { it.startVersion })
+        for (from in 1 until latest) {
+            val name = "migration-from-$from.db"
+            ctx.deleteDatabase(name)
+            val helper = FrameworkSQLiteOpenHelperFactory().create(
+                SupportSQLiteOpenHelper.Configuration.builder(ctx).name(name)
+                    .callback(object : SupportSQLiteOpenHelper.Callback(from) {
+                        override fun onCreate(db: SupportSQLiteDatabase) {
+                            v1Schema.forEach { db.execSQL(it) }
+                            seedVersion(db, 1)
+                            for (v in 2..from) {
+                                AppDatabase.MIGRATIONS[v - 2].migrate(db)
+                                seedVersion(db, v)
+                            }
+                        }
+
+                        override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                    }).build()
+            )
+            val before = dump(helper.writableDatabase)
+            helper.close()
+
+            // Room открывает старую базу, применяет переходы и сверяет схему
+            val room = Room.databaseBuilder(ctx, AppDatabase::class.java, name).addMigrations(*AppDatabase.MIGRATIONS).build()
+            val after = dump(room.openHelper.writableDatabase)
+            assertEquals("версия после обновления с $from", latest, room.openHelper.writableDatabase.version)
+            for ((table, rows) in before) {
+                // до версии 3 напоминания жили отдельно — теперь это разовые пункты плана
+                val target = if (table == "reminders") "maintenance_items" else table
+                for ((id, row) in rows) {
+                    val now = after.getValue(target)[id]
+                    assertNotNull("с версии $from пропала строка $table/$id", now)
+                    for ((col, value) in row) assertEquals("с версии $from изменилось $table/$id.$col", value, now!![col])
+                }
+            }
+            room.close()
+            ctx.deleteDatabase(name)
+        }
     }
 
     // ===================== Резервная копия =====================
