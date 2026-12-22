@@ -85,12 +85,15 @@ fun AppNavHost(
         val vid = openVehicleId
             ?: container.settings.lastVehicleId?.takeIf { container.repository.getVehicle(it) != null }
             ?: container.repository.getVehicles().firstOrNull()?.id
-        onActionConsumed()
-        if (vid != null) {
-            onOpenVehicleConsumed()
-            nav.popBackStack(Routes.VEHICLES, inclusive = false)
-            nav.navigate(Routes.vehicle(vid))
-            nav.navigate(Routes.recordEdit(vid, type = if (action == "FUEL") "FUEL" else null))
+        // после чтения базы — обратно в главный поток (правило 4.30.1)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+            onActionConsumed()
+            if (vid != null) {
+                onOpenVehicleConsumed()
+                nav.popBackStack(Routes.VEHICLES, inclusive = false)
+                nav.navigate(Routes.vehicle(vid))
+                nav.navigate(Routes.recordEdit(vid, type = if (action == "FUEL") "FUEL" else null))
+            }
         }
     }
 
