@@ -368,6 +368,84 @@ class UiFlowTest {
         click("Закрыть")
     }
 
+    // ---------------- замок (PIN) ----------------
+
+    private fun shell(cmd: String) {
+        val out = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(cmd)
+        java.io.FileInputStream(out.fileDescriptor).use { it.readBytes() }
+        out.close()
+    }
+
+    /** Есть ли текст среди видимых сейчас экранов и окон (экранов может и не быть — приложение свёрнуто). */
+    private fun visible(text: String): Boolean = runCatching {
+        rule.onAllNodes(hasText(text)).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+    }.getOrDefault(false)
+
+    private fun waitVisible(text: String) {
+        val end = System.currentTimeMillis() + 30_000
+        while (!visible(text)) {
+            if (System.currentTimeMillis() > end) throw AssertionError("Не появилось: $text")
+            Thread.sleep(300)
+        }
+    }
+
+    private fun reopen() {
+        shell("am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n ${ctx.packageName}/com.avtojournal.MainActivity")
+        Thread.sleep(1500)
+    }
+
+    /** Свернуть, подождать дольше 30 секунд и вернуться — приложение должно попросить PIN. */
+    private fun leaveAndReturn() {
+        shell("input keyevent KEYCODE_HOME")
+        Thread.sleep(32_000)
+        reopen()
+        waitVisible("Введите PIN")
+    }
+
+    private fun enterPin(pin: String) { pin.forEach { click(it.toString()) } }
+
+    private fun withPin(block: () -> Unit) {
+        val app = ctx.applicationContext as AvtoApp
+        click("Добавить автомобиль")
+        type("Название *", "Под замком")
+        type("Пробег при добавлении", "200000")
+        save()
+        click("Под замком")
+        tab("План")
+        waitFor("Жалобы")
+        app.container.settings.setPin("1234")
+        try { block() } finally { app.container.settings.setPin(null) }
+    }
+
+    /** «Назад» на экране PIN сворачивает приложение и не листает его под замком. */
+    @Test
+    fun lockBackButton() = dumpOnFailure {
+        withPin {
+            leaveAndReturn()
+            shell("input keyevent KEYCODE_BACK")
+            Thread.sleep(1500)
+            reopen()
+            waitVisible("Введите PIN")
+            shot("lock")
+            enterPin("1234")
+            waitVisible("Жалобы") // остались там же, где были
+        }
+    }
+
+    /** Окно, открытое до блокировки, не видно и не нажимается поверх замка; после PIN оно на месте. */
+    @Test
+    fun lockCoversDialogs() = dumpOnFailure {
+        withPin {
+            clickDesc("Ещё")
+            click("Обновить пробег")
+            waitVisible("Отмена")
+            leaveAndReturn()
+            org.junit.Assert.assertFalse("окно поверх замка", visible("Отмена"))
+            enterPin("1234")
+            waitVisible("Отмена")
+        }
+    }
+
     @Test
     fun fullUserJourney() = dumpOnFailure {
         // 1. Пустой гараж

@@ -22,6 +22,7 @@ class AppContainer(context: Context) {
     val db = AppDatabase.create(context)
     val photos = PhotoStorage(context)
     val settings = AppSettings(context)
+    val lock = AppLock({ settings.pinEnabled.value }, android.os.SystemClock::elapsedRealtime)
     val files = AttachmentStorage(context)
     val repository = CarRepository(db, photos, files)
     val backup = BackupManager(context, db, photos, files) { settings.backupPassword() }

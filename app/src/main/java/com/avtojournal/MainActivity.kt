@@ -5,13 +5,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.biometric.BiometricManager
-import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
@@ -31,12 +28,11 @@ import androidx.fragment.app.FragmentActivity
 import com.avtojournal.notify.Notifier
 import com.avtojournal.ui.AppNavHost
 import com.avtojournal.ui.LocalAppContainer
-import com.avtojournal.ui.lock.LockScreen
+import com.avtojournal.ui.lock.LockActivity
 import com.avtojournal.ui.theme.AvtoTheme
 
 class MainActivity : FragmentActivity() {
 
-    private var locked by mutableStateOf(false)
     private var openVehicleId by mutableStateOf<String?>(null)
     /** Быстрое действие из виджета или ярлыка: FUEL — заправка, ADD — новая запись. */
     private var openAction by mutableStateOf<String?>(null)
@@ -52,15 +48,12 @@ class MainActivity : FragmentActivity() {
             else -> i?.getStringExtra(EXTRA_ACTION)
         }
     }
-    private var stoppedAt = 0L
-
     private val container get() = (application as AvtoApp).container
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        locked = container.settings.pinEnabled.value &&
-            (savedInstanceState?.getBoolean("locked", true) ?: true)
+        container.lock.onCreate(fresh = savedInstanceState == null)
         openVehicleId = intent?.getStringExtra(Notifier.EXTRA_VEHICLE_ID)
         readAction(intent)
 
@@ -76,12 +69,9 @@ class MainActivity : FragmentActivity() {
                             onActionConsumed = { openAction = null },
                         )
                         CrashPrompt()
-                        if (locked) {
-                            LockScreen(
-                                onUnlocked = { locked = false },
-                                onBiometric = if (canUseBiometric()) ({ showBiometric() }) else null,
-                            )
-                        }
+                        // пока заперто, под экраном PIN (LockActivity) — пустой фон: журнал не мелькнёт при входе
+                        val locked by container.lock.locked.collectAsState()
+                        if (locked) androidx.compose.material3.Surface(Modifier.fillMaxSize()) {}
                     }
                 }
             }
@@ -94,49 +84,16 @@ class MainActivity : FragmentActivity() {
         readAction(intent)
     }
 
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putBoolean("locked", locked)
+    override fun onStart() {
+        super.onStart()
+        container.lock.onStart()
+        if (container.lock.locked.value) startActivity(LockActivity.intent(this))
     }
 
     override fun onStop() {
         super.onStop()
         com.avtojournal.widget.CarWidget.updateAll(this)
-        stoppedAt = SystemClock.elapsedRealtime()
-    }
-
-    override fun onStart() {
-        super.onStart()
-        // Блокируем снова, если приложение было свёрнуто дольше 30 секунд
-        if (container.settings.pinEnabled.value && stoppedAt > 0 &&
-            SystemClock.elapsedRealtime() - stoppedAt > 30_000
-        ) {
-            locked = true
-        }
-    }
-
-    private fun canUseBiometric(): Boolean =
-        container.settings.biometricEnabled.value &&
-            BiometricManager.from(this).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
-            BiometricManager.BIOMETRIC_SUCCESS
-
-    private fun showBiometric() {
-        val prompt = BiometricPrompt(
-            this,
-            ContextCompat.getMainExecutor(this),
-            object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    locked = false
-                }
-            },
-        )
-        val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("АвтоЖурнал")
-            .setSubtitle("Подтвердите вход")
-            .setNegativeButtonText("Ввести PIN")
-            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK)
-            .build()
-        prompt.authenticate(info)
+        container.lock.onStop()
     }
 
     companion object {
