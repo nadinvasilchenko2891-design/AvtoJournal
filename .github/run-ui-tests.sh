@@ -29,7 +29,13 @@ run_main() {
     echo "--- UiFlowTest#$m" | tee -a instrument.txt
     adb shell am instrument -w -e class "com.avtojournal.UiFlowTest#$m" $RUNNER > part.txt
     cat part.txt | tee -a instrument.txt
-    grep -q "^OK (" part.txt || ok=0
+    if ! grep -q "^OK (" part.txt; then
+      ok=0
+      # что было на экране в момент сбоя — сразу, пока следующий сценарий не затёр
+      echo "===== ЭКРАН ПРИ СБОЕ $m (загрузка $(adb shell cat /proc/loadavg | cut -d' ' -f1)) ====="
+      adb exec-out run-as com.avtojournal.app cat files/test-output/ui-tree.txt 2>/dev/null | grep -E "Ошибка|root|Text = " | head -60
+      echo "===== КОНЕЦ ЭКРАНА ====="
+    fi
   done
   if [ "$ok" = 1 ]; then echo "OK (all parts)" | tee -a instrument.txt; else echo "FAILURES!!!" | tee -a instrument.txt; fi
 }
