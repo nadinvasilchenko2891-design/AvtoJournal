@@ -432,6 +432,20 @@ class UiFlowTest {
         }
     }
 
+    /** Кнопка «Заправка» виджета при запертом приложении: сначала PIN, потом форма. */
+    @Test
+    fun lockQuickAction() = dumpOnFailure {
+        withPin {
+            leaveAndReturn()
+            shell("am start -f 0x34000000 -n ${ctx.packageName}/com.avtojournal.MainActivity --es quick_action FUEL")
+            Thread.sleep(2500)
+            waitVisible("Введите PIN")
+            org.junit.Assert.assertFalse("форма поверх замка", visible("Литры"))
+            enterPin("1234")
+            waitVisible("Литры")
+        }
+    }
+
     /** Окно, открытое до блокировки, не видно и не нажимается поверх замка; после PIN оно на месте. */
     @Test
     fun lockCoversDialogs() = dumpOnFailure {

@@ -63,7 +63,7 @@
 - **Замок (PIN):** `AppLock` (один на процесс: новый процесс — заперто; 30 с вне приложения — заперто) + отдельный экран `ui/lock/LockActivity` поверх `MainActivity`. Не возвращать его слоем внутри MainActivity: окна и меню оказываются поверх замка, а «Назад» листает приложение под ним.
 - Подпись (с 4.25.0): `app/signing/release.p12.enc` + секрет GitHub `SIGNING_PASSWORD` (шаги «Ключ подписи» в build.yml); без секрета — debug-ключ (job «Сборка» падает специально). Резервная копия ключа и пароля — у владельца (флешка/облако). Ключ НЕ терять: без него обновления и Google Play невозможны.
 - Сжатие (с 4.19.0): release `isMinifyEnabled`+`isShrinkResources`, `proguard-rules.pro` с `-dontobfuscate` (имена не меняются: enum в базе и стек в отчётах целы). APK ~30 → ~19 МБ. Робот в CI после тестов ставит release-APK и даёт 600 случайных нажатий (monkey) — падение = красный CI.
-- Отчёты об ошибках: `CrashLog` (файл + exit reasons) → `CrashPrompt` в MainActivity по `settings.crashMode` (ask/auto/never) → `CrashSender` POST `/v1/crash` (без авторизации). Сервер `crashes.py`: склейка по сигнатуре (ошибка + первое место в com.avtojournal) и версии, одно сообщение владельцу с «Полный текст»/«Исправлено», лимит 30/сутки с IP, хранение 90 дней.
+- Отчёты об ошибках: `CrashLog` → `CrashPrompt` → `CrashSender` → сервер `crashes.py` (подробно — `docs/SERVER.md`).
 - Облачная копия Android: `settings.xml` исключён (backup_rules.xml, data_extraction_rules.xml) — там секрет телефона и пароли облака; при переезде на новый телефон настройки и подключение Telegram — заново, журнал переносится.
 - Перенесённые в журнал отметки мастеров — `AppSettings.importedBookings` (`booking:ID`).
 

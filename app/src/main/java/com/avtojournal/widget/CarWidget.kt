@@ -77,7 +77,7 @@ class CarWidget : AppWidgetProvider() {
 
         private fun intent(context: Context, vehicleId: String?, action: String?, code: Int): PendingIntent {
             val i = Intent(context, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             vehicleId?.let { i.putExtra(Notifier.EXTRA_VEHICLE_ID, it) }
             action?.let { i.putExtra(MainActivity.EXTRA_ACTION, it) }
             return PendingIntent.getActivity(context, 7000 + code, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)

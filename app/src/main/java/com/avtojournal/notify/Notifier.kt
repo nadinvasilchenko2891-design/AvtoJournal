@@ -46,7 +46,7 @@ object Notifier {
 
     private fun openAppIntent(context: Context, vehicleId: String?, requestCode: Int): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             if (vehicleId != null) putExtra(EXTRA_VEHICLE_ID, vehicleId)
         }
         return PendingIntent.getActivity(
