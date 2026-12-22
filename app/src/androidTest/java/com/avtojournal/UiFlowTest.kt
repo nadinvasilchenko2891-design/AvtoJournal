@@ -86,11 +86,44 @@ class UiFlowTest {
         }
     }
 
+    private var keyboardSeen = false
+
+    private fun keyboardVisible(): Boolean = runCatching {
+        androidx.core.view.ViewCompat.getRootWindowInsets(rule.activity.window.decorView)
+            ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
+    }.getOrDefault(false)
+
+    /**
+     * После ввода дождаться клавиатуры. На только что включённом телефоне она выезжает с опозданием на секунды и
+     * поднимает кнопку «Сохранить» — робот нажимал туда, где кнопка была раньше (редкие сбои Android 16, 22.12.2026).
+     * В окнах поверх экрана клавиатура отсюда не видна — там ждём недолго.
+     */
+    private fun waitKeyboard() {
+        val end = System.currentTimeMillis() + if (keyboardSeen) 2_000 else 10_000
+        while (!keyboardVisible() && System.currentTimeMillis() < end) Thread.sleep(100)
+        keyboardSeen = true
+    }
+
+    /** Дождаться, пока элемент перестанет двигаться (клавиатура, переход между экранами). */
+    private fun waitStill(m: SemanticsMatcher) {
+        val end = System.currentTimeMillis() + 5_000
+        var last: androidx.compose.ui.geometry.Rect? = null
+        while (System.currentTimeMillis() < end) {
+            val now = runCatching { rule.onNode(m).fetchSemanticsNode().boundsInRoot }.getOrNull()
+            if (now != null && now == last) return
+            last = now
+            Thread.sleep(150)
+        }
+    }
+
     private fun click(text: String, substring: Boolean = false) {
         waitFor(text, substring)
-        val m = (hasText(text, substring = substring) or hasContentDescription(text, substring = substring)) and hasClickAction()
+        // поле ввода с таким же текстом — не кнопка: имя машины есть и в уходящей форме, и на карточке в гараже
+        val m = (hasText(text, substring = substring) or hasContentDescription(text, substring = substring)) and
+            hasClickAction() and hasSetTextAction().not()
         // экран мог ещё переключаться (уходит форма, приходит список) — ждём кликабельный узел и повторяем
         rule.waitUntil(20_000) { rule.onAllNodes(m).fetchSemanticsNodes().size == 1 }
+        waitStill(m)
         var last: Throwable? = null
         repeat(3) {
             try {
@@ -133,6 +166,7 @@ class UiFlowTest {
         node.performTextClearance()
         node.performTextInput(text)
         rule.waitForIdle()
+        waitKeyboard()
     }
 
     private fun save() = click("Сохранить", substring = true)
