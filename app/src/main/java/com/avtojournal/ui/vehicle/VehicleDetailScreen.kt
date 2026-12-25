@@ -262,7 +262,7 @@ fun VehicleDetailScreen(
                         Text(v?.name ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     } else {
                         Column {
-                            Text(section.full, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            com.avtojournal.ui.AutoSizeText(section.full, style = MaterialTheme.typography.titleLarge, minSize = 13.sp)
                             Text(
                                 v?.name ?: "",
                                 style = MaterialTheme.typography.bodySmall,

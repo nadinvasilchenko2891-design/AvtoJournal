@@ -11,6 +11,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.TextLayoutResult
@@ -189,6 +191,27 @@ class BigFontTest {
                 click(if (i == n) t.finishLabel else "Дальше")
             }
         }
+
+        // ---- форма заправки и первый запуск (25.12: «Электро» ломалось по буквам на первом экране) ----
+        click("Новая запись"); waitFor("Заправка"); check("окно_плюс"); shot("окно_плюс")
+        rule.onAllNodes(hasText("литры, сумма, пробег") and hasClickAction())[0].performClick()
+        waitFor("Сохранить запись"); checkScreen("форма_заправки")
+        val app = ctx.applicationContext as AvtoApp
+        app.container.settings.setOnboardingDone(false)
+        runBlocking { app.container.db.clearAllTables() }
+        repeat(40) {
+            if (rule.onAllNodesWithText("Гараж").fetchSemanticsNodes().isEmpty()) {
+                rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+                rule.waitForIdle(); Thread.sleep(200)
+            }
+        }
+        waitFor("Пока нет автомобилей"); checkScreen("пустой_гараж")
+        click("Добавить свою машину"); waitFor("Топливо"); checkScreen("знакомство_1")
+        rule.onNode(hasText("Марка и модель") and hasSetTextAction()).performTextInput("Skoda Octavia")
+        rule.onNode(hasText("Пробег сейчас, км *") and hasSetTextAction()).performTextInput("196000")
+        androidx.test.espresso.Espresso.closeSoftKeyboard()
+        Thread.sleep(1500)
+        click("Дальше"); waitFor("Когда меняли?"); checkScreen("знакомство_2")
 
         val report = buildString {
             append("Крупный шрифт: fontScale=$scale\n\n")

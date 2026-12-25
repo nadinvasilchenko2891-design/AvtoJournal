@@ -140,7 +140,7 @@ fun TelegramScreen(onBack: () -> Unit) {
                 ) { Text("Я уже нажал «Старт» — проверить") }
             } else {
                 Row(
-                    Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFFE6F4EA)).padding(12.dp),
+                    Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(com.avtojournal.ui.StatusColors.bg(com.avtojournal.data.Health.OK)).padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {

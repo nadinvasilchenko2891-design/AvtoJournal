@@ -387,7 +387,7 @@ fun VehicleEditScreen(vehicleId: String?, focus: String? = null, onDone: () -> U
                     OutlinedTextField(
                         value = f.baseConsumption,
                         onValueChange = { vm.form = vm.form.copy(baseConsumption = it.filter { c -> c.isDigit() || c == '.' || c == ',' }) },
-                        label = { Text("Расход без ГБО") }, suffix = { Text("л/100") }, singleLine = true,
+                        label = { Text("Расход без ГБО", maxLines = 1, softWrap = false) }, suffix = { Text("л/100") }, singleLine = true,
                         modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     )

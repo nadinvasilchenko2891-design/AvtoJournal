@@ -120,7 +120,7 @@ fun OnboardingScreen(onDone: (vehicleId: String?) -> Unit) {
                     else -> {
                         Title("Готово! Вот ваш план", "Напомню заранее. Всё можно поменять в разделе «План».")
                         val (check, ok) = planned.partition { it.notes.isNotBlank() }
-                        if (check.isNotEmpty()) PlanCard("Проверить в первую очередь", Color(0xFFFEF2F2), Color(0xFFB42318),
+                        if (check.isNotEmpty()) PlanCard("Проверить в первую очередь", com.avtojournal.ui.StatusColors.bg(com.avtojournal.data.Health.OVERDUE), com.avtojournal.ui.StatusColors.fg(com.avtojournal.data.Health.OVERDUE),
                             check.map { it.title to (if (it.notes == Onboarding.NOTE_UNKNOWN) "не помните — лучше посмотреть" else "меняли давно") })
                         if (ok.isNotEmpty()) PlanCard("По графику", MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.colorScheme.onSurface,
                             ok.map { it.title to (Onboarding.nextKm(it)?.let { km -> "через ~${km.fmt()} км" } ?: "по сроку") })
@@ -168,19 +168,22 @@ private fun Title(t: String, sub: String) {
 @Composable
 private fun Label(t: String) = Text(t, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun ChipsRow(options: List<String>, selected: String, onPick: (String) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    // с переносом: на узком экране «Электро» не помещалось и ломалось по буквам (25.12.2026)
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         options.forEach { o -> FilterChip(selected = o == selected, onClick = { onPick(o) }, label = { Text(o) }) }
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun AskCard(title: String, value: Answer, onPick: (Answer) -> Unit) {
     Card(Modifier.fillMaxWidth().padding(bottom = 8.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
         Column(Modifier.padding(12.dp)) {
             Text(title, fontWeight = FontWeight.SemiBold)
-            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Answer.entries.forEach { a -> FilterChip(selected = a == value, onClick = { onPick(a) }, label = { Text(a.title) }) }
             }
         }

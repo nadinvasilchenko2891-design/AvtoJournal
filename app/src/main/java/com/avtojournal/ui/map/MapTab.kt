@@ -650,7 +650,7 @@ private fun Tags(tags: List<String>, highlight: Set<String> = emptySet()) {
                 t, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
                 color = if (on) Color(0xFF1B7F3B) else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = 3.dp).clip(RoundedCornerShape(6.dp))
-                    .background(if (on) Color(0xFFE6F4EA) else MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .background(if (on) com.avtojournal.ui.StatusColors.bg(com.avtojournal.data.Health.OK) else MaterialTheme.colorScheme.surfaceContainerHigh)
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
@@ -702,7 +702,7 @@ private fun PlaceCard(
             Text(
                 "Ваша цена: ${MapLogic.priceLabel(pr)} $currency/л · ${Fmt.date(date)}, из чека",
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0xFFE6F4EA)).padding(10.dp),
+                modifier = Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(com.avtojournal.ui.StatusColors.bg(com.avtojournal.data.Health.OK)).padding(10.dp),
             )
         }
         if (local != null && visits.first > 0 && p.kind != "fuel") {

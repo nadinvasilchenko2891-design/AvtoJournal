@@ -402,7 +402,7 @@ fun RecordEditScreen(
                         Icon(Icons.Filled.CameraAlt, null, Modifier.size(18.dp)); Text("  Колонка или чек — по фото")
                     }
                     if (vehicle != null && vehicle.isBiFuel) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(0, 1).forEach { k ->
                                 FilterChip(selected = f.fuelKind == k, onClick = { vm.form = vm.form.copy(fuelKind = k) }, label = { Text(vehicle.fuelName(k)) })
                             }
@@ -1074,11 +1074,11 @@ private fun PartDialog(
                 SuggestionList(name, nameSuggestions) { name = it }
 
                 warranty(name)?.let { w ->
-                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFE7F6EA))) {
+                    Card(colors = CardDefaults.cardColors(containerColor = com.avtojournal.ui.StatusColors.bg(com.avtojournal.data.Health.OK))) {
                         Column(Modifier.padding(10.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Filled.VerifiedUser, null, tint = Color(0xFF1B5E20), modifier = Modifier.size(18.dp))
-                                Text(" Прошлая ещё на гарантии", fontWeight = FontWeight.SemiBold, color = Color(0xFF1B5E20))
+                                Icon(Icons.Filled.VerifiedUser, null, tint = com.avtojournal.ui.StatusColors.fg(com.avtojournal.data.Health.OK), modifier = Modifier.size(18.dp))
+                                Text(" Прошлая ещё на гарантии", fontWeight = FontWeight.SemiBold, color = com.avtojournal.ui.StatusColors.fg(com.avtojournal.data.Health.OK))
                             }
                             Text(
                                 "Куплена ${Fmt.date(w.recordDate)}" + (w.part.shop.ifBlank { null }?.let { " в «$it»" } ?: "") +

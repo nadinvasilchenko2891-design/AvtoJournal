@@ -339,7 +339,7 @@ fun PartsRequestScreen(vehicleId: String, requestId: Long, onBack: () -> Unit, o
                 }
             }
             if (chosen == null && offers.size > 1) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(sort == 0, { sort = 0 }, { Text("Все · ${offers.size}") })
                     FilterChip(sort == 1, { sort = 1 }, { Text("Дешевле") })
                     FilterChip(sort == 2, { sort = 2 }, { Text("Оригинал") })

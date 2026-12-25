@@ -217,9 +217,14 @@ fun FilterChip(
             selectedContainerColor = scheme.primary, selectedLabelColor = scheme.onPrimary,
             selectedLeadingIconColor = scheme.onPrimary, selectedTrailingIconColor = scheme.onPrimary,
         ),
+        border = FilterChipDefaults.filterChipBorder(enabled, selected, borderColor = fieldLine(), borderWidth = 1.5.dp),
         interactionSource = source,
     )
 }
+
+/** Рамка полей и невыбранных кнопок. */
+@Composable
+private fun fieldLine(): Color = if (isDark()) Color(0xFF41526D) else Color(0xFFBFCCE0)
 
 /** Фон поля, которое приложение заполнило само (по фото или голосом). */
 @Composable
@@ -261,8 +266,7 @@ fun OutlinedTextField(
     val line = when {
         isError -> scheme.error
         focused -> scheme.primary
-        isDark() -> Color(0xFF41526D)
-        else -> Color(0xFFBFCCE0)
+        else -> fieldLine()
     }
     val style: TextStyle = LocalTextStyle.current.merge(
         TextStyle(color = if (enabled) scheme.onSurface else scheme.onSurfaceVariant, fontWeight = if (singleLine) FontWeight.SemiBold else FontWeight.Normal)
