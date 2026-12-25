@@ -113,7 +113,7 @@ fun SubTabs(titles: List<String>, selected: Int, onSelect: (Int) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         titles.forEachIndexed { i, t ->
-            com.avtojournal.ui.kit.FilterChip(selected = i == selected, onClick = { onSelect(i) }, label = { Text(t) })
+            com.avtojournal.ui.kit.FilterChip(selected = i == selected, onClick = { onSelect(i) }, label = { com.avtojournal.ui.AutoSizeText(t, style = MaterialTheme.typography.labelLarge, minSize = 9.sp) })
         }
     }
 }

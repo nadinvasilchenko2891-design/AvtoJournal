@@ -398,8 +398,8 @@ fun RecordEditScreen(
                     vm.lastFuelPrice()?.let { info += "в прошлый раз ${Fmt.money2(it, main)}" }
                     // цена — своей строкой во всю ширину, кнопка «по фото» — под ней (не ломается на узком экране)
                     if (info.isNotEmpty()) Text(info.joinToString(" · "), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
-                    TextButton(onClick = { scan("fuel") }) {
-                        Icon(Icons.Filled.CameraAlt, null, Modifier.size(16.dp)); Text(" Колонка или чек — по фото", style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = { scan("fuel") }, modifier = Modifier.padding(top = 6.dp)) {
+                        Icon(Icons.Filled.CameraAlt, null, Modifier.size(18.dp)); Text("  Колонка или чек — по фото")
                     }
                     if (vehicle != null && vehicle.isBiFuel) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

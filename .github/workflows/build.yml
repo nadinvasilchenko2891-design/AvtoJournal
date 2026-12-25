@@ -77,6 +77,8 @@ jobs:
         run: chmod +x gradlew && ./gradlew assembleDebug assembleDebugAndroidTest assembleRelease
       - name: Run tests on emulator
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID: ${{ matrix.android }}
         with:
           api-level: ${{ matrix.api }}
           arch: x86_64

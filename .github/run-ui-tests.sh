@@ -53,6 +53,19 @@ if grep -q "FAILURES!!!" instrument.txt || ! grep -q "^OK (" instrument.txt; the
   if grep -q "^OK (all parts)" instrument.txt; then echo "::warning::Робот прошёл со ВТОРОЙ попытки — первая: instrument-try1.txt"; fi
 fi
 
+# --- картинки экранов в лог: только если в сообщении коммита есть [shots] (менялся вид) ---
+# Светлая тема + тёмная; мелкие WebP в base64. Разобрать: python3 tools/ci/shots_from_log.py лог папка
+if [ "${ANDROID:-}" = 16 ] && git log -1 --format=%B | grep -qF '[shots]'; then
+  pip install -q pillow >/dev/null 2>&1 || pip install -q --break-system-packages pillow >/dev/null 2>&1 || true
+  adb exec-out run-as com.avtojournal.app tar cf - files/test-output > light.tar
+  adb shell cmd uimode night yes; sleep 3
+  adb shell pm clear com.avtojournal.app >/dev/null; adb shell pm grant com.avtojournal.app android.permission.POST_NOTIFICATIONS
+  adb shell am instrument -w -e class "com.avtojournal.UiFlowTest#fullUserJourney" $RUNNER | tail -5
+  adb exec-out run-as com.avtojournal.app tar cf - files/test-output > dark.tar
+  adb shell cmd uimode night no; sleep 3
+  python3 tools/ci/shots_to_log.py light.tar dark.tar
+fi
+
 # --- крупный шрифт (как на телефонах с увеличенным текстом): отдельный прогон BigFontTest ---
 adb shell settings put system font_scale 1.3
 sleep 2

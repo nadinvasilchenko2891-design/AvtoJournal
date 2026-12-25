@@ -642,7 +642,12 @@ fun PlanHeader(page: PlanPage, openComplaints: Int, onPage: (PlanPage) -> Unit) 
         PlanPage.entries.forEach { p ->
             FilterChip(
                 selected = page == p, onClick = { onPage(p) },
-                label = { Text(if (p == PlanPage.COMPLAINTS && openComplaints > 0) "${p.title} · $openComplaints" else p.title) },
+                label = {
+                    AutoSizeText(
+                        if (p == PlanPage.COMPLAINTS && openComplaints > 0) "${p.title} · $openComplaints" else p.title,
+                        style = MaterialTheme.typography.labelLarge, minSize = 9.sp,
+                    )
+                },
             )
         }
     }
