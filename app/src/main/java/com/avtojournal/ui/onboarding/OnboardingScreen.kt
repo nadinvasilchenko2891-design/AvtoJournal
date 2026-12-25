@@ -120,7 +120,7 @@ fun OnboardingScreen(onDone: (vehicleId: String?) -> Unit) {
                     else -> {
                         Title("Готово! Вот ваш план", "Напомню заранее. Всё можно поменять в разделе «План».")
                         val (check, ok) = planned.partition { it.notes.isNotBlank() }
-                        if (check.isNotEmpty()) PlanCard("Проверить в первую очередь", com.avtojournal.ui.StatusColors.bg(com.avtojournal.data.Health.OVERDUE), com.avtojournal.ui.StatusColors.fg(com.avtojournal.data.Health.OVERDUE),
+                        if (check.isNotEmpty()) PlanCard("Проверить в первую очередь", if (com.avtojournal.ui.kit.isDark()) com.avtojournal.ui.StatusColors.bg(com.avtojournal.data.Health.OVERDUE) else MaterialTheme.colorScheme.errorContainer, com.avtojournal.ui.StatusColors.fg(com.avtojournal.data.Health.OVERDUE),
                             check.map { it.title to (if (it.notes == Onboarding.NOTE_UNKNOWN) "не помните — лучше посмотреть" else "меняли давно") })
                         if (ok.isNotEmpty()) PlanCard("По графику", MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.colorScheme.onSurface,
                             ok.map { it.title to (Onboarding.nextKm(it)?.let { km -> "через ~${km.fmt()} км" } ?: "по сроку") })
