@@ -1,5 +1,10 @@
 package com.avtojournal.ui.vehicle
 
+import androidx.compose.runtime.remember
+import com.avtojournal.ui.kit.pressScale
+import com.avtojournal.ui.kit.glow
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.LocalIndication
 import com.avtojournal.ui.tour.tourTarget
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -36,7 +41,7 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import com.avtojournal.ui.kit.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -108,7 +113,7 @@ fun SubTabs(titles: List<String>, selected: Int, onSelect: (Int) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         titles.forEachIndexed { i, t ->
-            androidx.compose.material3.FilterChip(selected = i == selected, onClick = { onSelect(i) }, label = { Text(t) })
+            com.avtojournal.ui.kit.FilterChip(selected = i == selected, onClick = { onSelect(i) }, label = { Text(t) })
         }
     }
 }
@@ -132,14 +137,17 @@ fun CarBottomBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 slots.take(2).forEach { NavItem(it, it == selected, Modifier.weight(1f)) { onSelect(it) } }
+                val press = remember { MutableInteractionSource() }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     Box(
                         Modifier
-                            .size(54.dp)
+                            .size(56.dp)
                             .then(Modifier.tourTarget("plus"))
-                            .clip(CircleShape)
+                            .pressScale(press, 0.92f)
+                            .glow(RoundedCornerShape(20.dp), MaterialTheme.colorScheme.primary)
+                            .clip(RoundedCornerShape(20.dp))
                             .background(MaterialTheme.colorScheme.primary)
-                            .clickable(role = Role.Button, onClick = onAdd)
+                            .clickable(press, LocalIndication.current, role = Role.Button, onClick = onAdd)
                             .semantics { contentDescription = "Новая запись" },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -175,7 +183,7 @@ private fun NavItem(section: CarSection, selected: Boolean, modifier: Modifier, 
         com.avtojournal.ui.AutoSizeText(
             section.title,
             maxSize = 11.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             color = color,
             modifier = Modifier.padding(horizontal = 2.dp),
         )
@@ -190,7 +198,7 @@ fun AddRowButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifie
         modifier = modifier.fillMaxWidth().height(52.dp),
         shape = RoundedCornerShape(16.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
-        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
+        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
     ) {
         Icon(Icons.Filled.Add, null, Modifier.size(20.dp))
         Spacer(Modifier.width(6.dp))

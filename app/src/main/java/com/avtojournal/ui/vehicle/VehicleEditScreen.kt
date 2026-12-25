@@ -35,14 +35,14 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import com.avtojournal.ui.kit.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import com.avtojournal.ui.kit.OutlinedButton
+import com.avtojournal.ui.kit.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.avtojournal.ui.kit.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -240,7 +240,9 @@ fun VehicleEditScreen(vehicleId: String?, focus: String? = null, onDone: () -> U
             }
         }
     }
+    val buzz = com.avtojournal.ui.kit.rememberSavedBuzz()
     fun done(msg: String?) {
+        buzz()
         if (msg != null) android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_LONG).show()
         onDone()
     }

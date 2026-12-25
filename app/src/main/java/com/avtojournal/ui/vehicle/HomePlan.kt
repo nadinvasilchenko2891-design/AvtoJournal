@@ -1,5 +1,8 @@
 package com.avtojournal.ui.vehicle
 
+import com.avtojournal.ui.kit.softCard
+import com.avtojournal.ui.kit.isDark
+import com.avtojournal.ui.kit.glow
 import com.avtojournal.ui.tour.tourTarget
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -38,19 +41,19 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import com.avtojournal.ui.kit.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import com.avtojournal.ui.kit.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
+import com.avtojournal.ui.kit.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.avtojournal.ui.kit.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -99,7 +102,8 @@ import java.util.Date
 import java.util.Locale
 
 private val Warn = Color(0xFFC2410C)
-private val Info = Color(0xFF1565C0)
+private val Info: Color
+    @Composable get() = MaterialTheme.colorScheme.primary
 
 private fun whenText(t: Long): String {
     val days = Math.floorDiv(t - now(), DAY_MS).toInt()
@@ -156,12 +160,13 @@ fun HomeTab(
                 Modifier
                     .padding(horizontal = 16.dp, vertical = 6.dp)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(MaterialTheme.colorScheme.primary)
-                    .padding(14.dp),
+                    .glow(RoundedCornerShape(22.dp), HeroLight, 10.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(if (isDark()) HeroDark else HeroLight)
+                    .padding(horizontal = 14.dp, vertical = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val on = MaterialTheme.colorScheme.onPrimary
+                val on = Color.White
                 Box(Modifier.clickable(onClick = onPhoto)) { VehiclePhoto(vehicle, container.photos, 52.dp) }
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text("Пробег", style = MaterialTheme.typography.labelMedium, color = on.copy(alpha = 0.85f))
@@ -169,7 +174,7 @@ fun HomeTab(
                         if (!odo.hasData) "не указан"
                         else if (estimated - odo.lastOdometer >= 50) "~${Fmt.number(estimated)} $unit"
                         else "${Fmt.number(odo.lastOdometer)} $unit",
-                        style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = on, minSize = 14.sp,
+                        style = MaterialTheme.typography.headlineSmall, maxSize = 27.sp, fontWeight = FontWeight.ExtraBold, color = on, minSize = 14.sp,
                     )
                     val stale = odo.hasData && odo.daysSinceEntry() > 30
                     val sub = listOfNotNull(
@@ -192,10 +197,10 @@ fun HomeTab(
                 }
                 Button(
                     onClick = onOdometer,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = on.copy(alpha = 0.18f), contentColor = on),
-                ) { Text("Обновить", fontWeight = FontWeight.SemiBold) }
+                    colors = ButtonDefaults.buttonColors(containerColor = if (isDark()) Color(0xFFDCE8FF) else Color.White, contentColor = Color(0xFF1A56BE)),
+                ) { Text("Обновить", fontWeight = FontWeight.Bold) }
             }
         }
 
@@ -226,8 +231,7 @@ fun HomeTab(
                     .padding(horizontal = 16.dp, vertical = 6.dp)
                     .fillMaxWidth()
                     .then(Modifier.tourTarget("attention"))
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .softCard()
             ) {
                 Row(
                     Modifier
@@ -281,8 +285,7 @@ fun HomeTab(
                     Modifier
                         .padding(horizontal = 16.dp, vertical = 4.dp)
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .softCard()
                         .then(if (s.recordId != null) Modifier.clickable { onOpenRecord(s.recordId) } else Modifier)
                         .padding(12.dp)
                 ) {
@@ -298,7 +301,7 @@ fun HomeTab(
 
         // ---------- две главные цифры (запас хода — в синей карточке, сроки документов — в списке выше) ----------
         if (hasRecords) item(key = "tiles") {
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val pct = com.avtojournal.data.HomeLogic.changePct(month.total, month.prevMonth)
                 Tile(
                     Fmt.month(month.start).substringBefore(' '), Fmt.money(month.total, currency),
@@ -307,13 +310,13 @@ fun HomeTab(
                         pct != null -> if (pct <= 0) "↓ ${-pct}% к ${prevMonthDative(month.start)}" else "↑ $pct% к ${prevMonthDative(month.start)}"
                         else -> "записей: ${month.count}"
                     },
-                    Modifier.weight(1f), icon = Icons.Filled.AccountBalanceWallet, iconColor = com.avtojournal.ui.Palette.money,
+                    Modifier.weight(1f), icon = Icons.Filled.AccountBalanceWallet, iconColor = com.avtojournal.ui.Palette.money, tint = TileTint.MONEY,
                 ) { onJournal() }
                 Tile(
                     "Расход",
                     consumption?.let { "${Fmt.decimal(it)} л/100" } ?: "—",
                     if (consumption != null) "в среднем" else "нужно 2 полных бака",
-                    Modifier.weight(1f), icon = Icons.Filled.LocalGasStation, iconColor = com.avtojournal.ui.Palette.fuel,
+                    Modifier.weight(1f), icon = Icons.Filled.LocalGasStation, iconColor = com.avtojournal.ui.Palette.fuel, tint = TileTint.FUEL,
                 ) { onSoon(CarSection.STATS) }
             }
         }
@@ -328,8 +331,7 @@ fun HomeTab(
             }
             item(key = "recent") {
                 Column(
-                    Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainer).padding(vertical = 2.dp)
+                    Modifier.padding(horizontal = 16.dp).fillMaxWidth().softCard().padding(vertical = 2.dp)
                 ) {
                     recent.forEach { r ->
                         Row(
@@ -340,14 +342,14 @@ fun HomeTab(
                                 com.avtojournal.ui.IconTile(r.type.icon, r.type.color, 36.dp)
                             }
                             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                                Text(r.title.ifBlank { r.type.title }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(r.title.ifBlank { r.type.title }, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     listOfNotNull(Fmt.date(r.date), r.liters?.takeIf { r.type == RecordType.FUEL }?.let { "${Fmt.decimal(it)} л" })
                                         .joinToString(" · "),
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            Text(com.avtojournal.ui.recordMoney(r, currency, symbolOf), fontWeight = FontWeight.SemiBold)
+                            Text(com.avtojournal.ui.recordMoney(r, currency, symbolOf), fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -380,18 +382,29 @@ private fun AttentionRow(title: String, value: String, bar: Color, valueColor: C
     }
 }
 
+/** Цветные плитки Главной (выбор владельца, V30): фон и рамка для светлой и тёмной темы. */
+private enum class TileTint(val light: Pair<Color, Color>, val dark: Pair<Color, Color>) {
+    MONEY(Color(0xFFDDF3FF) to Color(0xFFB9E4FB), Color(0xFF103248) to Color(0xFF1D4F6E)),
+    FUEL(Color(0xFFDDF8E6) to Color(0xFFB7EBC8), Color(0xFF123A26) to Color(0xFF1F5C3C)),
+}
+
+private val HeroLight = Color(0xFF1A66E0)
+private val HeroDark = Color(0xFF1B4B9B)
+
 @Composable
 private fun Tile(
     label: String, value: String, sub: String, modifier: Modifier,
     link: String? = null, valueColor: Color = Color.Unspecified, small: Boolean = false,
-    icon: ImageVector? = null, iconColor: Color = Info, onClick: () -> Unit,
+    icon: ImageVector? = null, iconColor: Color = Info, tint: TileTint? = null, onClick: () -> Unit,
 ) {
+    val look = if (tint == null) null else if (isDark()) tint.dark else tint.light
+    val shape = RoundedCornerShape(20.dp)
     Column(
-        modifier.clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+        (if (look == null) modifier.softCard(20.dp) else modifier.clip(shape).background(look.first).border(1.5.dp, look.second, shape))
             .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp).heightIn(min = 88.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (icon != null) { com.avtojournal.ui.IconTile(icon, iconColor, 24.dp); Spacer(Modifier.width(7.dp)) }
+            if (icon != null) { com.avtojournal.ui.IconTile(icon, iconColor, 26.dp); Spacer(Modifier.width(7.dp)) }
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (link != null) {
@@ -399,7 +412,7 @@ private fun Tile(
         } else {
             AutoSizeText(
                 value, style = if (small) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold, color = valueColor, minSize = 12.sp,
+                fontWeight = FontWeight.ExtraBold, color = valueColor, minSize = 12.sp, modifier = Modifier.padding(top = 4.dp),
             )
             if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (small) 2 else 1, overflow = TextOverflow.Ellipsis)
         }
@@ -459,8 +472,8 @@ private fun FirstStepsCard(
 @Composable
 private fun HomeTitle(text: String) {
     Text(
-        text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 4.dp),
+        text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 6.dp),
     )
 }
 

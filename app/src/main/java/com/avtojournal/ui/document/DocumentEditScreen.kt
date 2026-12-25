@@ -30,15 +30,15 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import com.avtojournal.ui.kit.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import com.avtojournal.ui.kit.OutlinedButton
+import com.avtojournal.ui.kit.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.avtojournal.ui.kit.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -188,6 +188,7 @@ class DocumentEditViewModel(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun DocumentEditScreen(vehicleId: String, documentId: String?, onDone: () -> Unit) {
+    val buzz = com.avtojournal.ui.kit.rememberSavedBuzz()
     val vm = appViewModel { DocumentEditViewModel(it.repository, it.photos, it.files, vehicleId, documentId) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var editFile by remember { mutableStateOf<Attachment?>(null) }
@@ -221,7 +222,7 @@ fun DocumentEditScreen(vehicleId: String, documentId: String?, onDone: () -> Uni
                 },
             )
         },
-        bottomBar = { com.avtojournal.ui.SaveBar("Сохранить документ", vm.loaded && vm.importing == 0) { vm.save(onDone) } },
+        bottomBar = { com.avtojournal.ui.SaveBar("Сохранить документ", vm.loaded && vm.importing == 0) { vm.save { buzz(); onDone() } } },
     ) { padding ->
         if (!vm.loaded) return@Scaffold
         Column(

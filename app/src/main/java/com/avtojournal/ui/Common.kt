@@ -1,5 +1,7 @@
 package com.avtojournal.ui
 
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.WaterDrop
@@ -164,13 +166,21 @@ val RecordType.color: Color
         RecordType.OTHER -> Palette.other
     }
 
-/** Яркая плашка категории: сплошной цвет, белый значок. */
+/** Мягкий фон и плотный цвет значка для категории (в тёмной теме — тёмный фон, светлый значок). */
+@androidx.compose.runtime.Composable
+fun softColors(color: Color): Pair<Color, Color> = if (com.avtojournal.ui.kit.isDark())
+    lerp(Color(0xFF182233), color, 0.34f) to lerp(color, Color.White, 0.5f)
+else // светлые цвета (жёлтый, салатовый) на мягком фоне темнее — иначе значок не виден
+    lerp(Color.White, color, 0.16f) to lerp(color, Color.Black, if (color.luminance() > 0.22f) 0.32f else 0.12f)
+
+/** Плашка категории: мягкий фон того же цвета и плотный значок. */
 @androidx.compose.runtime.Composable
 fun IconTile(icon: ImageVector, color: Color, size: androidx.compose.ui.unit.Dp = 38.dp, modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier) {
+    val (bg, fg) = softColors(color)
     androidx.compose.foundation.layout.Box(
-        modifier.size(size).background(color, androidx.compose.foundation.shape.RoundedCornerShape(size * 0.29f)),
+        modifier.size(size).background(bg, androidx.compose.foundation.shape.RoundedCornerShape(size * 0.32f)),
         contentAlignment = androidx.compose.ui.Alignment.Center,
-    ) { androidx.compose.material3.Icon(icon, null, tint = Color.White, modifier = androidx.compose.ui.Modifier.size(size * 0.58f)) }
+    ) { androidx.compose.material3.Icon(icon, null, tint = fg, modifier = androidx.compose.ui.Modifier.size(size * 0.58f)) }
 }
 
 /** Значок и цвет по названию пункта регламента или запчасти («Масло в МКПП», «Воздушный фильтр»…). */

@@ -55,15 +55,15 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import com.avtojournal.ui.kit.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import com.avtojournal.ui.kit.OutlinedButton
+import com.avtojournal.ui.kit.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.avtojournal.ui.kit.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -147,8 +147,8 @@ fun RecordEditScreen(
     val ctx = LocalContext.current
     val vm = appViewModel { RecordEditViewModel(it.repository, it.photos, it.files, it.settings, vehicleId, recordId, copyFromId, initialType, voiceText) }
     // ---- голос и фото ----
-    val hi = androidx.compose.ui.graphics.Color(0xFFFFF6D6)
-    val hiColors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(unfocusedContainerColor = hi, focusedContainerColor = hi)
+    val hiColors = com.avtojournal.ui.kit.filledByAppColors()
+    val buzz = com.avtojournal.ui.kit.rememberSavedBuzz()
     val defColors = androidx.compose.material3.OutlinedTextFieldDefaults.colors()
     fun fieldColors(key: String) = if (key in vm.filled) hiColors else defColors
     val voice = com.avtojournal.input.rememberVoiceInput { vm.applyVoice(it) }
@@ -199,6 +199,7 @@ fun RecordEditScreen(
     var report by remember { mutableStateOf<com.avtojournal.data.FillReport?>(null) }
 
     fun finish(r: com.avtojournal.data.FillReport?) {
+        buzz()
         if (r != null) report = r else onDone()
     }
 
@@ -259,16 +260,17 @@ fun RecordEditScreen(
                 }
             }
             // ---------- Тип: одна строка «Заправка ▾» (выбран в меню «+», менять нужно редко) ----------
+            val (typeBg, typeFg) = com.avtojournal.ui.softColors(f.type.color)
             var typeMenu by remember { mutableStateOf(false) }
             Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Row(
-                    Modifier.clip(RoundedCornerShape(12.dp)).background(f.type.color)
+                    Modifier.clip(RoundedCornerShape(14.dp)).background(typeBg)
                         .clickable { typeMenu = true }.semantics { contentDescription = "Тип записи" }
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(f.type.icon, null, Modifier.size(20.dp), tint = Color.White)
-                    Text("  ${f.type.title} ▾", fontWeight = FontWeight.Bold, color = Color.White)
+                    Icon(f.type.icon, null, Modifier.size(20.dp), tint = typeFg)
+                    Text("  ${f.type.title} ▾", fontWeight = FontWeight.Bold, color = typeFg)
                 }
                 DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
                     RecordType.entries.filter { it != RecordType.INSPECTION || f.type == it }.forEach { t ->

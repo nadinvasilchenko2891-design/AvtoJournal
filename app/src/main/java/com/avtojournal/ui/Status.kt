@@ -50,7 +50,9 @@ object StatusColors {
         Health.EMPTY -> MaterialTheme.colorScheme.outline
     }
 
-    val info = Color(0xFF1565C0)
+    /** Синий действий и заметок; в тёмной теме — светлее, чтобы читался. */
+    val info: Color
+        @Composable get() = MaterialTheme.colorScheme.primary
 }
 
 /** Небольшая цветная метка: «● 3 просрочено», «✓ Всё в порядке». */

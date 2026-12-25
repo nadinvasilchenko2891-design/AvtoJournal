@@ -42,25 +42,25 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Button
+import com.avtojournal.ui.kit.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilterChip
+import com.avtojournal.ui.kit.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
+import com.avtojournal.ui.kit.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.avtojournal.ui.kit.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -872,6 +872,7 @@ fun EmptyHint(text: String) {
 
 @Composable
 private fun OdometerDialog(current: Int, unit: String, onSave: (Int) -> Unit, onDismiss: () -> Unit) {
+    val buzz = com.avtojournal.ui.kit.rememberSavedBuzz()
     var text by remember { mutableStateOf("") }
     val value = parseInt(text)
     val tooLow = value != null && current > 0 && value < current
@@ -896,7 +897,7 @@ private fun OdometerDialog(current: Int, unit: String, onSave: (Int) -> Unit, on
             }
         },
         confirmButton = {
-            TextButton(enabled = value != null && value > 0 && !tooLow, onClick = { if (value != null) onSave(value) }) { Text("Сохранить") }
+            TextButton(enabled = value != null && value > 0 && !tooLow, onClick = { if (value != null) { buzz(); onSave(value) } }) { Text("Сохранить") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
     )
@@ -920,7 +921,7 @@ private fun MasterDoneBanner(b: com.avtojournal.data.Booking, count: Int, onAdd:
                     style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }
-            androidx.compose.material3.Button(onClick = onAdd) { Text("В журнал") }
+            com.avtojournal.ui.kit.Button(onClick = onAdd) { Text("В журнал") }
         }
     }
 }
@@ -945,9 +946,9 @@ private fun MasterRecCards(
                         color = com.avtojournal.ui.StatusColors.fg(com.avtojournal.data.Health.SOON), fontWeight = FontWeight.Bold)
                     Text(r.text + (r.price?.let { " — ${it.toLong()}" } ?: ""), fontWeight = FontWeight.Bold)
                     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
-                        androidx.compose.material3.Button(onClick = { onBook(r) }) { Text("Записаться к мастеру") }
-                        androidx.compose.material3.OutlinedButton(onClick = { onAsk(r) }) { Text("Спросить у магазинов") }
-                        androidx.compose.material3.TextButton(onClick = { onDismiss(r) }) { Text("Убрать") }
+                        com.avtojournal.ui.kit.Button(onClick = { onBook(r) }) { Text("Записаться к мастеру") }
+                        com.avtojournal.ui.kit.OutlinedButton(onClick = { onAsk(r) }) { Text("Спросить у магазинов") }
+                        com.avtojournal.ui.kit.TextButton(onClick = { onDismiss(r) }) { Text("Убрать") }
                     }
                 }
             }

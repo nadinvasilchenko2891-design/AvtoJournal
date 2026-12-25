@@ -1,5 +1,7 @@
 package com.avtojournal.ui
 
+import com.avtojournal.ui.kit.pressScale
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,9 +30,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import com.avtojournal.ui.kit.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.avtojournal.ui.kit.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
@@ -54,7 +56,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.material3.Button
+import com.avtojournal.ui.kit.Button
 import androidx.compose.material3.Surface
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -251,9 +253,13 @@ fun ConfirmDialog(
         title = { Text(title) },
         text = { Text(text) },
         confirmButton = {
-            TextButton(onClick = { onConfirm(); onDismiss() }) {
-                Text(confirmText, color = MaterialTheme.colorScheme.error)
-            }
+            TextButton(
+                onClick = { onConfirm(); onDismiss() },
+                colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                    containerColor = StatusColors.bg(com.avtojournal.data.Health.OVERDUE),
+                    contentColor = StatusColors.fg(com.avtojournal.data.Health.OVERDUE),
+                ),
+            ) { Text(confirmText, fontWeight = FontWeight.Bold) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
     )
@@ -275,11 +281,15 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
  */
 @Composable
 fun AppFab(label: String, icon: ImageVector, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
     ExtendedFloatingActionButton(
         onClick = onClick,
         icon = { Icon(icon, null) },
-        text = { Text(label) },
-        modifier = Modifier.semantics { contentDescription = label },
+        text = { Text(label, fontWeight = FontWeight.Bold) },
+        containerColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        interactionSource = source,
+        modifier = Modifier.pressScale(source).semantics { contentDescription = label },
     )
 }
 
@@ -292,8 +302,8 @@ fun SaveBar(text: String, enabled: Boolean, onClick: () -> Unit) {
                 onClick = onClick,
                 enabled = enabled,
                 modifier = Modifier.fillMaxWidth().height(56.dp),
-                shape = RoundedCornerShape(16.dp),
-            ) { Text(text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp) }
+                shape = RoundedCornerShape(18.dp),
+            ) { Text(text, fontWeight = FontWeight.Bold, fontSize = 17.sp) }
         }
     }
 }

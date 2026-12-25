@@ -148,7 +148,7 @@ private fun CrashPrompt() {
         text = {
             androidx.compose.foundation.layout.Column {
                 androidx.compose.material3.Text("Извините. Отправьте нам отчёт — так мы быстрее найдём и исправим ошибку. Ваших записей, фото и номера машины в отчёте нет. Отчёт уйдёт на сервер АвтоЖурнала (api.avtojournal.shop) и хранится 90 дней.")
-                androidx.compose.material3.TextButton(onClick = { showText = !showText }) {
+                com.avtojournal.ui.kit.TextButton(onClick = { showText = !showText }) {
                     androidx.compose.material3.Text(if (showText) "Скрыть отчёт" else "Что именно отправится ›")
                 }
                 if (showText) androidx.compose.foundation.text.selection.SelectionContainer {
@@ -164,11 +164,11 @@ private fun CrashPrompt() {
             }
         },
         confirmButton = {
-            androidx.compose.material3.Button(onClick = {
+            com.avtojournal.ui.kit.Button(onClick = {
                 if (always) container.settings.setCrashMode("auto")
                 send(text, tell = true); report = null
             }) { androidx.compose.material3.Text("Отправить") }
         },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = { report = null }) { androidx.compose.material3.Text("Не надо") } },
+        dismissButton = { com.avtojournal.ui.kit.TextButton(onClick = { report = null }) { androidx.compose.material3.Text("Не надо") } },
     )
 }

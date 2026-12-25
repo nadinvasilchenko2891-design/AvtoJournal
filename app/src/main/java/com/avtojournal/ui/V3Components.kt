@@ -30,15 +30,15 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import com.avtojournal.ui.kit.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
+import com.avtojournal.ui.kit.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.avtojournal.ui.kit.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -142,10 +142,7 @@ fun PlaceField(
             placeholder = { Text("Выбрать из списка") },
             trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null) },
             modifier = Modifier.fillMaxWidth(),
-            colors = if (highlight) androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-                unfocusedContainerColor = androidx.compose.ui.graphics.Color(0xFFFFF6D6),
-                focusedContainerColor = androidx.compose.ui.graphics.Color(0xFFFFF6D6),
-            ) else androidx.compose.material3.OutlinedTextFieldDefaults.colors(),
+            colors = if (highlight) com.avtojournal.ui.kit.filledByAppColors() else androidx.compose.material3.OutlinedTextFieldDefaults.colors(),
         )
         Box(
             Modifier

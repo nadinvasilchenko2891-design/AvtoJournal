@@ -43,7 +43,7 @@ import com.avtojournal.data.Vehicle
 import com.avtojournal.data.PartWithRecord
 import com.avtojournal.data.Period
 import com.avtojournal.data.PlaceStats
-import androidx.compose.material3.FilterChip
+import com.avtojournal.ui.kit.FilterChip
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable

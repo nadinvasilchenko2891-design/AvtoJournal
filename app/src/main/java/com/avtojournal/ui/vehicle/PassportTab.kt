@@ -24,7 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material3.FilledTonalButton
+import com.avtojournal.ui.kit.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -192,7 +192,7 @@ fun PassportTab(vehicle: Vehicle, parts: List<PartWithRecord>, unit: String, est
         // удаление — в самом низу Паспорта, а не в быстром меню: случайно не нажмёшь (подтверждение — как раньше)
         if (onDelete != null) {
             item(key = "delete") {
-                androidx.compose.material3.TextButton(onClick = onDelete, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                com.avtojournal.ui.kit.TextButton(onClick = onDelete, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                     Text("Удалить автомобиль", color = MaterialTheme.colorScheme.error)
                 }
             }
