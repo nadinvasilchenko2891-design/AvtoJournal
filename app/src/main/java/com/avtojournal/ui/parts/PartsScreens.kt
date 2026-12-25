@@ -283,7 +283,7 @@ fun PartsAskScreen(vehicleId: String, initialWhat: String?, onBack: () -> Unit, 
 
 // ======================= Ответы =======================
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PartsRequestScreen(vehicleId: String, requestId: Long, onBack: () -> Unit, onOpenRecord: (String) -> Unit) {
     val c = LocalAppContainer.current
