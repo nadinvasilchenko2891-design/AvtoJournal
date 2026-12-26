@@ -75,6 +75,8 @@ class GarageTest {
         val list = listOf(oil, pads, filter)
         assertEquals(listOf(pads), StockLogic.matching(list, "Замена передних колодок", emptyList()))
         assertEquals(setOf(oil, filter), StockLogic.matching(list, "ТО", listOf("Моторное масло и фильтр")).toSet())
+        assertEquals(setOf(oil, filter), StockLogic.matching(list, "Замена масла", emptyList()).toSet())
+        assertEquals(1, StockLogic.matching(listOf(StockItem(name = "Свечи зажигания"), StockItem(name = "Антифриз G12")), "Замена свечей", emptyList()).size)
         assertTrue(StockLogic.matching(list, "Развал-схождение", emptyList()).isEmpty())
         assertTrue(StockLogic.matching(list, "", emptyList()).isEmpty())
     }

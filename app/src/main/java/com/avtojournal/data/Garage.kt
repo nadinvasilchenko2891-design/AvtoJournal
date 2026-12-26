@@ -161,14 +161,17 @@ data class GarageSnapshot(
 object StockLogic {
     private val small = setOf("для", "или", "под", "без", "при", "передн", "задн", "лев", "прав", "замена", "ремонт", "комплект")
 
-    private fun stems(s: String): Set<String> = s.lowercase().split(Regex("[^\\p{L}\\d]+")).filter { w -> w.length >= 4 && small.none { w.startsWith(it) } }
-        .map { it.take(5) }.toSet()
+    private fun words(s: String): Set<String> = s.lowercase().replace('ё', 'е').split(Regex("[^\\p{L}\\d]+"))
+        .filter { w -> w.length >= 4 && small.none { w.startsWith(it) } }.toSet()
+
+    /** Одно слово в разных формах: масло — масла — масляный, колодки — колодок, свечи — свечей. */
+    private fun same(a: String, b: String): Boolean = a.commonPrefixWith(b).length >= maxOf(4, minOf(a.length, b.length) - 2)
 
     /** «Есть на складе»: детали, о которых говорит название работы или отмеченный пункт регламента. */
     fun matching(items: List<StockItem>, title: String, planTitles: List<String>): List<StockItem> {
-        val want = stems(title) + planTitles.flatMap { stems(it) }
+        val want = words(title) + planTitles.flatMap { words(it) }
         if (want.isEmpty()) return emptyList()
-        return items.map { it to stems(it.name).count { s -> s in want } }.filter { it.second > 0 }.sortedByDescending { it.second }.map { it.first }
+        return items.map { it to words(it.name).count { w -> want.any { x -> same(w, x) } } }.filter { it.second > 0 }.sortedByDescending { it.second }.map { it.first }
     }
 
     /** Сколько предложить: штуки — по одной, жидкость — сколько осталось. */

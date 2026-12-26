@@ -398,8 +398,8 @@ fun StockEditScreen(itemId: String?, title0: String, vehicle0: String?, buyId: S
                             shop = shop.trim(), location = place.trim(), vehicleIds = fits, boughtAt = date, returnUntil = back.takeIf { it > 0 }, photoFile = photo, notes = notes.trim(),
                         ), boughtFrom = buyId,
                     )
-                    buzz()
-                    onSaved(base.id)
+                    // переход между экранами — только в главном потоке (CLAUDE.md)
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) { buzz(); onSaved(base.id) }
                 }
             }
         },
@@ -407,7 +407,7 @@ fun StockEditScreen(itemId: String?, title0: String, vehicle0: String?, buyId: S
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Field("Что купили *", name) { name = it }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Field("Производитель", brand, modifier = Modifier.weight(1f)) { brand = it }
+                Field("Фирма", brand, modifier = Modifier.weight(1f)) { brand = it }
                 Field("Артикул", number, modifier = Modifier.weight(1f)) { number = it }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -470,7 +470,12 @@ fun StockItemScreen(
     val left = g.left(i)
     fun car(id: String) = cars.firstOrNull { it.id == id }?.name.orEmpty()
 
-    Page(i.name, listOf(i.brand, i.partNumber).filter { it.isNotBlank() }.joinToString(" · "), onBack) {
+    Page("Деталь", onBack = onBack) {
+        Text(i.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text(
+            listOf(i.brand, i.partNumber).filter { it.isNotBlank() }.joinToString(" · "),
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp),
+        )
         i.returnUntil?.takeIf { left > 0 && daysTo(it) >= 0 }?.let {
             StatusChip("Вернуть можно до ${Fmt.date(it)}", if (daysTo(it) <= 14) Health.SOON else Health.OK, Modifier.padding(bottom = 10.dp))
         }
@@ -720,7 +725,7 @@ fun GarageCostsScreen(onBack: () -> Unit) {
         g.costs.groupBy { Fmt.month(it.date) }.forEach { (month, list) ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 SectionTitle(month, Modifier.weight(1f))
-                Text(Fmt.moneyShort(list.sumOf { it.amount }, currency), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(Fmt.moneyShort(list.sumOf { it.amount }, currency), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
             }
             Group {
                 list.forEachIndexed { n, e ->
