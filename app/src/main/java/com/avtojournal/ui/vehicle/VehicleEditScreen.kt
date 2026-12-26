@@ -7,7 +7,6 @@ import androidx.compose.ui.text.font.FontWeight
 
 import androidx.compose.foundation.shape.RoundedCornerShape
 
-import androidx.compose.foundation.horizontalScroll
 
 import androidx.compose.foundation.border
 
@@ -132,6 +131,13 @@ class VehicleEditViewModel(
             }
             loaded = true
         }
+    }
+
+    /** Выбрали марку, модель, год. Название подставляется само, пока человек не придумал своё. */
+    fun pickCar(brand: String, model: String, year: String) {
+        val auto = "${form.brand} ${form.model}".trim()
+        val name = if (form.name.isBlank() || (vehicleId == null && form.name == auto)) "$brand $model".trim() else form.name
+        form = form.copy(brand = brand, model = model, year = year, name = name)
     }
 
     fun setPhoto(uri: Uri) = viewModelScope.launch {
@@ -297,47 +303,18 @@ fun VehicleEditScreen(vehicleId: String?, focus: String? = null, onDone: () -> U
             }
 
             SectionTitle("Основное")
+            CarPicker(f.brand, f.model, f.year) { b, m, y -> vm.pickCar(b, m, y) }
             OutlinedTextField(
                 value = f.name, onValueChange = { vm.form = vm.form.copy(name = it) },
                 label = { Text("Название *") }, placeholder = { Text("Например: Моя Октавия") },
                 singleLine = true, modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = f.brand, onValueChange = { vm.form = vm.form.copy(brand = it) },
-                    label = { Text("Марка") }, singleLine = true, modifier = Modifier.weight(1f),
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-                )
-                OutlinedTextField(
-                    value = f.model, onValueChange = { vm.form = vm.form.copy(model = it) },
-                    label = { Text("Модель") }, singleLine = true, modifier = Modifier.weight(1f),
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-                )
-            }
-            com.avtojournal.ui.SuggestionList(f.brand, com.avtojournal.data.CarModels.brands) {
-                vm.form = vm.form.copy(brand = it.substringBefore(" ("))
-            }
-            val models = com.avtojournal.data.CarModels.models(f.brand)
-            if (models.isNotEmpty() && f.model.isBlank()) {
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    models.forEach { m -> FilterChip(selected = false, onClick = { vm.form = vm.form.copy(model = m) }, label = { Text(m) }) }
-                }
-            } else {
-                com.avtojournal.ui.SuggestionList(f.model, models) { vm.form = vm.form.copy(model = it) }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = f.year, onValueChange = { vm.form = vm.form.copy(year = it.filter(Char::isDigit).take(4)) },
-                    label = { Text("Год") }, singleLine = true, modifier = Modifier.weight(1f),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                )
-                OutlinedTextField(
-                    value = f.plate, onValueChange = { vm.form = vm.form.copy(plate = it) },
-                    label = { Text("Гос. номер") }, singleLine = true, modifier = Modifier.weight(1.4f),
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-                )
-            }
+            OutlinedTextField(
+                value = f.plate, onValueChange = { vm.form = vm.form.copy(plate = it) },
+                label = { Text("Гос. номер") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+            )
             OutlinedTextField(
                 value = f.vin, onValueChange = { vm.form = vm.form.copy(vin = it.take(17)) },
                 label = { Text("VIN") }, singleLine = true, modifier = Modifier.fillMaxWidth(),

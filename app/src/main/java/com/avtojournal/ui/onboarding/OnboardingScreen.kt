@@ -64,7 +64,8 @@ fun OnboardingScreen(onDone: (vehicleId: String?) -> Unit) {
     val c = LocalAppContainer.current
     val scope = rememberCoroutineScope()
     var step by rememberSaveable { mutableStateOf(1) }
-    var name by rememberSaveable { mutableStateOf("") }
+    var brand by rememberSaveable { mutableStateOf("") }
+    var model by rememberSaveable { mutableStateOf("") }
     var year by rememberSaveable { mutableStateOf("") }
     var odo by rememberSaveable { mutableStateOf("") }
     var fuel by rememberSaveable { mutableStateOf(Fuel.PETROL) }
@@ -73,7 +74,7 @@ fun OnboardingScreen(onDone: (vehicleId: String?) -> Unit) {
     var saving by remember { mutableStateOf(false) }
 
     val odometer = odo.filter(Char::isDigit).toIntOrNull()
-    val vehicle = remember(name, year, odometer, fuel) { Onboarding.vehicle(name, year.toIntOrNull(), odometer ?: 0, fuel) }
+    val vehicle = remember(brand, model, year, odometer, fuel) { Onboarding.vehicle(brand, model, year.toIntOrNull(), odometer ?: 0, fuel) }
     val items = remember(vehicle, fuel, gearbox) { Onboarding.items(vehicle, fuel, gearbox) }
     fun answerOf(t: String) = answers[t] ?: Answer.UNKNOWN
     val nowMs = remember { now() }
@@ -98,15 +99,9 @@ fun OnboardingScreen(onDone: (vehicleId: String?) -> Unit) {
                 when (step) {
                     1 -> {
                         Title("Привет! Расскажите про машину", "1 минута — и приложение само подскажет, что и когда менять")
-                        OutlinedTextField(name, { name = it.take(40) }, label = { Text("Марка и модель") }, placeholder = { Text("Skoda Octavia") },
-                            singleLine = true, modifier = Modifier.fillMaxWidth())
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(odo, { odo = it.filter(Char::isDigit).take(7) }, label = { Text("Пробег сейчас, км *") },
-                                singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1.4f))
-                            OutlinedTextField(year, { year = it.filter(Char::isDigit).take(4) }, label = { Text("Год") },
-                                singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                        }
+                        com.avtojournal.ui.vehicle.CarPicker(brand, model, year) { b, m, y -> brand = b; model = m; year = y }
+                        OutlinedTextField(odo, { odo = it.filter(Char::isDigit).take(7) }, label = { Text("Пробег сейчас, км *") },
+                            singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                         Label("Топливо")
                         ChipsRow(Fuel.entries.map { it.title }, fuel.title) { t -> fuel = Fuel.entries.first { it.title == t } }
                         if (fuel != Fuel.ELECTRIC) {

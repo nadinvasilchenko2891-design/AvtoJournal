@@ -9,13 +9,10 @@ object Onboarding {
     enum class Fuel(val title: String) { PETROL("Бензин"), DIESEL("Дизель"), LPG("Бензин + газ"), ELECTRIC("Электро") }
     enum class Gearbox(val title: String) { MANUAL("Механика"), AUTO("Автомат") }
 
-    /** Машина из ответов первого шага. «Skoda Octavia» → марка Skoda, модель Octavia. */
-    fun vehicle(name: String, year: Int?, odometer: Int, fuel: Fuel): Vehicle {
-        val clean = name.trim().ifBlank { "Моя машина" }
-        val brand = clean.substringBefore(" ")
-        val model = clean.substringAfter(" ", "")
+    /** Машина из ответов первого шага. Название — «Skoda Octavia»; ничего не выбрали — «Моя машина». */
+    fun vehicle(brand: String, model: String, year: Int?, odometer: Int, fuel: Fuel): Vehicle {
         return Vehicle(
-            name = clean, brand = brand, model = model, year = year, initialOdometer = odometer,
+            name = "${brand.trim()} ${model.trim()}".trim().ifBlank { "Моя машина" }, brand = brand.trim(), model = model.trim(), year = year, initialOdometer = odometer,
             fuelType = when (fuel) { Fuel.DIESEL -> "Дизель"; Fuel.ELECTRIC -> "Электро"; else -> "Бензин" },
             secondFuel = if (fuel == Fuel.LPG) "Газ" else "",
         )

@@ -222,7 +222,12 @@ class BigFontTest {
         }
         waitFor("Пока нет автомобилей"); checkScreen("пустой_гараж")
         click("Добавить свою машину"); waitFor("Топливо"); checkScreen("знакомство_1")
-        rule.onNode(hasText("Марка и модель") and hasSetTextAction()).performTextInput("Skoda Octavia")
+        click("Выбрать: Марка"); waitFor("Все марки"); check("выбор_марки"); shot("выбор_марки")
+        rule.onNode(hasText("Поиск марки") and hasSetTextAction()).performTextInput("мерс")
+        click("Mercedes-Benz"); waitFor("Модель Mercedes-Benz"); check("выбор_модели"); shot("выбор_модели")
+        click("A-класс"); waitFor("Год цифрами"); check("выбор_года"); shot("выбор_года")
+        rule.onNode(hasText("Год цифрами") and hasSetTextAction()).performTextInput("2015")
+        click("2015"); checkScreen("знакомство_1_машина")
         rule.onNode(hasText("Пробег сейчас, км *") and hasSetTextAction()).performTextInput("196000")
         androidx.test.espresso.Espresso.closeSoftKeyboard()
         Thread.sleep(1500)

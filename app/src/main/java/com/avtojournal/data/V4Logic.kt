@@ -145,52 +145,6 @@ object FillReports {
     }
 }
 
-// ======================= Марки и модели =======================
-
-object CarModels {
-    /** Популярные марки и модели (Украина, Молдова, Румыния, ЕС). Если нет в списке — можно вписать свою. */
-    val data: Map<String, List<String>> = linkedMapOf(
-        "Audi" to listOf("A3", "A4", "A6", "A8", "Q3", "Q5", "Q7", "80", "100"),
-        "BMW" to listOf("1 серии", "3 серии", "5 серии", "7 серии", "X1", "X3", "X5", "X6"),
-        "Chevrolet" to listOf("Aveo", "Lacetti", "Cruze", "Captiva", "Epica", "Spark", "Niva"),
-        "Citroen" to listOf("C3", "C4", "C5", "Berlingo", "C-Elysee", "Jumper", "Jumpy"),
-        "Dacia" to listOf("Logan", "Sandero", "Duster", "Lodgy", "Dokker", "Spring", "Jogger"),
-        "Daewoo" to listOf("Lanos", "Sens", "Nexia", "Matiz", "Nubira", "Leganza"),
-        "Fiat" to listOf("Doblo", "Punto", "Tipo", "500", "Ducato", "Panda", "Linea"),
-        "Ford" to listOf("Focus", "Fiesta", "Mondeo", "Kuga", "Fusion", "C-Max", "S-Max", "Transit", "Connect"),
-        "Honda" to listOf("Civic", "Accord", "CR-V", "Jazz", "HR-V"),
-        "Hyundai" to listOf("Accent", "Elantra", "Sonata", "Tucson", "Santa Fe", "i10", "i20", "i30", "Getz", "Creta"),
-        "Kia" to listOf("Rio", "Ceed", "Cerato", "Sportage", "Sorento", "Optima", "Picanto", "Soul", "Niro"),
-        "Lada (ВАЗ)" to listOf("2107", "2109", "2110", "Priora", "Kalina", "Granta", "Vesta", "Niva", "Largus"),
-        "Land Rover" to listOf("Range Rover", "Range Rover Sport", "Discovery", "Freelander", "Evoque"),
-        "Lexus" to listOf("RX", "NX", "ES", "IS", "GX", "LX"),
-        "Mazda" to listOf("2", "3", "6", "CX-3", "CX-5", "CX-7", "CX-30"),
-        "Mercedes-Benz" to listOf("A-класс", "C-класс", "E-класс", "S-класс", "GLC", "GLE", "ML", "Sprinter", "Vito", "Viano"),
-        "Mitsubishi" to listOf("Lancer", "Outlander", "ASX", "Pajero", "L200", "Colt"),
-        "Nissan" to listOf("Qashqai", "X-Trail", "Juke", "Note", "Micra", "Almera", "Primera", "Leaf", "Navara"),
-        "Opel" to listOf("Astra", "Vectra", "Insignia", "Corsa", "Zafira", "Meriva", "Mokka", "Combo", "Vivaro"),
-        "Peugeot" to listOf("206", "207", "208", "307", "308", "407", "508", "2008", "3008", "Partner", "Expert"),
-        "Renault" to listOf("Logan", "Megane", "Scenic", "Clio", "Duster", "Kangoo", "Laguna", "Fluence", "Trafic", "Master"),
-        "Seat" to listOf("Leon", "Ibiza", "Toledo", "Altea", "Ateca", "Alhambra"),
-        "Skoda" to listOf("Octavia", "Fabia", "Superb", "Rapid", "Kodiaq", "Karoq", "Yeti", "Roomster", "Scala", "Kamiq"),
-        "Subaru" to listOf("Forester", "Outback", "Impreza", "Legacy", "XV"),
-        "Suzuki" to listOf("Vitara", "Grand Vitara", "SX4", "Swift", "Jimny"),
-        "Tesla" to listOf("Model 3", "Model Y", "Model S", "Model X"),
-        "Toyota" to listOf("Corolla", "Camry", "RAV4", "Land Cruiser", "Prado", "Auris", "Yaris", "Avensis", "C-HR", "Hilux"),
-        "Volkswagen" to listOf("Golf", "Passat", "Jetta", "Polo", "Touran", "Tiguan", "Touareg", "Caddy", "Transporter", "Sharan", "Bora", "ID.4"),
-        "Volvo" to listOf("XC60", "XC90", "XC40", "S60", "S80", "V70", "V40"),
-        "ЗАЗ" to listOf("Sens", "Lanos", "Forza", "Vida", "Таврия", "Славута"),
-        "ГАЗ" to listOf("Газель", "Соболь", "3110 Волга"),
-        "УАЗ" to listOf("Patriot", "Хантер", "Буханка"),
-    )
-
-    val brands: List<String> get() = data.keys.toList()
-
-    fun models(brand: String): List<String> =
-        data.entries.firstOrNull { it.key.equals(brand.trim(), ignoreCase = true) || it.key.substringBefore(" (").equals(brand.trim(), true) }
-            ?.value.orEmpty()
-}
-
 // ======================= Импорт CSV =======================
 
 /** Результат разбора CSV: готовые записи для выбранной машины. */

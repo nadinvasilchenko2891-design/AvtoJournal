@@ -170,6 +170,23 @@ class UiFlowTest {
         waitKeyboard()
     }
 
+    /** Марка → модель → год: списки открываются друг за другом, поиск понимает кириллицу и опечатки. */
+    private fun pickCar(brandQuery: String, brand: String, modelQuery: String, model: String, year: String, shots: Boolean = false) {
+        clickDesc("Выбрать: Марка")
+        waitFor("Все марки")
+        if (shots) screen("pick_brand", 1000)
+        type("Поиск марки", brandQuery)
+        click(brand)
+        waitFor("Модель $brand")
+        type("Поиск модели", modelQuery)
+        waitFor(model)
+        if (shots) screen("pick_model", 1000)
+        click(model)
+        type("Год цифрами", year)
+        click(year)
+        rule.waitUntil(10_000) { rule.onAllNodes(hasText("Год цифрами")).fetchSemanticsNodes().isEmpty() }
+    }
+
     private fun save() = click("Сохранить", substring = true)
 
     private fun shot(name: String) {
@@ -307,7 +324,7 @@ class UiFlowTest {
         click("Добавить свою машину")
         waitFor("Привет! Расскажите про машину")
         shot("onboarding_1")
-        type("Марка и модель", "Skoda Octavia")
+        pickCar("шкода", "Skoda", "актав", "Octavia", "2015", shots = true)
         type("Пробег сейчас, км *", "196000")
         click("Дизель")
         click("Дальше")
@@ -631,9 +648,7 @@ class UiFlowTest {
         // 2. Новая машина с ГБО
         click("Добавить автомобиль")
         type("Название *", "Тестовая Октавия")
-        type("Марка", "Skoda")
-        type("Модель", "Octavia")
-        type("Год", "2015")
+        pickCar("skoda", "Skoda", "octavia", "Octavia", "2015")
         type("Гос. номер", "AA1234BB")
         type("Пробег при добавлении", "100000")
         click("Бензин")

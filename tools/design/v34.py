@@ -31,9 +31,13 @@ s1 = phone(f'''<div style="display:flex;align-items:center;padding:16px 20px 12p
 {carrow(BLU,'BMW чёрная','5 серия · 184 300 км',tag('● 1 просрочено','#FDEBEA',RED),'3 100 ₴')}{carrow('#64748B','BMW белая','5 серия · 171 940 км',OK_,'1 480 ₴')}
 <button class="s" style="margin:0 16px;width:326px;height:50px">+ Добавить машину</button>
 <div class="card" style="margin-top:14px;border:1.5px solid #CFE0FF"><div class="rec" style="padding:12px">{ico('home',PNK,54)}<div style="flex:1;min-width:0"><div class="nm" style="font-weight:600;font-size:16px">Мой гараж</div><div class="sb">4 детали · 3 купить</div>{tag('Вернуть до 02.01','#FFF1DC',ORG)}</div><div class="rt"><div class="sum">8 750 ₴</div><div class="sb">в декабре</div></div></div></div>''')
-s2 = phone(top('Новая машина') + f'''<div class="form" style="gap:14px"><div class="fld" style="border:2px solid var(--pri)"><small style="color:var(--pri)">Марка и модель</small><b style="font-weight:500">актав<span style="color:var(--pri);font-weight:300">|</span></b></div>
-<div class="drop">{r('car',BLU,'Skoda Octavia','похоже, вы ищете её')}{r('car','#64748B','Skoda Octavia Scout')}<div class="rec" style="padding:12px;border-top:1px solid #E8EEF6"><div class="ic" style="width:40px;height:40px;border-radius:12px;background:#E4EDFF;color:#1A56BE">{sv('plus',22)}</div><div style="flex:1"><div class="nm" style="color:var(--pri);font-weight:600">Нет в списке, впишу сам</div></div></div></div>
-<div class="row2" style="grid-template-columns:1fr 1fr">{fld('Год','2015')}{fld('Объём, л','2,0')}</div>{fld('Как назвать','Октавия')}{fld('Пробег сейчас, км','202 887')}</div>''' + bot('Дальше'))
+def sheet(t, search, val, rows): return f'''<div style="position:absolute;inset:0;background:#0F1B2E66"></div><div class="sheet" style="top:120px"><div class="grab"></div><div style="padding:0 20px 8px;font-size:20px;font-weight:700">{t}</div><div class="fld" style="margin:0 16px 6px;gap:10px">{sv('find',22)}<b style="font-weight:500;color:{"var(--ink)" if val else "var(--mut)"}">{val or search}</b></div>{rows}</div>'''
+def ln(t, on=0): return f'<div style="padding:11px 20px;font-size:15.5px;font-weight:500;display:flex;{"color:var(--pri)" if on else ""}"><span style="flex:1">{t}</span>{sv("check",20) if on else ""}</div>'
+def sm(t): return f'<div class="sb" style="padding:10px 20px 2px;margin:0;font-weight:600">{t}</div>'
+under = top('Новая машина') + f'<div class="form" style="gap:14px">{fld("Марка","",sv("drop",24))}<div class="row2">{fld("Модель","",sv("drop",24))}{fld("Год","",sv("drop",24))}</div></div>'
+s2 = phone(under + sheet('Марка', 'Поиск марки', '', sm('Частые') + ''.join(ln(x) for x in ('Volkswagen','Skoda','Renault','Opel','Ford','Toyota')) + sm('Все марки') + ''.join(ln(x) for x in ('Acura','Alfa Romeo','Audi'))))
+s2b = phone(under + sheet('Модель Skoda', 'Поиск модели', 'актав', ln('Octavia') + ln('Octavia Tour') + ln('Octavia Scout') + f'<div style="padding:11px 20px;color:var(--pri);font-weight:500;display:flex;gap:10px">{sv("plus",22)}Вписать «актав»</div>'))
+s2c = phone(top('Новая машина') + f'''<div class="form" style="gap:14px">{fld('Марка','Skoda',sv('drop',24))}<div class="row2">{fld('Модель','Octavia',sv('drop',24))}{fld('Год','2015',sv('drop',24))}</div>{fld('Название','Skoda Octavia')}{fld('Гос. номер','')}{fld('Пробег, км','202 887')}</div><div class="hint" style="margin-top:14px">Объём, комплектацию и остальное человек вписывает сам в «Характеристиках».</div>''' + bot('Сохранить'))
 s3 = phone(top('Мой гараж','8 750 ₴ в декабре') + '<div style="height:4px"></div>' + card(r('box',BLU,'Склад','4 детали и шины','6 950 ₴','',tag('Вернуть до 02.01','#FFF1DC',ORG),1), r('cart',VIO,'Купить','3 в списке',go=1), r('wallet','#0284C7','Общие расходы','аренда, инструмент','2 650 ₴','в декабре',go=1))
   + h('Кто и где') + card(r('man',PNK,'Мастера','Саша, Юра, Витя, Коля',go=1), r('shop','#0F766E','Магазины','3 магазина',go=1), r('pin',PNK,'Мои точки','5 на карте',go=1))
   + h('Заметки','+ Добавить') + card(r('note','#64748B','Сторож гаражей','звонить после 20:00')))
@@ -60,13 +64,13 @@ s9 = phone(top('Купить','3 в списке') + '<div style="height:4px"></
   + '<button class="s" style="margin:0 16px;width:326px;height:48px">+ Добавить</button><div class="hint" style="margin-top:16px">«Купил» спросит цену и положит на склад или сразу поставит на машину.</div>')
 s10 = phone(top('Общие расходы','не относятся к одной машине') + h('Декабрь 2026','2 650 ₴') + card(r('home',PNK,'Аренда гаража','01.12.2026','1 200 ₴'), r('wrench',BLU,'Домкрат подкатной','12.12.2026 · инструмент','1 450 ₴')) + h('Ноябрь 2026','1 200 ₴') + card(r('home',PNK,'Аренда гаража','01.11.2026','1 200 ₴'))
   + '<button class="p" style="position:absolute;left:16px;right:16px;bottom:20px;height:52px">+ Расход</button>')
-L = [('1-cars','Мои машины',s1),('2-brand','Марка и модель из списка',s2),('3-garage','Мой гараж',s3),('4-stock','Склад',s4),('5-add','Положить на склад',s5),('6-item','Деталь · не подошла',s6),('7-install','Поставить на машину',s7),('8-service','ТО · «Есть на складе»',s8),('9-buy','Купить',s9),('10-costs','Общие расходы',s10)]
+L = [('1-cars','Мои машины',s1),('2-brand','Марка',s2),('2b-model','Модель',s2b),('2c-form','Марка, модель, год выбраны',s2c),('3-garage','Мой гараж',s3),('4-stock','Склад',s4),('5-add','Положить на склад',s5),('6-item','Деталь · не подошла',s6),('7-install','Поставить на машину',s7),('8-service','ТО · «Есть на складе»',s8),('9-buy','Купить',s9),('10-costs','Общие расходы',s10)]
 BH = H + 90
 B = {f'V34-{f}.dc.html': (f'{i+1}. {t}', wrap(1, t, head(f'{i+1}. {t}') + b, BH, css=CSS34)) for i, (f, t, b) in enumerate(L)}
 for f, (t, x) in B.items(): open(OUT + f, 'w').write(x)
 c = json.load(open(OUT + 'canvas.json'))
 c['order'] = list(B) + [k for k in c['order'] if k not in B]
-for i, (f, (t, _)) in enumerate(B.items()): c['boards'][f] = {'x': i % 5 * 550, 'y': i // 5 * (BH + 90), 'w': 470, 'h': BH, 'title': t, 'page': 'v34'}
+for i, (f, (t, _)) in enumerate(B.items()): c['boards'][f] = {'x': i % 6 * 550, 'y': i // 6 * (BH + 90), 'w': 470, 'h': BH, 'title': t, 'page': 'v34'}
 c['notes']['v34t'] = {'kind': 'title1', 'maxW': 2670, 'text': 'V34: «Мой гараж» и марка из списка', 'x': 0, 'y': -260, 'page': 'v34'}
 for p in c['pages']:
     if p['id'] == 'v33': p['name'] = 'V33 · Мои точки и мастера (сделано, 4.39.0)'
