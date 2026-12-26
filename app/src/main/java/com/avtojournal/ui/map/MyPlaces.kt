@@ -218,6 +218,7 @@ private fun MasterSuggestions(
  * «Кто делал»: одно поле. Набрали «Са» — видны все Саши, чем занимаются и где.
  * [chosen] — мастер уже выбран (или создаётся новый), подсказки не нужны.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun MasterField(
     value: String, chosen: Boolean, where: String, highlight: Boolean,
