@@ -10,6 +10,8 @@ for i in $(seq 1 60); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null |
 sleep 10
 
 # -g: сразу выдать разрешения (с Android 13 окно «Разрешить уведомления?» иначе закрывает экран)
+# системные окна «приложение не отвечает» закрывали экран медленного эмулятора: карта на снимке «пустая», окно без фокуса (26.12)
+adb shell settings put global hide_error_dialogs 1
 adb install -r -g "$APP"
 echo "Эмулятор: Android $(adb shell getprop ro.build.version.release | tr -d '\r')"
 adb install -r "$TEST"

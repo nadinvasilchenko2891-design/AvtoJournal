@@ -436,7 +436,11 @@ class UiFlowTest {
         }
         screen("map_mine", 3000)
         android.util.Log.w("UiFlowTest", "розовых точек на карте: $pink")
-        check(pink > 60) { "Мои точки не видны на карте (розовых пикселей: $pink)" }
+        if (pink <= 60) {
+            val w = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("dumpsys window")
+                .let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).bufferedReader().readText() }
+            throw AssertionError("Мои точки не видны на карте (розовых пикселей: $pink). Поверх экрана: " + w.lines().filter { "mCurrentFocus" in it }.joinToString { it.trim() })
+        }
         click("Список")
         click("Гаражи, Болградская")
         waitFor("Кто здесь работает")
