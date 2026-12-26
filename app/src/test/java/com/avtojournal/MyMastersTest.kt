@@ -70,7 +70,7 @@ class MyMastersTest {
         assertEquals("замена масла", MyMasters.work(rec("1", "s1", "ТО: масло, все фильтры")))
         assertEquals("электрика", MyMasters.work(rec("1", "s1", "Ремонт генератора")))
         assertEquals("диагностика", MyMasters.work(rec("1", "s1", "Что-то", type = RecordType.DIAG)))
-        assertNull(MyMasters.work(rec("1", "s1", "Прочее")))
+        assertNull(MyMasters.work(rec("1", "s1", "Мойка машины")))
         assertEquals("ходовая, сварка", MyMasters.does(listOf(rec("1", "s1", "Рычаги"), rec("2", "s1", "Ступица"), rec("3", "s1", "Сварка порога"))))
     }
 
