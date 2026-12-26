@@ -122,6 +122,8 @@ import org.maplibre.geojson.Point
 private const val MAP_STYLE = "https://tiles.openfreemap.org/styles/liberty"
 private const val MAP_STYLE_DARK = "https://tiles.openfreemap.org/styles/dark"
 private const val SRC_PLACES = "aj-places"
+/** Те же точки, но для подписей: им нужен шрифт из интернета, и в одном источнике значки ждали бы его загрузки. */
+private const val SRC_LABELS = "aj-labels-src"
 private const val SRC_ME = "aj-me"
 private const val LAYER_ICONS = "aj-icons"
 private const val LAYER_CLUSTERS = "aj-clusters"
@@ -274,8 +276,10 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
         val style = m.style ?: return@LaunchedEffect
         val src = style.getSourceAs<GeoJsonSource>(SRC_PLACES) ?: return@LaunchedEffect
         val mf = if (showMasters) masters.map { masterFeature(it) } else emptyList()
-        src.setGeoJson(FeatureCollection.fromFeatures(shown.map { p -> feature(p, myPlaces, records, vehicle, currency) } + mf +
-            (if (kind == null || mineOnly) points.map { p -> pointFeature(p, myPlaces.count { it.pointId == p.id }) } else emptyList())))
+        val data = FeatureCollection.fromFeatures(shown.map { p -> feature(p, myPlaces, records, vehicle, currency) } + mf +
+            (if (kind == null || mineOnly) points.map { p -> pointFeature(p, myPlaces.count { it.pointId == p.id }) } else emptyList()))
+        src.setGeoJson(data)
+        style.getSourceAs<GeoJsonSource>(SRC_LABELS)?.setGeoJson(data)
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -561,6 +565,12 @@ private fun addLayers(style: Style, dark: Boolean) {
             org.maplibre.android.style.sources.GeoJsonOptions().withCluster(true).withClusterRadius(42).withClusterMaxZoom(13),
         )
     )
+    style.addSource(
+        GeoJsonSource(
+            SRC_LABELS,
+            org.maplibre.android.style.sources.GeoJsonOptions().withCluster(true).withClusterRadius(42).withClusterMaxZoom(13),
+        )
+    )
     style.addSource(GeoJsonSource(SRC_ME))
     val hasCount = Expression.has("point_count")
     style.addLayer(
@@ -573,7 +583,7 @@ private fun addLayers(style: Style, dark: Boolean) {
         ).withFilter(hasCount)
     )
     style.addLayer(
-        SymbolLayer("aj-cluster-count", SRC_PLACES).withProperties(
+        SymbolLayer("aj-cluster-count", SRC_LABELS).withProperties(
             PropertyFactory.textField(Expression.toString(Expression.get("point_count"))),
             PropertyFactory.textFont(arrayOf("Noto Sans Bold")),
             PropertyFactory.textSize(14f),
@@ -592,6 +602,11 @@ private fun addLayers(style: Style, dark: Boolean) {
             PropertyFactory.iconAllowOverlap(true),
             PropertyFactory.iconIgnorePlacement(true),
             PropertyFactory.symbolSortKey(Expression.switchCase(Expression.toBool(Expression.get("mine")), Expression.literal(2f), Expression.literal(1f))),
+        ).withFilter(Expression.not(hasCount))
+    )
+    style.addLayer(
+        SymbolLayer("aj-labels", SRC_LABELS).withProperties(
+            PropertyFactory.symbolSortKey(Expression.switchCase(Expression.toBool(Expression.get("mine")), Expression.literal(1f), Expression.literal(2f))),
             // подпись под значком: моя цена — зелёным, иначе название (у безымянных подписи нет)
             PropertyFactory.textField(Expression.get("label")),
             PropertyFactory.textFont(arrayOf("Noto Sans Bold")),
@@ -601,7 +616,6 @@ private fun addLayers(style: Style, dark: Boolean) {
             PropertyFactory.textColor(Expression.switchCase(Expression.toBool(Expression.get("priced")), Expression.color(AColor.parseColor(if (dark) "#6EE7A0" else "#1B7F3B")), Expression.color(AColor.parseColor(textMain)))),
             PropertyFactory.textHaloColor(AColor.parseColor(halo)),
             PropertyFactory.textHaloWidth(1.6f),
-            PropertyFactory.textOptional(true),
             PropertyFactory.textAllowOverlap(false),
         ).withFilter(Expression.not(hasCount))
     )

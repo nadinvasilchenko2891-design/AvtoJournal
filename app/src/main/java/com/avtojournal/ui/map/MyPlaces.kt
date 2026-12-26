@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -236,8 +237,10 @@ fun MasterField(
     // клавиатура закрывала второго Сашу и «Новый»: поднимаем поле вместе со всеми подсказками
     val bring = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
     val open = focused && !chosen
-    androidx.compose.runtime.LaunchedEffect(open, value) {
-        if (open) { kotlinx.coroutines.delay(400); bring.bringIntoView() }
+    // клавиатура выезжает не сразу: каждый раз, как изменилась её высота, поднимаем заново
+    val ime = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current)
+    androidx.compose.runtime.LaunchedEffect(open, value, ime) {
+        if (open) { kotlinx.coroutines.delay(200); bring.bringIntoView() }
     }
     Column(Modifier.fillMaxWidth().padding(top = 4.dp).bringIntoViewRequester(bring)) {
         OutlinedTextField(

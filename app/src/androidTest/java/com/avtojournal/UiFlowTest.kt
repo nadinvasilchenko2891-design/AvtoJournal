@@ -401,7 +401,13 @@ class UiFlowTest {
         fromMenu("Карта")
         click("Мои")
         waitFor("Моих точек: 2", substring = true)
-        screen("map_mine", 8000)
+        screen("map_mine", 15000)
+        // точки действительно нарисованы: на снимке экрана есть их розовый цвет
+        val bmp = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        var pink = 0
+        for (y in bmp.height / 4 until bmp.height * 3 / 4 step 2) for (x in 0 until bmp.width step 2) if ((bmp.getPixel(x, y) and 0xFFFFFF) == 0xDB2777) pink++
+        android.util.Log.w("UiFlowTest", "розовых точек на карте: $pink")
+        check(pink > 60) { "Мои точки не видны на карте (розовых пикселей: $pink)" }
         click("Список")
         click("Гаражи, Болградская")
         waitFor("Кто здесь работает")
