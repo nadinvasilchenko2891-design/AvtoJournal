@@ -77,6 +77,10 @@ data class BackupData(
     // ---- v9 базы ----
     /** Мои точки на карте (только в копии, которую человек делает сам). */
     val points: List<MyPoint> = emptyList(),
+    // ---- v10 базы: «Мой гараж» ----
+    val stock: List<com.avtojournal.data.StockItem> = emptyList(),
+    val stockOuts: List<com.avtojournal.data.StockOut> = emptyList(),
+    val garage: List<com.avtojournal.data.GarageEntry> = emptyList(),
 )
 
 const val FORMAT_ID = "avtojournal-backup"
@@ -155,7 +159,7 @@ class BackupManager(
             records = records,
             photos = all.photos.filter { it.recordId in recordIds },
             reminders = emptyList(),
-            parts = all.parts.filter { it.recordId in recordIds },
+            parts = all.parts.filter { it.recordId in recordIds }.map { it.copy(stockId = "") },
             maintenance = all.maintenance.filter { it.vehicleId == vehicleId },
             documents = docs,
             documentPhotos = all.documentPhotos.filter { it.documentId in docIds },
@@ -163,6 +167,8 @@ class BackupManager(
             odometerReadings = all.odometerReadings.filter { it.vehicleId == vehicleId },
             places = all.places.filter { it.id in placeIds || it.name.trim().lowercase() in placeNames }.map { it.copy(pointId = "", movesJson = "") },
             points = emptyList(),
+            // гараж — не часть машины
+            stock = emptyList(), stockOuts = emptyList(), garage = emptyList(),
             attachments = all.attachments.filter { it.ownerId in recordIds || it.ownerId in docIds },
             recordCodes = codes,
             codeNotes = all.codeNotes.filter { it.vehicleId == vehicleId || (it.vehicleId.isEmpty() && it.code in usedCodes) },
@@ -195,12 +201,15 @@ class BackupManager(
             complaints = db.complaintDao().getAll(),
             deleted = db.tombstoneDao().getAll(),
             points = db.pointDao().getAll(),
+            stock = db.garageDao().getItems(),
+            stockOuts = db.garageDao().getOuts(),
+            garage = db.garageDao().getEntries(),
         )
     }
 
     private fun write(data: BackupData, out: OutputStream, withFiles: Boolean = true, withPassword: Boolean = true): ImportResult {
         val fileNames = if (!withFiles) emptySet() else (data.photos.map { it.fileName } + data.documentPhotos.map { it.fileName } +
-            data.vehicles.mapNotNull { it.photoFile }).toSet()
+            data.vehicles.mapNotNull { it.photoFile } + data.stock.mapNotNull { it.photoFile }).toSet()
         var photoCount = 0
         val pass = if (withPassword) password()?.takeIf { it.isNotEmpty() } else null
         val sink = if (pass != null) BackupCrypto.encrypt(out.buffered(), pass) else out
@@ -316,6 +325,9 @@ class BackupManager(
                 db.codeDao().deleteAllNotes()
                 db.placeDao().deleteAll()
                 db.pointDao().deleteAll()
+                db.garageDao().deleteAllItems()
+                db.garageDao().deleteAllOuts()
+                db.garageDao().deleteAllEntries()
                 db.complaintDao().deleteAll()
                 photoDao.deleteEverything()
                 reminderDao.deleteAll()
@@ -411,6 +423,18 @@ class BackupManager(
             )
             partDao.upsertAll(partsToSave)
 
+            val gDao = db.garageDao()
+            val myStock = gDao.getItems().associateBy { it.id }
+            val stockToSave = newer(b.stock.filter { live(it.id, it.updatedAt) }, myStock, { it.id }, { it.updatedAt })
+                .map { if (it.photoFile != null && !copyPhoto(it.photoFile)) it.copy(photoFile = null) else it }
+            stockToSave.forEach { inc -> myStock[inc.id]?.photoFile?.let { if (it != inc.photoFile) photos.delete(it) } }
+            gDao.upsertItems(stockToSave)
+            val stockIds = myStock.keys + stockToSave.map { it.id }
+            val outsToSave = newer(b.stockOuts.filter { it.itemId in stockIds && live(it.id, it.updatedAt) }, gDao.getOuts().associateBy { it.id }, { it.id }, { it.updatedAt })
+            gDao.upsertOuts(outsToSave)
+            val garageToSave = newer(b.garage.filter { live(it.id, it.updatedAt) }, gDao.getEntries().associateBy { it.id }, { it.id }, { it.updatedAt })
+            gDao.upsertEntries(garageToSave)
+
             val mDao = db.maintenanceDao()
             val mToSave = newer(
                 (b.maintenance.filter { live(it.id, it.updatedAt) } + converted).filter { it.vehicleId in allVehicleIds },
@@ -482,7 +506,7 @@ class BackupManager(
             compDao.upsertAll(compToSave)
 
             other = partsToSave.size + mToSave.size + docsToSave.size + dpToSave.size + tiresToSave.size + readingsToSave.size +
-                placesToSave.size + pointsToSave.size + attToSave.size + codesToSave.size + notesToSave.size + compToSave.size
+                placesToSave.size + pointsToSave.size + stockToSave.size + outsToSave.size + garageToSave.size + attToSave.size + codesToSave.size + notesToSave.size + compToSave.size
 
             // запоминаем удалённое из копии (у себя — самое позднее)
             val local = tombDao.getAll().associateBy { it.id }
@@ -512,6 +536,10 @@ class BackupManager(
         pick(TombKind.COMPLAINT, db.complaintDao().getAll(), { it.id }, { it.updatedAt }).forEach { repo.deleteComplaint(it.id); n++ }
         pick(TombKind.PLACE, db.placeDao().getAll(), { it.id }, { it.updatedAt }).forEach { repo.deletePlace(it.id); n++ }
         pick(TombKind.POINT, db.pointDao().getAll(), { it.id }, { it.updatedAt }).forEach { repo.deletePoint(it.id); n++ }
+        val g = db.garageDao()
+        pick(TombKind.STOCK, g.getItems(), { it.id }, { it.updatedAt }).forEach { repo.deleteStock(it.id); n++ }
+        pick(TombKind.STOCK_OUT, g.getOuts(), { it.id }, { it.updatedAt }).forEach { repo.deleteStockOut(it.id); n++ }
+        pick(TombKind.GARAGE, g.getEntries(), { it.id }, { it.updatedAt }).forEach { repo.deleteEntry(it.id); n++ }
         pick(TombKind.CODE_NOTE, db.codeDao().getAllNotes(), { it.id }, { it.updatedAt }).forEach { repo.deleteCodeNote(it.id); n++ }
         // мелкие части записей и документов
         val parts = pick(TombKind.PART, db.partDao().getAll(), { it.id }, { it.updatedAt })

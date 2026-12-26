@@ -113,17 +113,17 @@ object Notifier {
     }
 
     @SuppressLint("MissingPermission")
-    fun showSimple(context: Context, id: Int, title: String, text: String, channel: String = CH_ODOMETER) {
+    fun showSimple(context: Context, id: Int, title: String, text: String, channel: String = CH_ODOMETER, timeoutMs: Long = 5000) {
         if (!canNotify(context)) return
-        val n = NotificationCompat.Builder(context, channel)
+        val b = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(text)
-            .setTimeoutAfter(5000)
             .setAutoCancel(true)
-            .build()
+        // короткое «сохранено» само исчезает, напоминание — остаётся, пока не смахнут
+        if (timeoutMs > 0) b.setTimeoutAfter(timeoutMs) else b.setStyle(NotificationCompat.BigTextStyle().bigText(text))
         try {
-            NotificationManagerCompat.from(context).notify(id, n)
+            NotificationManagerCompat.from(context).notify(id, b.build())
         } catch (_: SecurityException) {
         }
     }

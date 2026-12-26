@@ -79,6 +79,8 @@ class RecordEditViewModel(
     private val copyFromId: String?,
     private val initialType: String? = null,
     private val voiceText: String? = null,
+    /** Поставить со склада: «id:сколько». */
+    private val fromStock: String? = null,
 ) : ViewModel() {
     var form by mutableStateOf(RecordForm())
     var loaded by mutableStateOf(false)
@@ -100,6 +102,32 @@ class RecordEditViewModel(
     /** Записи всех машин — чтобы у мастера было видно, чем он занимается. */
     var allRecords by mutableStateOf<List<CarRecord>>(emptyList())
         private set
+    // ---------- склад ----------
+    private var garage by mutableStateOf(com.avtojournal.data.GarageSnapshot())
+
+    /** Сколько лежит, если не считать эту запись, минус то, что в ней уже взято. */
+    fun stockLeft(i: com.avtojournal.data.StockItem): Double {
+        val other = garage.copy(uses = garage.uses.filter { it.recordId != id }).left(i)
+        return com.avtojournal.data.GarageSnapshot.round3(other - parts.filter { it.stockId == i.id }.sumOf { it.quantity ?: 1.0 }).coerceAtLeast(0.0)
+    }
+    /** Что лежит и подходит этой машине. */
+    fun stockForCar(): List<com.avtojournal.data.StockItem> = garage.items.filter { it.fits(vehicleId) && stockLeft(it) > 0 }
+    /** Из них — о чём эта работа. */
+    fun stockMatching(): List<com.avtojournal.data.StockItem> =
+        com.avtojournal.data.StockLogic.matching(stockForCar(), form.title, maintenanceItems.filter { it.id in doneItems }.map { it.title })
+
+    fun takeFromStock(i: com.avtojournal.data.StockItem, qty: Double) {
+        val rate = if (form.currency.isNotBlank()) parseDouble(form.rate)?.takeIf { it > 0 } ?: 1.0 else 1.0
+        // такая же деталь подставилась «как в прошлый раз» — вместо неё берём настоящую, со склада
+        parts.filter { it.id in draftParts && Installed.key(it.name) == Installed.key(i.name) }.forEach { removePart(it) }
+        val same = parts.firstOrNull { it.stockId == i.id }
+        if (same != null) {
+            val q = com.avtojournal.data.GarageSnapshot.round3((same.quantity ?: 1.0) + qty)
+            savePart(same.copy(quantity = q, price = round2(i.unitCost * q / rate)))
+        } else com.avtojournal.data.StockLogic.toPart(i, qty, id).let { p -> parts.add(p.copy(price = p.price?.let { round2(it / rate) })) }
+    }
+    val hasStockParts get() = parts.any { it.stockId.isNotBlank() }
+
     /** «Я сейчас у него»: где работает выбранный мастер. Сохраняется вместе с записью. */
     var herePoint by mutableStateOf<com.avtojournal.data.MyPoint?>(null)
         private set
@@ -174,6 +202,7 @@ class RecordEditViewModel(
             placeUsage = repo.placeUsage()
             points = repo.getPoints()
             allRecords = repo.observeAllRecords().first()
+            garage = repo.observeGarage().first()
             val mine = if (recordId != null) repo.getComplaintsByRecord(recordId) else emptyList()
             complaints = mine + repo.getOpenComplaints(vehicleId).filter { o -> mine.none { it.id == o.id } }
             resolved = mine.map { it.id }.toSet()
@@ -244,6 +273,11 @@ class RecordEditViewModel(
                 val est = info.estimate().toString()
                 prefilledOdometer = est
                 form = form.copy(odometer = est)
+            }
+            fromStock?.let { s ->
+                val item = garage.items.firstOrNull { it.id == s.substringBefore(':') } ?: return@let
+                form = form.copy(title = item.name)
+                takeFromStock(item, (s.substringAfter(':').toDoubleOrNull() ?: 1.0).coerceAtMost(garage.left(item)))
             }
             loaded = true
             voiceText?.let { applyVoice(it) }
@@ -343,8 +377,18 @@ class RecordEditViewModel(
     }
 
     // ---------- запчасти ----------
-    fun savePart(p: Part) {
-        val i = parts.indexOfFirst { it.id == p.id }
+    fun savePart(edited: Part) {
+        val i = parts.indexOfFirst { it.id == edited.id }
+        var p = edited
+        // со склада нельзя взять больше, чем лежит; поменяли количество — пересчитываем цену
+        val stock = garage.items.firstOrNull { it.id == p.stockId }
+        if (stock != null && i >= 0) {
+            val was = parts[i]
+            val max = com.avtojournal.data.GarageSnapshot.round3(stockLeft(stock) + (was.quantity ?: 1.0))
+            val q = (p.quantity ?: 1.0).coerceAtMost(max)
+            val rate = if (form.currency.isNotBlank()) parseDouble(form.rate)?.takeIf { it > 0 } ?: 1.0 else 1.0
+            p = p.copy(quantity = q, price = if (p.price == was.price && q != (was.quantity ?: 1.0)) round2(stock.unitCost * q / rate) else p.price)
+        }
         if (i >= 0) parts[i] = p else parts.add(p.copy(recordId = id))
         draftParts = draftParts - p.id
     }

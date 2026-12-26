@@ -140,13 +140,14 @@ fun RecordEditScreen(
     initialType: String? = null,
     voiceText: String? = null,
     initialScan: String? = null,
+    fromStock: String? = null,
     onDone: () -> Unit,
     onRepeat: (String) -> Unit,
     onTank: () -> Unit = {},
 ) {
     val container = LocalAppContainer.current
     val ctx = LocalContext.current
-    val vm = appViewModel { RecordEditViewModel(it.repository, it.photos, it.files, it.settings, vehicleId, recordId, copyFromId, initialType, voiceText) }
+    val vm = appViewModel { RecordEditViewModel(it.repository, it.photos, it.files, it.settings, vehicleId, recordId, copyFromId, initialType, voiceText, fromStock) }
     // ---- голос и фото ----
     val hiColors = com.avtojournal.ui.kit.filledByAppColors()
     val buzz = com.avtojournal.ui.kit.rememberSavedBuzz()
@@ -620,6 +621,9 @@ fun RecordEditScreen(
 
                 // ---------- Запчасти и итог ----------
                 if (f.type in serviceTypes) {
+                    if (f.type != RecordType.PARTS) com.avtojournal.ui.garage.StockForRecord(
+                        matching = vm.stockMatching(), all = vm.stockForCar(), left = { vm.stockLeft(it) }, onTake = { i, q -> vm.takeFromStock(i, q) },
+                    )
                     SectionTitle("Запчасти")
                     vm.parts.forEach { p -> PartRow(p, cur, p.id in vm.draftParts) { editPart = p } }
                     OutlinedButton(onClick = { editPart = Part(recordId = vm.id, name = "") }) {
@@ -629,6 +633,10 @@ fun RecordEditScreen(
                     if (hasParts) {
                         TotalCard(parseDouble(f.amount) ?: 0.0, vm.partsTotal, vm.total, cur)
                     }
+                    if (vm.hasStockParts) Text(
+                        "Детали со склада уже посчитаны в тратах при покупке. В сумме «Потрачено» второй раз они не прибавятся.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp),
+                    )
                 }
 
                 // ---------- Фото и файлы: одна кнопка ----------
@@ -709,7 +717,7 @@ fun RecordEditScreen(
     if (confirmDelete) {
         ConfirmDialog(
             title = "Удалить запись?",
-            text = "Запись, её запчасти, фото и файлы будут удалены.",
+            text = "Запись, её запчасти, фото и файлы будут удалены." + if (vm.hasStockParts) " Детали, взятые со склада, снова будут лежать на складе." else "",
             onConfirm = { vm.delete(onDone) },
             onDismiss = { confirmDelete = false },
         )
@@ -1037,8 +1045,8 @@ private fun PartRow(p: Part, currency: String, draft: Boolean, onClick: () -> Un
         val line = listOfNotNull(
             p.brand.ifBlank { null },
             p.partNumber.ifBlank { null }?.let { "арт. $it" },
-            p.quantity?.let { "${Fmt.decimal(it)} шт." },
-            p.shop.ifBlank { null },
+            p.quantity?.let { "${Fmt.decimal(it)} ${com.avtojournal.data.PartUnits.of(p.name)}" },
+            if (p.stockId.isNotBlank()) "со склада" else p.shop.ifBlank { null },
             p.warrantyUntil?.let { "гарантия до ${Fmt.date(it)}" },
         ).joinToString(" · ")
         if (line.isNotBlank()) Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

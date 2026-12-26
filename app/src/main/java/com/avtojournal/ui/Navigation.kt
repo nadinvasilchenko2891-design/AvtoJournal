@@ -26,7 +26,7 @@ object Routes {
     const val DIRECTORIES = "directories"
     const val VEHICLE = "vehicle/{id}"
     const val VEHICLE_EDIT = "vehicle_edit?id={id}&focus={focus}"
-    const val RECORD_EDIT = "record_edit/{vehicleId}?id={id}&copy={copy}&type={type}&voice={voice}&scan={scan}"
+    const val RECORD_EDIT = "record_edit/{vehicleId}?id={id}&copy={copy}&type={type}&voice={voice}&scan={scan}&stock={stock}"
     const val DOCUMENT_EDIT = "document_edit/{vehicleId}?id={id}"
     const val PARTS_ASK = "parts_ask/{vehicleId}?what={what}"
     const val PARTS_REQUEST = "parts_request/{vehicleId}/{rid}"
@@ -39,6 +39,19 @@ object Routes {
     const val BOOKING = "booking/{vehicleId}/{bid}"
     const val MY_MASTER = "my_master/{pid}"
     fun myMaster(placeId: String) = "my_master/$placeId"
+    const val GARAGE = "garage"
+    const val STOCK = "stock"
+    const val STOCK_ITEM = "stock_item/{sid}?install={install}"
+    const val STOCK_EDIT = "stock_edit?id={id}&title={title}&vehicle={vehicle}&buy={buy}&install={install}"
+    const val TO_BUY = "to_buy"
+    const val GARAGE_COSTS = "garage_costs"
+    const val GARAGE_PLACES = "garage_places/{kind}"
+    const val MY_POINTS = "my_points"
+    fun stockItem(id: String, install: Boolean = false) = "stock_item/$id" + if (install) "?install=1" else ""
+    fun stockEdit(id: String? = null, title: String? = null, vehicle: String? = null, buy: String? = null, install: Boolean = false) = "stock_edit" +
+        listOfNotNull(id?.let { "id=$it" }, title?.let { "title=" + android.net.Uri.encode(it) }, vehicle?.let { "vehicle=$it" }, buy?.let { "buy=$it" }, if (install) "install=1" else null)
+            .let { if (it.isEmpty()) "" else "?" + it.joinToString("&") }
+    fun garagePlaces(kind: String) = "garage_places/$kind"
     fun masters(vehicleId: String) = "masters/$vehicleId"
     fun master(vehicleId: String, mid: Long) = "master/$vehicleId/$mid"
     fun booking(vehicleId: String, bid: Long) = "booking/$vehicleId/$bid"
@@ -46,9 +59,9 @@ object Routes {
     fun vehicle(id: String) = "vehicle/$id"
     fun vehicleEdit(id: String? = null, focus: String? = null) =
         if (id == null) "vehicle_edit" else "vehicle_edit?id=$id" + (focus?.let { "&focus=$it" } ?: "")
-    fun recordEdit(vehicleId: String, id: String? = null, copyFrom: String? = null, type: String? = null, voice: String? = null, scan: String? = null) = buildString {
+    fun recordEdit(vehicleId: String, id: String? = null, copyFrom: String? = null, type: String? = null, voice: String? = null, scan: String? = null, stock: String? = null) = buildString {
         append("record_edit/$vehicleId")
-        val params = listOfNotNull(id?.let { "id=$it" }, copyFrom?.let { "copy=$it" }, type?.let { "type=$it" }, voice?.let { "voice=" + android.net.Uri.encode(it) }, scan?.let { "scan=$it" })
+        val params = listOfNotNull(id?.let { "id=$it" }, copyFrom?.let { "copy=$it" }, type?.let { "type=$it" }, voice?.let { "voice=" + android.net.Uri.encode(it) }, scan?.let { "scan=$it" }, stock?.let { "stock=" + android.net.Uri.encode(it) })
         if (params.isNotEmpty()) append("?" + params.joinToString("&"))
     }
     fun documentEdit(vehicleId: String, id: String? = null) =
@@ -172,6 +185,7 @@ fun AppNavHost(
                 onSettings = { nav.navigate(Routes.SETTINGS) },
                 onQuickStart = { nav.navigate(Routes.ONBOARDING) },
                 onRestore = { nav.navigate(Routes.SETTINGS) },
+                onGarage = { nav.navigate(Routes.GARAGE) { launchSingleTop = true } },
             )
         }
         composable(Routes.VEHICLE_EDIT, arguments = listOf(optional("id"), optional("focus"))) { entry ->
@@ -200,6 +214,50 @@ fun AppNavHost(
                 onSettings = { nav.navigate(Routes.SETTINGS) },
                 onTelegram = { nav.navigate(Routes.TELEGRAM) },
             )
+        }
+        composable(Routes.GARAGE) {
+            com.avtojournal.ui.garage.GarageScreen(
+                onBack = { nav.popBackStack() }, onStock = { nav.navigate(Routes.STOCK) }, onBuy = { nav.navigate(Routes.TO_BUY) },
+                onCosts = { nav.navigate(Routes.GARAGE_COSTS) }, onPlaces = { nav.navigate(Routes.garagePlaces(it)) }, onPoints = { nav.navigate(Routes.MY_POINTS) },
+            )
+        }
+        composable(Routes.STOCK) {
+            com.avtojournal.ui.garage.StockScreen(
+                onBack = { nav.popBackStack() }, onItem = { nav.navigate(Routes.stockItem(it)) }, onAdd = { nav.navigate(Routes.stockEdit()) },
+                onVehicle = { nav.navigate(Routes.vehicle(it)) },
+            )
+        }
+        composable(Routes.STOCK_ITEM, arguments = listOf(optional("install"))) { entry ->
+            val sid = entry.arguments?.getString("sid")!!
+            com.avtojournal.ui.garage.StockItemScreen(
+                itemId = sid, installNow = entry.arguments?.getString("install") == "1", onBack = { nav.popBackStack() },
+                onEdit = { nav.navigate(Routes.stockEdit(id = sid)) },
+                onInstall = { vid, qty -> nav.navigate(Routes.recordEdit(vid, type = "REPAIR", stock = "$sid:$qty")) },
+                onRecord = { vid, rid -> nav.navigate(Routes.recordEdit(vid, rid)) },
+            )
+        }
+        composable(Routes.STOCK_EDIT, arguments = listOf(optional("id"), optional("title"), optional("vehicle"), optional("buy"), optional("install"))) { entry ->
+            val a = entry.arguments
+            com.avtojournal.ui.garage.StockEditScreen(
+                itemId = a?.getString("id"), title0 = a?.getString("title").orEmpty(), vehicle0 = a?.getString("vehicle"), buyId = a?.getString("buy"),
+                onBack = { nav.popBackStack() },
+                onSaved = { id -> nav.popBackStack(); if (a?.getString("install") == "1") nav.navigate(Routes.stockItem(id, install = true)) },
+            )
+        }
+        composable(Routes.TO_BUY) {
+            com.avtojournal.ui.garage.ToBuyScreen(
+                onBack = { nav.popBackStack() },
+                onBought = { e, install -> nav.navigate(Routes.stockEdit(title = e.title, vehicle = e.vehicleId.ifBlank { null }, buy = e.id, install = install)) },
+            )
+        }
+        composable(Routes.GARAGE_COSTS) { com.avtojournal.ui.garage.GarageCostsScreen(onBack = { nav.popBackStack() }) }
+        composable(Routes.GARAGE_PLACES) { entry ->
+            com.avtojournal.ui.settings.GaragePlacesScreen(
+                kind = entry.arguments?.getString("kind")!!, onBack = { nav.popBackStack() }, onOpenPlace = { nav.navigate(Routes.myMaster(it)) },
+            )
+        }
+        composable(Routes.MY_POINTS) {
+            com.avtojournal.ui.garage.MyPointsScreen(onBack = { nav.popBackStack() }, onOpenPlace = { nav.navigate(Routes.myMaster(it)) })
         }
         composable(Routes.MY_MASTER) { entry ->
             com.avtojournal.ui.map.MyMasterScreen(
@@ -241,7 +299,7 @@ fun AppNavHost(
                 onOpenRecord = { nav.navigate(Routes.recordEdit(vid, it)) },
             )
         }
-        composable(Routes.RECORD_EDIT, arguments = listOf(optional("id"), optional("copy"), optional("type"), optional("voice"), optional("scan"))) { entry ->
+        composable(Routes.RECORD_EDIT, arguments = listOf(optional("id"), optional("copy"), optional("type"), optional("voice"), optional("scan"), optional("stock"))) { entry ->
             val vehicleId = entry.arguments?.getString("vehicleId")!!
             RecordEditScreen(
                 vehicleId = vehicleId,
@@ -250,6 +308,7 @@ fun AppNavHost(
                 initialType = entry.arguments?.getString("type"),
                 voiceText = entry.arguments?.getString("voice"),
                 initialScan = entry.arguments?.getString("scan"),
+                fromStock = entry.arguments?.getString("stock"),
                 onDone = { nav.popBackStack() },
                 onRepeat = { fromId ->
                     nav.popBackStack()
@@ -279,7 +338,7 @@ fun AppNavHost(
             com.avtojournal.ui.settings.TelegramScreen(onBack = { nav.popBackStack() })
         }
         composable(Routes.DIRECTORIES) {
-            com.avtojournal.ui.settings.DirectoriesScreen(onBack = { nav.popBackStack() }, onOpenPlace = { nav.navigate(Routes.myMaster(it)) })
+            com.avtojournal.ui.settings.DirectoriesScreen(onBack = { nav.popBackStack() })
         }
     }
     if (G.active) {

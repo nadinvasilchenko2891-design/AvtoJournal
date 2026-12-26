@@ -26,6 +26,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.printToString
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
 import org.junit.Rule
@@ -500,6 +501,125 @@ class UiFlowTest {
         org.junit.Assert.assertEquals("m-sasha", saved!!.placeId)
         org.junit.Assert.assertEquals("Клушина, бокс 7", saved.placeWhere)
         org.junit.Assert.assertNotNull(saved.workWarrantyUntil)
+    }
+
+    /** V34: купить → на склад → часть масла в ТО → остаток лежит, общая сумма не выросла; колодки на другую машину. */
+    @Test
+    fun myGarage() = dumpOnFailure {
+        val app = ctx.applicationContext as AvtoApp
+        val repo = app.container.repository
+        fun <T> bg(b: suspend () -> T): T = runBlocking { b() }
+        fun snap() = bg { repo.observeGarage().first() }
+        fun left(name: String) = snap().let { g -> g.left(g.items.first { it.name == name }) }
+        /** «Потрачено» со всеми машинами и гаражом, как считает первый экран. */
+        fun total() = bg { repo.observeAllRecords().first() }.sumOf { it.cost } + snap().let { it.spent(0) - it.counted(0) }
+        fun waitDb(what: String, ok: () -> Boolean) {
+            val end = System.currentTimeMillis() + 15_000
+            while (!ok()) { check(System.currentTimeMillis() < end) { "Не дождался: $what" }; rule.waitForIdle(); Thread.sleep(200) }
+        }
+        bg {
+            repo.saveVehicle(com.avtojournal.data.Vehicle(id = "g-a", name = "BMW синяя", initialOdometer = 180000))
+            repo.saveVehicle(com.avtojournal.data.Vehicle(id = "g-b", name = "Octavia белая", initialOdometer = 120000))
+        }
+        waitFor("Мои машины")
+        waitFor("Склад, покупки, общие расходы")
+        shot("cars_empty_garage")
+        click("Мой гараж")
+        waitFor("Кто и где")
+        // список «Купить» → на склад
+        click("Купить")
+        click("Добавить в список")
+        type("Что купить *", "Моторное масло 5W-30")
+        click("Готово")
+        waitFor("в гараж")
+        shot("to_buy")
+        clickDesc("Купил: Моторное масло 5W-30")
+        shot("bought_where")
+        click("На склад")
+        waitFor("Положить на склад")
+        type("Цена за всё", "1500")
+        type("Сколько", "5")
+        type("Где лежит", "полка 2")
+        screen("stock_edit")
+        click("Положить на склад")
+        waitDb("масло на складе") { snap().items.size == 1 && snap().toBuy.isEmpty() }
+        org.junit.Assert.assertEquals("л", snap().items.single().unit)
+        clickDesc("Назад")
+        click("Общие расходы")
+        click("+ Расход")
+        type("На что *", "Аренда гаража")
+        type("Сумма *", "800")
+        click("Готово")
+        waitFor("Аренда гаража")
+        shot("garage_costs")
+        clickDesc("Назад")
+        bg {
+            repo.saveStock(com.avtojournal.data.StockItem(id = "g-pads", name = "Колодки передние", brand = "TRW", price = 1450.0, vehicleIds = "g-a,g-b", returnUntil = System.currentTimeMillis() + 9 * 86_400_000L))
+            repo.saveStock(com.avtojournal.data.StockItem(id = "g-lamp", name = "Лампа H7", price = 200.0, quantity = 2.0, vehicleIds = "g-b"))
+        }
+        click("+ Добавить заметку")
+        type("О чём *", "Код от ворот — у Саши")
+        click("Готово")
+        waitFor("Код от ворот — у Саши")
+        shot("my_garage")
+        click("Склад")
+        waitFor("Колодки передние")
+        shot("stock")
+        org.junit.Assert.assertEquals(3950.0, total(), 0.01)
+        clickDesc("Назад"); clickDesc("Назад")
+        waitFor("Мои машины")
+        shot("cars_with_garage")
+
+        // ТО у BMW: «Есть на складе» → 4,3 л
+        click("BMW синяя")
+        openAdd("работа, запчасти, коды ошибок")
+        type("Название работ / покупки", "Замена масла")
+        waitFor("Есть на складе")
+        clickDesc("Взять со склада: Моторное масло 5W-30")
+        type("Лежит 5 л", "4,3")
+        shot("take_from_stock")
+        click("Взять в запись")
+        waitFor("Детали со склада уже посчитаны", substring = true)
+        shot("record_with_stock")
+        save()
+        waitDb("запись с маслом") { left("Моторное масло 5W-30") == 0.7 }
+        org.junit.Assert.assertEquals(1290.0, bg { repo.getRecords("g-a") }.single().cost, 0.01)
+        org.junit.Assert.assertEquals("общая сумма не выросла", 3950.0, total(), 0.01)
+
+        // со склада — сразу на вторую машину
+        rule.waitForIdle()
+        clickDesc("Назад")
+        rule.waitForIdle()
+        if (rule.onAllNodes(hasText("Мои машины")).fetchSemanticsNodes().isEmpty()) clickDesc("Назад")
+        click("Мой гараж")
+        click("Склад")
+        click("Колодки передние")
+        waitFor("Что с ней сделать")
+        shot("stock_item")
+        click("Поставил на машину")
+        click("Octavia белая")
+        shot("install")
+        click("Дальше")
+        waitFor("Кто делал")
+        waitFor("Колодки передние")
+        save()
+        waitDb("колодки на машине") { left("Колодки передние") == 0.0 }
+        waitFor("Куда ушло")
+        waitFor("Octavia белая")
+        org.junit.Assert.assertEquals(3950.0, total(), 0.01)
+        clickDesc("Назад")
+        // лишнюю лампу продали
+        click("Лампа H7")
+        click("Продал")
+        type("Сколько", "1")
+        type("За сколько продали *", "80")
+        click("Готово")
+        waitDb("лампа продана") { left("Лампа H7") == 1.0 }
+        org.junit.Assert.assertEquals(3870.0, total(), 0.01)
+        clickDesc("Назад")
+        click("Ушло")
+        waitFor("Колодки передние")
+        shot("stock_gone")
     }
 
     /** V28: все остальные темы проходятся до конца (Настройки, разделы, карта) и отмечаются изученными. */
@@ -990,17 +1110,25 @@ class UiFlowTest {
         // из «Плана» назад — на главную машины (не сразу в Гараж), ещё раз — в Гараж
         clickDesc("Назад")
         rule.waitForIdle()
-        check(rule.onAllNodes(hasText("Гараж")).fetchSemanticsNodes().isEmpty()) { "Назад из раздела сразу выкинул в Гараж" }
+        check(rule.onAllNodes(hasText("Мои машины")).fetchSemanticsNodes().isEmpty()) { "Назад из раздела сразу выкинул в Гараж" }
         clickDesc("Назад")
-        waitFor("Гараж")
+        waitFor("Мои машины")
+        // места переехали из «Справочников» в гараж
+        click("Мой гараж")
+        click("Магазины")
+        waitFor("Autodoc")
+        shot("garage_places")
+        clickDesc("Назад")
+        click("Мастера")
+        waitFor("СТО Кишинёв")
+        clickDesc("Назад")
+        waitFor("Кто и где")
+        clickDesc("Назад")
         clickDesc("Настройки")
         waitFor("Копии данных")
         shot("settings_top")
-        click("Места, коды ошибок, валюты")
+        click("Коды ошибок, валюты, оплата")
         waitFor("Справочники")
-        waitFor("Autodoc")
-        waitFor("СТО Кишинёв")
-        shot("directories_places")
         tab("Коды ошибок")
         waitFor("P0128")
         waitFor("Недогрев двигателя")

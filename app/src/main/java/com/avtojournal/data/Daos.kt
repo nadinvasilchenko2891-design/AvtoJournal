@@ -243,6 +243,9 @@ interface TireDao {
     @Query("SELECT * FROM tires WHERE vehicleId = :vehicleId ORDER BY installed DESC, season")
     fun observeByVehicle(vehicleId: String): Flow<List<TireSet>>
 
+    @Query("SELECT * FROM tires")
+    fun observeAll(): Flow<List<TireSet>>
+
     @Query("SELECT * FROM tires WHERE vehicleId = :vehicleId")
     suspend fun getByVehicle(vehicleId: String): List<TireSet>
 
@@ -340,6 +343,53 @@ interface PlaceDao {
 }
 
 data class PlaceUse(val name: String, val type: String, val cnt: Int, val placeId: String = "")
+
+@Dao
+interface GarageDao {
+    @Query("SELECT * FROM stock_items")
+    fun observeItems(): Flow<List<StockItem>>
+    @Query("SELECT * FROM stock_items")
+    suspend fun getItems(): List<StockItem>
+    @Query("SELECT * FROM stock_items WHERE id = :id")
+    suspend fun getItem(id: String): StockItem?
+    @Upsert
+    suspend fun upsertItems(list: List<StockItem>)
+    @Query("DELETE FROM stock_items WHERE id = :id")
+    suspend fun deleteItem(id: String)
+    @Query("DELETE FROM stock_items")
+    suspend fun deleteAllItems()
+    @Query("UPDATE stock_items SET shop = :to, updatedAt = :t WHERE shop = :from COLLATE NOCASE")
+    suspend fun renameShop(from: String, to: String, t: Long)
+
+    @Query("SELECT * FROM stock_outs")
+    fun observeOuts(): Flow<List<StockOut>>
+    @Query("SELECT * FROM stock_outs")
+    suspend fun getOuts(): List<StockOut>
+    @Upsert
+    suspend fun upsertOuts(list: List<StockOut>)
+    @Query("DELETE FROM stock_outs WHERE id = :id")
+    suspend fun deleteOut(id: String)
+    @Query("DELETE FROM stock_outs")
+    suspend fun deleteAllOuts()
+
+    @Query("SELECT * FROM garage_entries")
+    fun observeEntries(): Flow<List<GarageEntry>>
+    @Query("SELECT * FROM garage_entries")
+    suspend fun getEntries(): List<GarageEntry>
+    @Upsert
+    suspend fun upsertEntries(list: List<GarageEntry>)
+    @Query("DELETE FROM garage_entries WHERE id = :id")
+    suspend fun deleteEntry(id: String)
+    @Query("DELETE FROM garage_entries")
+    suspend fun deleteAllEntries()
+
+    /** Что со склада стоит на машинах. */
+    @Query(
+        "SELECT p.id AS partId, p.stockId AS stockId, p.recordId AS recordId, r.vehicleId AS vehicleId, r.date AS recordDate, " +
+            "r.title AS recordTitle, p.quantity AS quantity, p.price AS price FROM parts p JOIN records r ON r.id = p.recordId WHERE p.stockId != ''"
+    )
+    fun observeUses(): Flow<List<StockUse>>
+}
 
 @Dao
 interface PointDao {

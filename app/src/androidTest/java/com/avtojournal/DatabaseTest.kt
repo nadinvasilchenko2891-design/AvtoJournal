@@ -27,6 +27,7 @@ import com.avtojournal.data.Vehicle
 import com.avtojournal.report.CsvExport
 import com.avtojournal.report.PdfReport
 import com.avtojournal.report.ReportOptions
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -189,6 +190,11 @@ class DatabaseTest {
         6 -> db.execSQL("UPDATE records SET paymentMethod='Карта' WHERE id='r1'")
         7 -> db.execSQL("UPDATE places SET mapId='osm:1', lat=45.35, lon=28.84")
         8 -> db.execSQL("INSERT INTO tombstones VALUES ('tomb1','record',5000)")
+        9 -> {
+            db.execSQL("INSERT INTO my_points (id,name,lat,lon,notes,vehicleIds,createdAt,updatedAt) VALUES ('mp1','Гаражи',45.35,28.84,'двор','v1',5000,5001)")
+            db.execSQL("UPDATE places SET pointId='mp1', movesJson='[]'")
+            db.execSQL("UPDATE records SET placeId='pl1', pointId='mp1', placeWhere='Гаражи', workWarrantyUntil=9000 WHERE id='r1'")
+        }
         else -> error("База версии $v: добавьте сюда данные её новых таблиц и полей")
     }
 
@@ -480,6 +486,69 @@ class DatabaseTest {
         // удалили машину — её точка становится общей, а не пропадает
         repo.deleteVehicle("veh")
         assertEquals("", a.pointDao().get("gar")!!.vehicleIds)
+        a.close(); b.close(); c.close()
+    }
+
+    /** V34: склад, общие расходы, «Купить»: остатки, копия, удаления, передача истории. */
+    @Test
+    fun garage_stockBackupDelete() = runBlocking {
+        val photos = PhotoStorage(ctx, "photos_garage_test")
+        val files = AttachmentStorage(ctx, "files_garage_test")
+        fun db() = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).build()
+        fun bytes(d: AppDatabase) = runBlocking { ByteArrayOutputStream().also { BackupManager(ctx, d, photos, files).export(it) }.toByteArray() }
+        val a = db()
+        val repo = CarRepository(a, photos, files)
+        suspend fun left(d: AppDatabase, id: String) = CarRepository(d, photos, files).observeGarage().first().let { g -> g.left(g.items.first { it.id == id }) }
+        repo.saveVehicle(Vehicle(id = "veh", name = "BMW"))
+        photos.file("oil.jpg").writeBytes(byteArrayOf(1, 2, 3))
+        repo.saveEntry(com.avtojournal.data.GarageEntry(id = "buy", kind = "BUY", title = "Масло", vehicleId = "veh"))
+        val oil = com.avtojournal.data.StockItem(id = "oil", name = "Масло 5W-30", price = 1500.0, quantity = 5.0, unit = "л", shop = "АвтоДок", vehicleIds = "veh", photoFile = "oil.jpg")
+        repo.saveStock(oil, boughtFrom = "buy")
+        repo.saveStock(com.avtojournal.data.StockItem(id = "pads", name = "Колодки", price = 900.0))
+        repo.saveEntry(com.avtojournal.data.GarageEntry(id = "rent", kind = "COST", title = "Аренда", amount = 800.0))
+        repo.saveStockOut(com.avtojournal.data.StockOut(id = "out", itemId = "pads", kind = "SOLD", quantity = 1.0, amount = 500.0))
+        assertTrue("купленное ушло из списка", a.garageDao().getEntries().none { it.id == "buy" })
+        assertTrue("магазин попал в справочник", repo.getPlaces().any { it.name == "АвтоДок" })
+        val rec = CarRecord(id = "to", vehicleId = "veh", type = RecordType.SERVICE, title = "ТО", cost = 1290.0)
+        repo.saveRecord(rec, emptyList(), emptyList(), listOf(com.avtojournal.data.StockLogic.toPart(oil, 4.3, "to")), emptyList())
+        assertEquals(0.7, left(a, "oil"), 0.0)
+
+        // копия туда-обратно — всё вместе с фото и остатками
+        val zip = bytes(a)
+        val b = db()
+        photos.file("oil.jpg").delete()
+        BackupManager(ctx, b, photos, files).import(ByteArrayInputStream(zip), ImportMode.REPLACE)
+        assertEquals(a.garageDao().getItems().toSet(), b.garageDao().getItems().toSet())
+        assertEquals(a.garageDao().getOuts().toSet(), b.garageDao().getOuts().toSet())
+        assertEquals(a.garageDao().getEntries().toSet(), b.garageDao().getEntries().toSet())
+        assertEquals(0.7, left(b, "oil"), 0.0)
+        assertTrue(photos.file("oil.jpg").exists())
+        repo.cleanupOrphanPhotos()
+        assertTrue("фото детали — не мусор", photos.file("oil.jpg").exists())
+
+        // удалённое не воскресает
+        repo.deleteStock("pads"); repo.deleteEntry("rent")
+        BackupManager(ctx, b, photos, files).import(ByteArrayInputStream(bytes(a)), ImportMode.MERGE)
+        assertTrue(b.garageDao().getItems().none { it.id == "pads" })
+        assertTrue(b.garageDao().getOuts().isEmpty() && b.garageDao().getEntries().isEmpty())
+        BackupManager(ctx, a, photos, files).import(ByteArrayInputStream(zip), ImportMode.MERGE)
+        assertTrue(a.garageDao().getItems().none { it.id == "pads" } && a.garageDao().getEntries().isEmpty() && a.garageDao().getOuts().isEmpty())
+
+        // новому владельцу гараж не отдаём
+        val out = ByteArrayOutputStream()
+        BackupManager(ctx, a, photos, files).exportVehicle("veh", withDocuments = false, out = out)
+        val c = db()
+        BackupManager(ctx, c, photos, files).import(ByteArrayInputStream(out.toByteArray()), ImportMode.REPLACE)
+        assertTrue(c.garageDao().getItems().isEmpty())
+        assertTrue(c.partDao().getAll().single().stockId.isEmpty())
+
+        // удалили запись — деталь снова лежит; удалили машину — деталь осталась на ней
+        repo.deleteRecord("to")
+        assertEquals(5.0, left(a, "oil"), 0.0)
+        CarRepository(b, photos, files).deleteVehicle("veh")
+        assertEquals(0.7, left(b, "oil"), 0.0)
+        assertEquals("BMW", b.garageDao().getOuts().single().note)
+        assertEquals("", b.garageDao().getItems().single().vehicleIds)
         a.close(); b.close(); c.close()
     }
 

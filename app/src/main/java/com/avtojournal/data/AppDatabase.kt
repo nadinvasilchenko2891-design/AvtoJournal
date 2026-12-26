@@ -14,8 +14,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TireSet::class, OdometerReading::class,
         Place::class, Attachment::class, RecordCode::class, CodeNote::class, Complaint::class,
         Tombstone::class, MyPoint::class,
+        StockItem::class, StockOut::class, GarageEntry::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -35,6 +36,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun complaintDao(): ComplaintDao
     abstract fun tombstoneDao(): TombstoneDao
     abstract fun pointDao(): PointDao
+    abstract fun garageDao(): GarageDao
 
     companion object {
         fun create(context: Context): AppDatabase =
@@ -241,6 +243,31 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** Версия 9 → 10: «Мой гараж» — склад, что ушло со склада, общие расходы / «Купить» / заметки. */
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `parts` ADD COLUMN `stockId` TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `stock_items` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `brand` TEXT NOT NULL, " +
+                        "`partNumber` TEXT NOT NULL, `price` REAL NOT NULL, `quantity` REAL NOT NULL, `unit` TEXT NOT NULL, `shop` TEXT NOT NULL, " +
+                        "`boughtAt` INTEGER NOT NULL, `vehicleIds` TEXT NOT NULL, `location` TEXT NOT NULL, `returnUntil` INTEGER, " +
+                        "`photoFile` TEXT, `notes` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `stock_outs` (`id` TEXT NOT NULL, `itemId` TEXT NOT NULL, `kind` TEXT NOT NULL, " +
+                        "`quantity` REAL NOT NULL, `amount` REAL NOT NULL, `date` INTEGER NOT NULL, `note` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_stock_outs_itemId` ON `stock_outs` (`itemId`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `garage_entries` (`id` TEXT NOT NULL, `kind` TEXT NOT NULL, `title` TEXT NOT NULL, " +
+                        "`text` TEXT NOT NULL, `vehicleId` TEXT NOT NULL, `amount` REAL NOT NULL, `date` INTEGER NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_garage_entries_kind` ON `garage_entries` (`kind`)")
+            }
+        }
+
         /**
          * Все переходы по порядку. ПРАВИЛО: записи людей при обновлении не стираем — никакого
          * fallbackToDestructiveMigration. Новая версия базы = новый переход здесь + данные новых таблиц
@@ -248,7 +275,7 @@ abstract class AppDatabase : RoomDatabase() {
          */
         val MIGRATIONS = arrayOf(
             MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-            MIGRATION_8_9,
+            MIGRATION_8_9, MIGRATION_9_10,
         )
     }
 }

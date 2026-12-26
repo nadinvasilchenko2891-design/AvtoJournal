@@ -459,7 +459,7 @@ fun SettingsScreen(onBack: () -> Unit, onDirectories: () -> Unit = {}, onTelegra
                         )
                     }
                 }
-                SettingRow(Icons.Filled.MenuBook, "Справочники", "Места, коды ошибок, валюты", color = Color(0xFFA16207), onClick = onDirectories)
+                SettingRow(Icons.Filled.MenuBook, "Справочники", "Коды ошибок, валюты, оплата", color = Color(0xFFA16207), onClick = onDirectories)
             }
             CrashModeGroup()
             Text(

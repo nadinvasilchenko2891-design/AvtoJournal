@@ -106,7 +106,7 @@ class DirectoriesViewModel(private val repo: CarRepository) : ViewModel() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DirectoriesScreen(onBack: () -> Unit, onOpenPlace: (String) -> Unit = {}) {
+fun DirectoriesScreen(onBack: () -> Unit) {
     val vm = appViewModel { DirectoriesViewModel(it.repository) }
     var tab by rememberSaveable { mutableStateOf(0) }
     Scaffold(
@@ -119,14 +119,13 @@ fun DirectoriesScreen(onBack: () -> Unit, onOpenPlace: (String) -> Unit = {}) {
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             androidx.compose.material3.ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
-                listOf("Места", "Коды ошибок", "Валюты", "Оплата и поиск").forEachIndexed { i, t ->
+                listOf("Коды ошибок", "Валюты", "Оплата и поиск").forEachIndexed { i, t ->
                     Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t, maxLines = 1) })
                 }
             }
             when (tab) {
-                0 -> PlacesPage(vm, onOpenPlace)
-                1 -> CodesPage(vm)
-                2 -> CurrenciesPage(LocalAppContainer.current.settings)
+                0 -> CodesPage(vm)
+                1 -> CurrenciesPage(LocalAppContainer.current.settings)
                 else -> PayAndSearchPage(LocalAppContainer.current.settings)
             }
         }
@@ -135,10 +134,25 @@ fun DirectoriesScreen(onBack: () -> Unit, onOpenPlace: (String) -> Unit = {}) {
 
 // ======================= Места =======================
 
+/** «Мастера» и «Магазины» в гараже (V34; раньше — «Справочники → Места»). */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PlacesPage(vm: DirectoriesViewModel, onOpenPlace: (String) -> Unit) {
+fun GaragePlacesScreen(kind: String, onBack: () -> Unit, onOpenPlace: (String) -> Unit) {
+    val vm = appViewModel { DirectoriesViewModel(it.repository) }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Мастера, магазины, АЗС") },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
+            )
+        },
+    ) { padding -> Column(Modifier.padding(padding).fillMaxSize()) { PlacesPage(vm, kind, onOpenPlace) } }
+}
+
+@Composable
+private fun PlacesPage(vm: DirectoriesViewModel, kind0: String, onOpenPlace: (String) -> Unit) {
     val places by vm.places.collectAsStateWithLifecycle()
-    var kind by rememberSaveable { mutableStateOf<String?>(null) }
+    var kind by rememberSaveable { mutableStateOf<String?>(kind0) }
     var query by rememberSaveable { mutableStateOf("") }
     var edit by remember { mutableStateOf<Place?>(null) }
     var mergeGroup by remember { mutableStateOf<List<Place>?>(null) }

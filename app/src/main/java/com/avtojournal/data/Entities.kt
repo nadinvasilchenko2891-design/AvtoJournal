@@ -216,6 +216,9 @@ data class Part(
     val notes: String = "",
     val createdAt: Long = now(),
     val updatedAt: Long = now(),
+    // ---- v10 ----
+    /** Взята со склада гаража ([StockItem]). Удалили запись — деталь сама снова лежит на складе. */
+    val stockId: String = "",
 )
 
 /** Пункт регламента ТО: «масло — каждые 10 000 км или 12 месяцев, что раньше». */
@@ -613,6 +616,9 @@ object TombKind {
     const val TIRE = "tire"
     const val PLACE = "place"
     const val POINT = "point"
+    const val STOCK = "stock"
+    const val STOCK_OUT = "stock_out"
+    const val GARAGE = "garage"
     const val ATTACHMENT = "attachment"
     const val CODE = "code"
     const val CODE_NOTE = "code_note"

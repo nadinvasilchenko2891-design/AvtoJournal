@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Warehouse
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -86,7 +87,14 @@ data class GarageItem(
     val planEmpty: Boolean = false,
 )
 
-data class GarageState(val items: List<GarageItem>, val monthTotal: Double, val attention: Int) {
+data class GarageState(
+    val items: List<GarageItem>, val monthTotal: Double, val attention: Int,
+    val garage: com.avtojournal.data.GarageSnapshot = com.avtojournal.data.GarageSnapshot(),
+    /** Траты гаража в этом месяце. */
+    val garageMonth: Double = 0.0,
+    /** Детали со склада, поставленные в этом месяце: посчитаны при покупке, в сумму второй раз не входят. */
+    val counted: Double = 0.0,
+) {
     val overdue get() = items.sumOf { it.overdueCount }
     val ownCount get() = items.size
     val soon get() = attention - overdue
@@ -108,11 +116,11 @@ class GarageViewModel(repo: CarRepository, private val unit: () -> String) : Vie
         repo.observeAllMaintenance(), repo.observeAllDocuments(), repo.observeAllReadings(),
     ) { m, d, o -> Extra(m, d, o) }
 
-    val state = combine(repo.observeVehicles(), repo.observeAllRecords(), extra) { vehicles, records, ex ->
-        build(vehicles, records, ex)
+    val state = combine(repo.observeVehicles(), repo.observeAllRecords(), extra, repo.observeGarage()) { vehicles, records, ex, g ->
+        build(vehicles, records, ex, g)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    private fun build(vehicles: List<Vehicle>, records: List<CarRecord>, ex: Extra): GarageState {
+    private fun build(vehicles: List<Vehicle>, records: List<CarRecord>, ex: Extra, g: com.avtojournal.data.GarageSnapshot): GarageState {
         val t = now()
         val from = monthStart()
         val u = unit()
@@ -159,13 +167,15 @@ class GarageViewModel(repo: CarRepository, private val unit: () -> String) : Vie
                 planEmpty = ex.maintenance.none { it.vehicleId == v.id && it.enabled && !it.oneTime },
             )
         }
-        return GarageState(items, items.sumOf { it.monthTotal }, items.sumOf { it.attention })
+        val garageMonth = g.spent(from)
+        val counted = g.counted(from)
+        return GarageState(items, items.sumOf { it.monthTotal } + garageMonth - counted, items.sumOf { it.attention }, g, garageMonth, counted)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VehicleListScreen(onOpen: (String) -> Unit, onAdd: () -> Unit, onSettings: () -> Unit, onQuickStart: () -> Unit = {}, onRestore: () -> Unit = onSettings) {
+fun VehicleListScreen(onOpen: (String) -> Unit, onAdd: () -> Unit, onSettings: () -> Unit, onQuickStart: () -> Unit = {}, onRestore: () -> Unit = onSettings, onGarage: () -> Unit = {}) {
     val container = LocalAppContainer.current
     val vm = appViewModel { c -> GarageViewModel(c.repository) { c.settings.distanceUnit.value } }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -187,7 +197,7 @@ fun VehicleListScreen(onOpen: (String) -> Unit, onAdd: () -> Unit, onSettings: (
                 Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(start = 4.dp, top = 8.dp)) {
                     Column(Modifier.weight(1f)) {
                         Text(Fmt.month(now()), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("Гараж", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                        Text("Мои машины", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                     }
                     IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, "Настройки") }
                 }
@@ -205,7 +215,9 @@ fun VehicleListScreen(onOpen: (String) -> Unit, onAdd: () -> Unit, onSettings: (
                         Column(Modifier.weight(1f)) {
                             Text("Потрачено ${monthIn(now())}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(Fmt.money(st.monthTotal, currency), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                            if (st.ownCount > 1) Text("на ${st.ownCount} машины", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            val cars = if (st.ownCount > 1) com.avtojournal.ui.garage.word(st.ownCount, "машина", "машины", "машин") else "машина"
+                            if (st.garageMonth != 0.0) Text("$cars и гараж", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            else if (st.ownCount > 1) Text("на ${st.ownCount} машины", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Box(Modifier.padding(horizontal = 12.dp).width(1.dp).height(44.dp).background(MaterialTheme.colorScheme.outlineVariant))
                         Column(Modifier.weight(1f)) {
@@ -229,6 +241,36 @@ fun VehicleListScreen(onOpen: (String) -> Unit, onAdd: () -> Unit, onSettings: (
             }
             item {
                 AddRowButton("Добавить автомобиль", onAdd, Modifier.padding(top = 4.dp))
+            }
+            // гараж — и без машин, если в нём что-то есть; на первом запуске не отвлекаем
+            if (st.items.isNotEmpty() || !st.garage.isEmpty) item { MyGarageCard(st, currency, onGarage) }
+        }
+    }
+}
+
+/** «Мой гараж» под машинами: пустой — одна строка, с деталями — что лежит, что купить, что пора вернуть. */
+@Composable
+private fun MyGarageCard(st: GarageState, currency: String, onClick: () -> Unit) {
+    val g = st.garage
+    Card(
+        onClick = onClick, modifier = Modifier.fillMaxWidth().cardShadow(), shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            com.avtojournal.ui.IconTile(Icons.Filled.Warehouse, com.avtojournal.ui.map.MyPointColor, 60.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Мой гараж", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                val sub = listOfNotNull(
+                    g.lying.size.takeIf { it > 0 }?.let { com.avtojournal.ui.garage.details(it) },
+                    g.toBuy.size.takeIf { it > 0 }?.let { "$it купить" },
+                ).joinToString(" · ").ifBlank { "Склад, покупки, общие расходы" }
+                Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                g.returnSoon(now())?.let { StatusChip("Вернуть до ${Fmt.date(it.returnUntil!!).take(5)}", Health.SOON, Modifier.padding(top = 6.dp)) }
+            }
+            if (st.garageMonth != 0.0) Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(start = 8.dp)) {
+                Text(Fmt.moneyShort(st.garageMonth, currency), fontWeight = FontWeight.SemiBold)
+                Text(monthIn(now()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

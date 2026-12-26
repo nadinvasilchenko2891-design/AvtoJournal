@@ -2,6 +2,8 @@ package com.avtojournal.data
 
 import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 /** Код ошибки в форме записи: код, статус, описание и заметка. */
@@ -33,6 +35,7 @@ class CarRepository(
     private val complaintDao = db.complaintDao()
     private val tombDao = db.tombstoneDao()
     private val pointDao = db.pointDao()
+    private val garageDao = db.garageDao()
 
     /** Запомнить удалённое (см. [Tombstone]). */
     private suspend fun tomb(kind: String, ids: Collection<String>) {
@@ -67,7 +70,16 @@ class CarRepository(
         val files = recordIds.flatMap { photoDao.getByRecord(it) }.map { it.fileName } +
             docs.flatMap { documentPhotoDao.getByDocument(it.id) }.map { it.fileName }
         val attachments = attachmentDao.getByOwners(recordIds + docs.map { it.id })
+        val used = garageDao.observeUses().first().filter { it.vehicleId == id }
         db.withTransaction {
+            // детали со склада остались на этой машине: на полку они не возвращаются
+            if (used.isNotEmpty()) garageDao.upsertOuts(used.map { StockOut(itemId = it.stockId, kind = OutKind.CAR, quantity = it.qty, date = it.recordDate, note = v.name) })
+            garageDao.getItems().filter { id in it.vehicles() }.let { list ->
+                if (list.isNotEmpty()) garageDao.upsertItems(list.map { it.copy(vehicleIds = (it.vehicles() - id).joinToString(","), updatedAt = now()) })
+            }
+            garageDao.getEntries().filter { it.vehicleId == id }.let { list ->
+                if (list.isNotEmpty()) garageDao.upsertEntries(list.map { it.copy(vehicleId = "", updatedAt = now()) })
+            }
             if (attachments.isNotEmpty()) attachmentDao.deleteAll(attachments)
             complaintDao.deleteByVehicle(id)
             vehicleDao.delete(v) // всё остальное удалится каскадно
@@ -365,7 +377,7 @@ class CarRepository(
                 placeDao.moveRecords(p.id, p.id, p.name.trim(), t)
                 // у запчастей магазин — текстом; если так зовут ещё кого-то, чужое не трогаем
                 if (placeDao.getAll().none { it.id != p.id && it.name.equals(old.name, ignoreCase = true) })
-                    placeDao.renameInParts(old.name, p.name.trim(), t)
+                    { placeDao.renameInParts(old.name, p.name.trim(), t); garageDao.renameShop(old.name, p.name.trim(), t) }
             }
             placeDao.upsert(p.copy(name = p.name.trim(), updatedAt = t))
         }
@@ -402,7 +414,7 @@ class CarRepository(
             var k = keep
             others.filter { it.id != keep.id }.forEach { o ->
                 placeDao.moveRecords(o.id, keep.id, keep.name, t)
-                if (!o.name.equals(keep.name, ignoreCase = true)) placeDao.renameInParts(o.name, keep.name, t)
+                if (!o.name.equals(keep.name, ignoreCase = true)) { placeDao.renameInParts(o.name, keep.name, t); garageDao.renameShop(o.name, keep.name, t) }
                 placeDao.delete(o.id)
                 tomb(TombKind.PLACE, listOf(o.id))
                 k = MyMasters.absorb(k, o)
@@ -410,6 +422,43 @@ class CarRepository(
             if (k != keep) placeDao.upsert(k.copy(updatedAt = t))
         }
     }
+
+    // ---------- Мой гараж ----------
+    fun observeGarage(): Flow<GarageSnapshot> =
+        combine(garageDao.observeItems(), garageDao.observeOuts(), garageDao.observeUses(), garageDao.observeEntries()) { i, o, u, e -> GarageSnapshot(i, o, u, e) }
+    fun observeAllTires(): Flow<List<TireSet>> = tireDao.observeAll()
+
+    /** Положить на склад или изменить; купленное из списка «Купить» [boughtFrom] оттуда уходит. */
+    suspend fun saveStock(item: StockItem, boughtFrom: String? = null) {
+        val old = garageDao.getItem(item.id)
+        db.withTransaction {
+            garageDao.upsertItems(listOf(item.copy(updatedAt = now())))
+            ensurePlace(item.shop, PlaceKind.SHOP)
+            if (boughtFrom != null) { garageDao.deleteEntry(boughtFrom); tomb(TombKind.GARAGE, listOf(boughtFrom)) }
+        }
+        if (old?.photoFile != null && old.photoFile != item.photoFile) photos.delete(old.photoFile)
+    }
+
+    /** Удалить деталь совсем (вписали по ошибке): из трат она тоже исчезает. В записях машин запчасть остаётся. */
+    suspend fun deleteStock(id: String) {
+        val item = garageDao.getItem(id) ?: return
+        db.withTransaction {
+            val outs = garageDao.getOuts().filter { it.itemId == id }
+            outs.forEach { garageDao.deleteOut(it.id) }
+            garageDao.deleteItem(id)
+            tomb(TombKind.STOCK_OUT, outs.map { it.id })
+            tomb(TombKind.STOCK, listOf(id))
+        }
+        photos.delete(item.photoFile)
+    }
+
+    suspend fun saveStockOut(o: StockOut) = garageDao.upsertOuts(listOf(o.copy(updatedAt = now())))
+    suspend fun deleteStockOut(id: String) = db.withTransaction { garageDao.deleteOut(id); tomb(TombKind.STOCK_OUT, listOf(id)) }
+    suspend fun saveEntry(e: GarageEntry, boughtFrom: String? = null) = db.withTransaction {
+        garageDao.upsertEntries(listOf(e.copy(title = e.title.trim(), updatedAt = now())))
+        if (boughtFrom != null) { garageDao.deleteEntry(boughtFrom); tomb(TombKind.GARAGE, listOf(boughtFrom)) }
+    }
+    suspend fun deleteEntry(id: String) = db.withTransaction { garageDao.deleteEntry(id); tomb(TombKind.GARAGE, listOf(id)) }
 
     // ---------- Мои точки и мастера ----------
     fun observePoints(): Flow<List<MyPoint>> = pointDao.observeAll()
@@ -497,6 +546,7 @@ class CarRepository(
         photoDao.getAll().forEach { used += it.fileName }
         documentPhotoDao.getAll().forEach { used += it.fileName }
         vehicleDao.getAll().forEach { v -> v.photoFile?.let { used += it } }
+        garageDao.getItems().forEach { i -> i.photoFile?.let { used += it } }
         photos.allFileNames().filter { it !in used }.forEach(photos::delete)
         photos.clearCameraCache()
         files?.let { fs ->

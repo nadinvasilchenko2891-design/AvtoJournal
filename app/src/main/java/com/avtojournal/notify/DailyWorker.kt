@@ -14,6 +14,7 @@ import com.avtojournal.data.DAY_MS
 import com.avtojournal.data.DueStatus
 import com.avtojournal.data.Maintenance
 import com.avtojournal.data.now
+import kotlinx.coroutines.flow.first
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
@@ -49,6 +50,20 @@ class DailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
 
         val documents = repo.getAllDocuments()
         val maintenance = repo.getAllMaintenance()
+
+        // --- гараж: скоро нельзя будет вернуть деталь в магазин (за 3 дня, один раз) ---
+        runCatching {
+            val g = repo.observeGarage().first()
+            val lines = g.lying.mapNotNull { i ->
+                val until = i.returnUntil ?: return@mapNotNull null
+                val days = Math.floorDiv(until - t, DAY_MS).toInt()
+                val key = "sr_${i.id}_$until"
+                if (days !in 0..3 || (!force && s.lastNotified(key) > 0)) return@mapNotNull null
+                s.setNotified(key, t)
+                "${i.name}: вернуть можно до ${com.avtojournal.ui.Fmt.date(until)}" + (i.shop.ifBlank { null }?.let { " ($it)" } ?: "")
+            }
+            if (lines.isNotEmpty()) Notifier.showSimple(app, "garage".hashCode(), "Мой гараж", lines.joinToString("; "), channel = Notifier.CH_SERVICE, timeoutMs = 0)
+        }
 
         for (v in repo.getVehicles()) {
             val info = repo.odometerInfo(v.id)

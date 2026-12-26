@@ -166,6 +166,25 @@ class BigFontTest {
 
         waitFor("Демо · Октавия")
         checkScreen("гараж")
+        // V34: «Мой гараж» с длинными названиями
+        val gr = (ctx.applicationContext as AvtoApp).container.repository
+        runBlocking {
+            val car = gr.getVehicles().first().id
+            gr.saveStock(com.avtojournal.data.StockItem(id = "big-s", name = "Комплект тормозных колодок передних", brand = "TRW Automotive", price = 14500.0, unit = "компл.", location = "Гараж, верхняя полка",
+                vehicleIds = car, returnUntil = System.currentTimeMillis() + 5 * 86_400_000L))
+            gr.saveStock(com.avtojournal.data.StockItem(name = "Моторное масло 5W-30 504/507", price = 1500.0, quantity = 5.0, unit = "л"))
+            gr.saveEntry(com.avtojournal.data.GarageEntry(kind = "COST", title = "Аренда гаража на Болградской", amount = 12800.0))
+            gr.saveEntry(com.avtojournal.data.GarageEntry(kind = "BUY", title = "Щётки стеклоочистителя 600/475", vehicleId = car))
+            gr.saveEntry(com.avtojournal.data.GarageEntry(kind = "NOTE", title = "Код от ворот — у Саши"))
+        }
+        waitFor("Мой гараж"); checkScreen("мои_машины"); click("Мой гараж"); checkScreen("мой_гараж")
+        click("Склад"); waitFor("Комплект тормозных колодок передних"); checkScreen("склад")
+        click("Комплект тормозных колодок передних"); waitFor("Что с ней сделать"); checkScreen("деталь")
+        click("Поставил на машину"); waitFor("На какую машину?"); check("поставил"); click("Отмена")
+        click("Назад"); click("+ Положить на склад"); waitFor("Что купили *"); checkScreen("на_склад"); click("Назад")
+        click("Назад"); waitFor("Кто и где"); click("Купить"); checkScreen("купить"); click("Купил: Щётки стеклоочистителя 600/475"); check("купил_куда"); click("Отмена"); click("Назад")
+        click("Общие расходы"); checkScreen("общие_расходы"); click("Назад")
+        click("Мастера"); checkScreen("мастера_магазины"); click("Назад"); waitFor("Кто и где"); click("Назад")
         click("Демо · Октавия")
 
         checkScreen("главная")
@@ -228,7 +247,7 @@ class BigFontTest {
         app.container.settings.setOnboardingDone(false)
         runBlocking { app.container.db.clearAllTables() }
         repeat(40) {
-            if (rule.onAllNodesWithText("Гараж").fetchSemanticsNodes().isEmpty()) {
+            if (rule.onAllNodesWithText("Мои машины").fetchSemanticsNodes().isEmpty()) {
                 rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
                 rule.waitForIdle(); Thread.sleep(200)
             }
