@@ -543,7 +543,7 @@ fun RecordEditScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             f.diagSystem, { vm.form = vm.form.copy(diagSystem = it) }, label = { Text("Что сканировали") },
-                            placeholder = { Text("Двигатель") }, singleLine = true, modifier = Modifier.weight(1f),
+                            placeholder = { Text("Двигатель") }, singleLine = true, modifier = Modifier.weight(1.3f), // подпись целиком в одну строку
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                         )
                         OutlinedTextField(

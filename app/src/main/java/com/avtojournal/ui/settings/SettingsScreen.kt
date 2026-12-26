@@ -447,7 +447,7 @@ fun SettingsScreen(onBack: () -> Unit, onDirectories: () -> Unit = {}, onTelegra
                         SwitchRow("Входить по отпечатку / лицу", bioEnabled) { c.settings.setBiometricEnabled(it) }
                     }
                 }
-                SettingFold(Icons.Filled.CurrencyExchange, "Валюта и пробег", "$currency · $unit", Color(0xFF1565C0)) {
+                SettingFold(Icons.Filled.CurrencyExchange, "Валюта и пробег", "$currency · $unit", com.avtojournal.ui.theme.Blue) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = currency, onValueChange = { c.settings.setCurrency(it.take(5)) },
@@ -603,7 +603,7 @@ private fun GroupCard(content: @Composable () -> Unit) {
 @Composable
 private fun SettingRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String,
-    ok: Boolean = false, trailing: String = "›", color: Color = Color(0xFF1565C0), onClick: () -> Unit,
+    ok: Boolean = false, trailing: String = "›", color: Color = com.avtojournal.ui.theme.Blue, onClick: () -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 11.dp),
@@ -625,7 +625,7 @@ private fun SettingRow(
 @Composable
 private fun SettingFold(
     icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String,
-    color: Color = Color(0xFF1565C0),
+    color: Color = com.avtojournal.ui.theme.Blue,
     content: @Composable () -> Unit,
 ) {
     var open by rememberSaveable(title) { mutableStateOf(false) }

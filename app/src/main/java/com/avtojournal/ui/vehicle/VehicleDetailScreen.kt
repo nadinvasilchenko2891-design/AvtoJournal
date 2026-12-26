@@ -866,7 +866,7 @@ fun RecordLine(r: CarRecord, details: List<String>, photos: Int, currency: Strin
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 )
             }
-            FitLine(details)
+            com.avtojournal.ui.FitText((details.size downTo 1).map { details.take(it).joinToString(" · ") }, Modifier.padding(top = 1.dp))
         }
         val sum = com.avtojournal.ui.recordMoneyShort(r, currency, symbolOf)
         if (sum.isNotEmpty()) Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(start = 8.dp)) {
@@ -874,19 +874,6 @@ fun RecordLine(r: CarRecord, details: List<String>, photos: Int, currency: Strin
             if (r.isForeign) Text(Fmt.moneyShort(r.cost, currency), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
-}
-
-/** Детали одной строкой без «…»: что не поместилось — убираем с конца целиком (место, запчасти). */
-@Composable
-private fun FitLine(parts: List<String>) {
-    var n by remember(parts) { androidx.compose.runtime.mutableIntStateOf(parts.size) }
-    // softWrap = false без «…»: с многоточием Compose переполнение не сообщает (проверено 26.12)
-    Text(
-        parts.take(n).joinToString(" · "),
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 1.dp),
-        onTextLayout = { if (it.hasVisualOverflow && n > 1) n-- },
-    )
 }
 
 @Composable

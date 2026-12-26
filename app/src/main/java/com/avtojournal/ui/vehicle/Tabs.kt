@@ -85,9 +85,9 @@ import com.avtojournal.ui.parseInt
 
 @Composable
 fun statusColor(s: DueStatus): Color = when (s) {
-    DueStatus.OVERDUE -> MaterialTheme.colorScheme.error
-    DueStatus.SOON -> Color(0xFFEF6C00)
-    DueStatus.OK -> Color(0xFF2E7D32)
+    DueStatus.OVERDUE -> StatusColors.fg(com.avtojournal.data.Health.OVERDUE)
+    DueStatus.SOON -> StatusColors.fg(com.avtojournal.data.Health.SOON)
+    DueStatus.OK -> StatusColors.fg(com.avtojournal.data.Health.OK)
     else -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
@@ -180,47 +180,27 @@ fun MaintenanceTab(
             Column(
                 Modifier.padding(horizontal = 16.dp).fillMaxWidth().softCard()
             ) {
-                active.forEach { (item, due) ->
+                active.forEachIndexed { i, (item, due) ->
+                    if (i > 0) RowDivider()
                     Row(
                         Modifier.fillMaxWidth()
-                            .then(if (item === active.first().first) Modifier.tourTarget("plan_first") else Modifier)
-                            .clickable { onEdit(item) }.padding(horizontal = 12.dp, vertical = 10.dp),
+                            .then(if (i == 0) Modifier.tourTarget("plan_first") else Modifier)
+                            .clickable { onEdit(item) }.padding(horizontal = 12.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         val (ic, col) = com.avtojournal.ui.itemVisual(com.avtojournal.data.ItemKind.of(item.title))
                         com.avtojournal.ui.IconTile(ic, col, 38.dp)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(item.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                            // сначала — что с ним (цветом), потом мелко — как часто
-                            if (due.status != DueStatus.UNKNOWN) {
-                                Text(dueText(item, due, approx, unit), style = MaterialTheme.typography.bodySmall, color = statusColor(due.status), fontWeight = FontWeight.SemiBold)
-                            }
-                            val interval = listOfNotNull(
-                                item.intervalKm?.let { "${Fmt.number(it)} $unit" },
-                                item.intervalMonths?.let { "$it мес." },
-                            ).joinToString(" или ")
-                            if (interval.isNotBlank()) {
-                                Text("каждые $interval", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                            // слева — что и как часто, справа — срок; просрочка раньше стояла в строке дважды (V32)
+                            Text(item.title, style = com.avtojournal.ui.nameStyle(), maxLines = com.avtojournal.ui.nameLines(), overflow = TextOverflow.Ellipsis)
+                            val every = com.avtojournal.data.HomeLogic.intervalText(item.intervalKm, item.intervalMonths, unit)
+                            if (every.isNotEmpty()) com.avtojournal.ui.FitText(listOf(every, every.removePrefix("раз в ")), Modifier.padding(top = 1.dp))
                             val kit = Kits.decode(item.kitJson)
-                            if (kit.isNotEmpty()) {
-                                Text(
-                                    "Набор: " + kit.joinToString(" · ") { listOf(it.name, it.brand, it.partNumber).filter { s -> s.isNotBlank() }.joinToString(" ") },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 2,
-                                )
-                            }
+                            if (kit.isNotEmpty()) com.avtojournal.ui.FitText(listOf("набор запчастей: ${kit.size}", "набор: ${kit.size}"), color = MaterialTheme.colorScheme.primary)
                         }
-                        Box(Modifier.padding(start = 8.dp)) {
-                            when (due.status) {
-                                DueStatus.UNKNOWN -> StatusChipBlue("Когда делали? →")
-                                DueStatus.OVERDUE -> StatusChip("просрочено", com.avtojournal.data.Health.OVERDUE)
-                                DueStatus.SOON -> StatusChip(shortDue(due, approx, unit), com.avtojournal.data.Health.SOON)
-                                else -> StatusChip(shortDue(due, approx, unit), com.avtojournal.data.Health.OK)
-                            }
-                        }
+                        if (due.status == DueStatus.UNKNOWN) Box(Modifier.padding(start = 8.dp)) { StatusChipBlue("Когда делали? →") }
+                        else DueLabel(due, approx, unit)
                     }
                 }
             }
@@ -246,24 +226,25 @@ fun MaintenanceTab(
             }
         }
         if (once.isNotEmpty()) item { GroupTitle("Один раз") }
-        items(once, key = { it.first.id }) { (item, due) ->
-            Row(
-                Modifier.fillMaxWidth().clickable { onEdit(item) }.padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Checkbox(checked = item.done, onCheckedChange = { onToggleDone(item) })
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        item.title, style = MaterialTheme.typography.bodyLarge,
-                        color = if (item.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                        textDecoration = if (item.done) TextDecoration.LineThrough else null,
-                    )
-                    val parts = listOfNotNull(
-                        item.dueDate?.let { "до ${Fmt.date(it)}" },
-                        item.dueOdometer?.let { "на ${Fmt.number(it)} $unit" + if (odometer > 0 && !item.done) " (осталось ~${Fmt.number(it - odometer)})" else "" },
-                    )
-                    if (parts.isNotEmpty()) {
-                        Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = statusColor(due.status))
+        if (once.isNotEmpty()) item(key = "once") {
+            Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().softCard()) {
+                once.forEachIndexed { i, (item, due) ->
+                    if (i > 0) RowDivider()
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onEdit(item) }.padding(start = 4.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = item.done, onCheckedChange = { onToggleDone(item) })
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                item.title, style = com.avtojournal.ui.nameStyle(), maxLines = com.avtojournal.ui.nameLines(), overflow = TextOverflow.Ellipsis,
+                                color = if (item.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                                textDecoration = if (item.done) TextDecoration.LineThrough else null,
+                            )
+                            val plan = listOfNotNull(item.dueDate?.let { "до ${Fmt.date(it)}" }, item.dueOdometer?.let { "на пробеге ${Fmt.number(it)} $unit" })
+                            if (plan.isNotEmpty()) com.avtojournal.ui.FitText(listOfNotNull(plan.joinToString(" · "), item.dueOdometer?.let { "${Fmt.number(it)} $unit" }, plan.first()).distinct())
+                        }
+                        if (due.status == DueStatus.OK || due.status == DueStatus.SOON || due.status == DueStatus.OVERDUE) DueLabel(due, approx, unit, alt = false)
                     }
                 }
             }
@@ -292,17 +273,19 @@ private fun GroupTitle(text: String) {
     )
 }
 
-/** Короткий статус для метки справа: «через 6 200 км», «через 12 дн.». */
-private fun shortDue(due: com.avtojournal.data.DueInfo, approx: Boolean, unit: String): String {
-    val a = if (approx) "~" else ""
-    val km = due.kmLeft
-    val days = due.daysLeft
-    return when {
-        km != null && (days == null || km / 40 <= days) -> "через $a${Fmt.number(km)} $unit"
-        days != null -> com.avtojournal.data.HomeLogic.inDays(days)
-        else -> "в порядке"
+/** Срок справа: цветом — что наступит раньше, серым — второе условие. */
+@Composable
+private fun DueLabel(due: com.avtojournal.data.DueInfo, approx: Boolean, unit: String, alt: Boolean = true) {
+    val (main, second) = com.avtojournal.data.HomeLogic.dueShort(due.kmLeft, due.daysLeft, due.dueDate, approx, unit) { Fmt.date(it) }
+    Column(Modifier.padding(start = 8.dp), horizontalAlignment = Alignment.End) {
+        Text(main, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = statusColor(due.status), maxLines = 1)
+        if (alt && second != null) Text(second, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
 }
+
+@Composable
+private fun RowDivider() =
+    Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)))
 
 @Composable
 private fun StatusChipBlue(text: String) {
@@ -310,30 +293,6 @@ private fun StatusChipBlue(text: String) {
         text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = StatusColors.info,
         modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(StatusColors.info.copy(alpha = 0.11f)).padding(horizontal = 8.dp, vertical = 4.dp),
     )
-}
-
-private fun dueText(item: MaintenanceItem, due: com.avtojournal.data.DueInfo, approx: Boolean, unit: String): String {
-    val a = if (approx) "~" else ""
-    return when (due.status) {
-        DueStatus.DISABLED -> "Отключено"
-        DueStatus.DONE -> "Выполнено"
-        DueStatus.UNKNOWN -> if (item.lastDoneDate == null && item.lastDoneOdometer == null)
-            "Не отмечено, когда делали в последний раз" else "Недостаточно данных для расчёта"
-        else -> {
-            // коротко: если просрочено — только насколько; иначе — сколько осталось и до какого числа
-            val overKm = due.kmLeft?.takeIf { it <= 0 }
-            val overDays = due.daysLeft?.takeIf { it < 0 }
-            if (overKm != null || overDays != null) {
-                "просрочено на " + listOfNotNull(
-                    overKm?.let { "$a${Fmt.number(-it)} $unit" },
-                    overDays?.let { "${-it} дн." },
-                ).joinToString(" и ")
-            } else listOfNotNull(
-                due.kmLeft?.let { "осталось $a${Fmt.number(it)} $unit" },
-                due.dueDate?.let { "до ${Fmt.date(it)}" },
-            ).joinToString(" · ")
-        }
-    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

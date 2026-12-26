@@ -597,7 +597,7 @@ class UiFlowTest {
 
         // 7. Регламент пересчитался от записи
         tab("План")
-        waitFor("осталось", substring = true)
+        waitFor("через", substring = true)
         shot("maintenance_after_service")
 
         // 8. Разовый пункт регламента (бывшие «Напоминания»); кнопки «добавить» — под списком (с 4.28.0)

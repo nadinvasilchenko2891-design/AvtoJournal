@@ -65,7 +65,7 @@ class CarWidget : AppWidgetProvider() {
                     .minByOrNull { it.second.kmLeft ?: Int.MAX_VALUE }
                 val line = listOfNotNull(
                     range.rangeKm?.let { "Запас хода ~${Fmt.number(it)} $unit" },
-                    soon?.let { (m, d) -> m.title + (d.kmLeft?.let { if (it > 0) ": ~${Fmt.number(it)} $unit" else ": просрочено" } ?: "") },
+                    soon?.let { (m, d) -> m.title + (d.kmLeft?.let { if (it > 0) ": ~${Fmt.number(it)} $unit" else ": просрочено ${com.avtojournal.data.HomeLogic.overdueText(it, null, unit)}".removeSuffix(" пора") } ?: "") },
                 ).joinToString(" · ")
                 views.setTextViewText(R.id.w_line, line)
             }

@@ -32,6 +32,25 @@ class DisplayTextTest {
         assertEquals("пора", HomeLogic.overdueText(0, null, "км"))
     }
 
+    @Test fun intervalText() {
+        assertEquals("раз в 15\u00A0000\u00A0км или год", HomeLogic.intervalText(15000, 12, "км"))
+        assertEquals("раз в 2\u00A0года", HomeLogic.intervalText(null, 24, "км"))
+        assertEquals("раз в 120\u00A0000\u00A0км или 5\u00A0лет", HomeLogic.intervalText(120000, 60, "км"))
+        assertEquals("раз в 18\u00A0мес.", HomeLogic.intervalText(null, 18, "км"))
+        assertEquals("", HomeLogic.intervalText(null, null, "км"))
+    }
+
+    @Test fun dueShort() {
+        val f = { _: Long -> "21.03.2027" }
+        assertEquals("через ~3\u00A0969\u00A0км" to "или до 21.03.2027", HomeLogic.dueShort(3969, 100, 1L, true, "км", f))
+        assertEquals("до 21.03.2027" to "или ~3\u00A0969\u00A0км", HomeLogic.dueShort(3969, 84, 1L, true, "км", f))
+        assertEquals("через 12 дней" to null, HomeLogic.dueShort(null, 12, 1L, false, "км", f))
+        assertEquals("на 380\u00A0км" to null, HomeLogic.dueShort(-380, 100, 1L, true, "км", f))
+        assertEquals("на 380\u00A0км" to "и на 5\u00A0дн.", HomeLogic.dueShort(-380, -5, 1L, true, "км", f))
+        assertEquals("на 5\u00A0дн." to null, HomeLogic.dueShort(900, -5, 1L, true, "км", f))
+        assertEquals("пора" to null, HomeLogic.dueShort(0, null, null, true, "км", f))
+    }
+
     @Test fun docLeft() {
         assertEquals("ещё 5 дн.", HomeLogic.docLeft(5))
         assertEquals("завтра", HomeLogic.docLeft(1))

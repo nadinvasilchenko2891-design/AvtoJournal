@@ -141,6 +141,43 @@ object HomeLogic {
         }
     }
 
+    /** Как часто: «раз в 15 000 км или год», «раз в 2 года». Месяцы, кратные 12, — годами: короче и понятнее. */
+    fun intervalText(km: Int?, months: Int?, unit: String): String {
+        fun n(v: Int) = v.toString().reversed().chunked(3).joinToString("\u00A0").reversed()
+        val time = months?.takeIf { it > 0 }?.let { m ->
+            val y = m / 12
+            when {
+                m % 12 != 0 -> "$m\u00A0мес."
+                y == 1 -> "год"
+                y % 10 in 2..4 && y % 100 !in 12..14 -> "$y\u00A0года"
+                y % 10 == 1 && y % 100 != 11 -> "$y\u00A0год"
+                else -> "$y\u00A0лет"
+            }
+        }
+        val parts = listOfNotNull(km?.takeIf { it > 0 }?.let { "${n(it)}\u00A0$unit" }, time)
+        return if (parts.isEmpty()) "" else "раз в " + parts.joinToString(" или ")
+    }
+
+    /**
+     * Срок пункта регламента для правого края строки: главное (что наступит раньше) и второе серым.
+     * «на 380 км» / «через 3 969 км» + «или до 21.03.2027». Дальше двух месяцев — датой: «через 531 день» никто не считает.
+     */
+    fun dueShort(kmLeft: Int?, daysLeft: Int?, dueDate: Long?, approx: Boolean, unit: String, date: (Long) -> String): Pair<String, String?> {
+        fun n(v: Int) = v.toString().reversed().chunked(3).joinToString("\u00A0").reversed()
+        val overKm = kmLeft != null && kmLeft <= 0
+        val overDays = daysLeft != null && daysLeft < 0
+        if (overKm || overDays) return overdueText(kmLeft, daysLeft, unit) to
+            (if (overKm && kmLeft!! < 0 && overDays) "и на ${n(-daysLeft!!)}\u00A0дн." else null)
+        val km = kmLeft?.let { (if (approx) "~" else "") + n(it) + "\u00A0" + unit }
+        val time = daysLeft?.let { d -> if (d <= 60 || dueDate == null) inDays(d) else "до ${date(dueDate)}" }
+        val kmFirst = kmLeft != null && (daysLeft == null || kmLeft / 40 <= daysLeft)
+        return when {
+            kmFirst -> "через $km" to time?.let { "или $it" }
+            time != null -> time to km?.let { "или $it" }
+            else -> "в порядке" to null
+        }
+    }
+
     /** Сколько осталось документу на Главной: «ещё 5 дн.», «завтра», «сегодня». */
     fun docLeft(days: Int, until: Long? = null): String = shortDays(days, until).let { if (it.endsWith("дн.")) "ещё $it" else it }
 

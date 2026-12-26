@@ -270,6 +270,20 @@ fun ConfirmDialog(
 fun nameStyle(): androidx.compose.ui.text.TextStyle =
     MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium, fontSize = 15.sp, lineHeight = 20.sp)
 
+/**
+ * Серая строка без «…»: варианты от полного к короткому, показываем первый, который помещается целиком.
+ * softWrap = false обязателен: с многоточием Compose переполнение не сообщает (проверено 26.12).
+ */
+@Composable
+fun FitText(variants: List<String>, modifier: Modifier = Modifier, color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant) {
+    var i by androidx.compose.runtime.remember(variants) { androidx.compose.runtime.mutableIntStateOf(0) }
+    Text(
+        variants.getOrElse(i) { "" }, modifier = modifier,
+        style = MaterialTheme.typography.bodySmall, color = color, maxLines = 1, softWrap = false,
+        onTextLayout = { if (it.hasVisualOverflow && i < variants.lastIndex) i++ },
+    )
+}
+
 /** До двух строк; при крупном шрифте телефона — до трёх. */
 @Composable
 fun nameLines(): Int = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f) 3 else 2

@@ -654,7 +654,7 @@ fun RecommendedCards(list: List<Recommended>, onSetup: (Recommended) -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text(r.question, fontWeight = FontWeight.SemiBold)
                     Text(
-                        listOfNotNull(r.km?.let { "каждые ${Fmt.number(it)} км" }, r.months?.let { "$it мес." }).joinToString(" или "),
+                        com.avtojournal.data.HomeLogic.intervalText(r.km, r.months, "км"),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
