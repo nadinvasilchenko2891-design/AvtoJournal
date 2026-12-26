@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -183,6 +184,16 @@ class UiFlowTest {
             FileOutputStream(file).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         } catch (e: Throwable) {
             android.util.Log.w("UiFlowTest", "screenshot $name failed", e)
+        }
+    }
+
+    /** Снимок всего экрана телефона: карта (OpenGL), выезжающие листы и клавиатура — обычный снимок их не берёт. */
+    private fun screen(name: String, waitMs: Long = 800) {
+        Thread.sleep(waitMs)
+        runCatching {
+            val bmp = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return
+            shotNo++
+            FileOutputStream(File(shotsDir, "%02d_%s.png".format(shotNo, name))).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
     }
 
@@ -390,12 +401,12 @@ class UiFlowTest {
         fromMenu("Карта")
         click("Мои")
         waitFor("Моих точек: 2", substring = true)
-        shot("map_mine")
+        screen("map_mine", 8000)
         click("Список")
         click("Гаражи, Болградская")
         waitFor("Кто здесь работает")
         waitFor("Юра"); waitFor("Витя"); waitFor("диагностика"); waitFor("сварка")
-        shot("point_card")
+        screen("point_card")
 
         // карточка мастера: история только его, переезд
         click("Саша")
@@ -405,7 +416,7 @@ class UiFlowTest {
         check(rule.onAllNodesWithText("Сварка порога").fetchSemanticsNodes().isEmpty()) { "В истории Саши — работа Вити" }
         click("Переехал")
         waitFor("Куда переехал")
-        shot("master_move")
+        screen("master_move")
         click("Клушина, бокс 7")
         waitFor("Где работал раньше")
         waitFor("Гаражи, Болградская")
@@ -431,7 +442,10 @@ class UiFlowTest {
         type("Кто делал", "Са")
         waitFor("Новый: «Са»")
         waitFor("электрика", substring = true)
-        shot("record_who")
+        screen("record_who", 1500)
+        // оба Саши и «Новый» видны над клавиатурой
+        rule.onNode(hasText("Новый: «Са»")).assertIsDisplayed()
+        rule.onNode(hasText("электрика", substring = true)).assertIsDisplayed()
         rule.onAllNodes(hasText("ходовая", substring = true) and hasClickAction())[0].performClick()
         waitFor("Клушина, бокс 7")
         click("Гарантия на работу")

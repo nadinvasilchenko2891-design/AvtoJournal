@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -178,7 +179,7 @@ private fun MasterSuggestions(
     query: String, places: List<Place>, points: List<MyPoint>, usage: Map<String, Int>, records: List<CarRecord>,
     onPick: (Place) -> Unit, onNew: (String) -> Unit,
 ) {
-    val list = MyMasters.suggest(query, places, usage)
+    val list = MyMasters.suggest(query, places, usage, limit = 3)
     val q = query.trim()
     if (list.isEmpty() && q.isEmpty()) return
     val twin = places.any { it.kind == PlaceKind.SERVICE && it.name.trim().equals(q, ignoreCase = true) }
@@ -231,14 +232,20 @@ fun MasterField(
         if (!focused && !chosen && value.isNotBlank())
             places.filter { it.kind == PlaceKind.SERVICE && it.name.trim().equals(value.trim(), ignoreCase = true) }.singleOrNull()?.let(onPick)
     }
-    Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+    // клавиатура закрывала второго Сашу и «Новый»: поднимаем поле вместе со всеми подсказками
+    val bring = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    val open = focused && !chosen
+    androidx.compose.runtime.LaunchedEffect(open, value) {
+        if (open) { kotlinx.coroutines.delay(400); bring.bringIntoView() }
+    }
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp).bringIntoViewRequester(bring)) {
         OutlinedTextField(
             value = value, onValueChange = onText, label = { Text("Кто делал") }, placeholder = { Text("Мастер или СТО") },
             singleLine = true, modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             colors = if (highlight) com.avtojournal.ui.kit.filledByAppColors() else androidx.compose.material3.OutlinedTextFieldDefaults.colors(),
         )
-        if (focused && !chosen) MasterSuggestions(
+        if (open) MasterSuggestions(
             value, places, points, usage, records,
             onPick = { onPick(it); focus.clearFocus() }, onNew = { onNew(it); focus.clearFocus() },
         )
