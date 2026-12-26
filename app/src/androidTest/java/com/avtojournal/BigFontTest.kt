@@ -78,10 +78,23 @@ class BigFontTest {
         }
     }
 
+    /** Список под клавиатурой ещё едет: ждём, пока строка не постоит на месте секунду (иначе нажатие мимо, 26.12). */
+    private fun settled(text: String) {
+        val m = hasText(text) and hasClickAction() and hasSetTextAction().not()
+        val end = System.currentTimeMillis() + 15_000
+        var last: Rect? = null; var same = 0
+        while (same < 5 && System.currentTimeMillis() < end) {
+            rule.waitForIdle()
+            val now = rule.onAllNodes(m).fetchSemanticsNodes().singleOrNull()?.boundsInRoot
+            if (now != null && now == last) same++ else same = 0
+            last = now; Thread.sleep(200)
+        }
+    }
+
     /** Нажать первый нажимаемый элемент с таким текстом (или подписью). */
     private fun click(text: String, role: Role? = null, last: Boolean = false) {
         waitFor(text)
-        var m = (hasText(text) or hasContentDescription(text)) and hasClickAction()
+        var m = (hasText(text) or hasContentDescription(text)) and hasClickAction() and hasSetTextAction().not()
         if (role != null) m = m and SemanticsMatcher.expectValue(SemanticsProperties.Role, role)
         rule.waitUntil(10_000) { rule.onAllNodes(m).fetchSemanticsNodes().isNotEmpty() }
         val all = rule.onAllNodes(m)
@@ -224,10 +237,10 @@ class BigFontTest {
         click("Добавить свою машину"); waitFor("Топливо"); checkScreen("знакомство_1")
         click("Выбрать: Марка"); waitFor("Поиск марки"); check("выбор_марки"); shot("выбор_марки")
         rule.onNode(hasText("Поиск марки") and hasSetTextAction()).performTextInput("мерс")
-        click("Mercedes-Benz"); waitFor("Модель Mercedes-Benz"); check("выбор_модели"); shot("выбор_модели")
-        click("A-класс"); waitFor("Год цифрами"); check("выбор_года"); shot("выбор_года")
+        settled("Mercedes-Benz"); click("Mercedes-Benz"); waitFor("Модель Mercedes-Benz"); check("выбор_модели"); shot("выбор_модели")
+        settled("A-класс"); click("A-класс"); waitFor("Год цифрами"); check("выбор_года"); shot("выбор_года")
         rule.onNode(hasText("Год цифрами") and hasSetTextAction()).performTextInput("2015")
-        click("2015"); checkScreen("знакомство_1_машина")
+        settled("2015"); click("2015"); checkScreen("знакомство_1_машина")
         rule.onNode(hasText("Пробег сейчас, км *") and hasSetTextAction()).performTextInput("196000")
         androidx.test.espresso.Espresso.closeSoftKeyboard()
         Thread.sleep(1500)
