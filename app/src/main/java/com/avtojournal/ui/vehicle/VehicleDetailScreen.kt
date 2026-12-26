@@ -1,5 +1,6 @@
 package com.avtojournal.ui.vehicle
 
+import androidx.compose.foundation.layout.offset
 import com.avtojournal.ui.kit.softCard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -849,14 +850,19 @@ fun RecordLine(r: CarRecord, details: List<String>, photos: Int, currency: Strin
         com.avtojournal.ui.IconTile(r.type.icon, r.type.color, 38.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.Bottom) {
+            // значок фото — сразу за последним словом, и когда название в две строки
+            var nameEnd by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+            Box {
                 Text(
                     com.avtojournal.ui.glueNumbers(r.title.ifBlank { r.type.title }),
                     style = com.avtojournal.ui.nameStyle(), maxLines = com.avtojournal.ui.nameLines(), overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier.padding(end = if (photos > 0) 19.dp else 0.dp),
+                    onTextLayout = { nameEnd = it.getLineRight(it.lineCount - 1).toInt() },
                 )
                 if (photos > 0) Icon(
-                    Icons.Filled.Photo, "Фото: $photos", Modifier.padding(start = 5.dp, bottom = 3.dp).size(14.dp),
+                    Icons.Filled.Photo, "Фото: $photos",
+                    Modifier.align(Alignment.BottomStart)
+                        .offset { androidx.compose.ui.unit.IntOffset(nameEnd + 5.dp.roundToPx(), -3.dp.roundToPx()) }.size(14.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 )
             }

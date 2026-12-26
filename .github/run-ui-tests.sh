@@ -64,7 +64,9 @@ if [ "${ANDROID:-}" = 16 ] && git log -1 --format=%B | grep -qF '[shots]'; then
   adb exec-out run-as com.avtojournal.app tar cf - files/test-output > dark.tar
   adb shell cmd uimode night no; sleep 3
   # тестовая машина с годом записей (как у владельца) обычным шрифтом: просрочки, валюты, длинные названия
-  adb shell pm clear com.avtojournal.app >/dev/null; adb shell pm grant com.avtojournal.app android.permission.POST_NOTIFICATIONS
+  # pm clear отбирает и разрешения: без геолокации на теме «Карта» поверх приложения выходит системное окно
+  adb shell pm clear com.avtojournal.app >/dev/null
+  for p in POST_NOTIFICATIONS ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION CAMERA; do adb shell pm grant com.avtojournal.app android.permission.$p 2>/dev/null || true; done
   adb shell am instrument -w -e class "com.avtojournal.BigFontTest" $RUNNER | tail -5
   adb exec-out run-as com.avtojournal.app tar cf - files/test-output > year.tar
   python3 tools/ci/shots_to_log.py light.tar dark.tar year.tar
