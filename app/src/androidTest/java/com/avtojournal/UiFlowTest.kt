@@ -498,6 +498,27 @@ class UiFlowTest {
         org.junit.Assert.assertNotNull(saved.workWarrantyUntil)
     }
 
+    @Test
+    fun focusDiag() {
+        val app = ctx.applicationContext as AvtoApp
+        app.container.settings.setOnboardingDone(false)
+        click("Добавить свою машину"); waitFor("Топливо")
+        clickDesc("Выбрать: Марка"); waitFor("Поиск марки")
+        rule.onNode(hasText("Поиск марки") and hasSetTextAction()).performTextInput("мерс")
+        click("Mercedes-Benz"); waitFor("Модель Mercedes-Benz"); click("A-класс"); waitFor("Год цифрами")
+        rule.onNode(hasText("Год цифрами") and hasSetTextAction()).performTextInput("2015")
+        click("2015")
+        fun st(t: String) {
+            var f = false
+            rule.runOnUiThread { f = rule.activity.window.decorView.hasWindowFocus() }
+            val w = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("dumpsys window").let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).bufferedReader().readText() }
+            android.util.Log.w("DIAG", "$t focus=$f kb=${keyboardVisible()} " + w.lines().filter { "mCurrentFocus" in it || "mFocusedWindow" in it || "imeInputTarget" in it.lowercase() || "mInputMethodTarget" in it }.joinToString(" | ") { it.trim() })
+        }
+        st("0"); idle(1000); st("1s"); idle(3000); st("4s")
+        rule.onNode(hasText("Пробег сейчас, км *") and hasSetTextAction()).performClick(); idle(3000); st("tap3s"); idle(6000); st("tap9s")
+        rule.onNode(hasText("Пробег сейчас, км *") and hasSetTextAction()).performTextInput("5"); idle(1000); st("typed")
+    }
+
     /** V28: все остальные темы проходятся до конца (Настройки, разделы, карта) и отмечаются изученными. */
     @Test
     fun demoAllTopics() = dumpOnFailure {
