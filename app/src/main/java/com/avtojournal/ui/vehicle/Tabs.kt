@@ -193,7 +193,7 @@ fun MaintenanceTab(
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             // слева — что и как часто, справа — срок; просрочка раньше стояла в строке дважды (V32)
-                            Text(item.title, style = com.avtojournal.ui.nameStyle(), maxLines = com.avtojournal.ui.nameLines(), overflow = TextOverflow.Ellipsis)
+                            Text(item.title, style = com.avtojournal.ui.nameStyle(), maxLines = com.avtojournal.ui.nameLines() + 1, overflow = TextOverflow.Ellipsis)
                             val every = com.avtojournal.data.HomeLogic.intervalText(item.intervalKm, item.intervalMonths, unit)
                             if (every.isNotEmpty()) com.avtojournal.ui.FitText(listOf(every, every.removePrefix("раз в ")), Modifier.padding(top = 1.dp))
                             val kit = Kits.decode(item.kitJson)
@@ -237,7 +237,7 @@ fun MaintenanceTab(
                         Checkbox(checked = item.done, onCheckedChange = { onToggleDone(item) })
                         Column(Modifier.weight(1f)) {
                             Text(
-                                item.title, style = com.avtojournal.ui.nameStyle(), maxLines = com.avtojournal.ui.nameLines(), overflow = TextOverflow.Ellipsis,
+                                item.title, style = com.avtojournal.ui.nameStyle(), maxLines = com.avtojournal.ui.nameLines() + 1, overflow = TextOverflow.Ellipsis,
                                 color = if (item.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                                 textDecoration = if (item.done) TextDecoration.LineThrough else null,
                             )
