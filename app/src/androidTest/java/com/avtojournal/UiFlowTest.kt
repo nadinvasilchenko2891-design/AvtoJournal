@@ -187,9 +187,16 @@ class UiFlowTest {
         }
     }
 
+    /** Подождать, не останавливая приложение: при простом Thread.sleep экран в тесте не перерисовывается (урок 26.12: «пустая» карта). */
+    private fun idle(ms: Long) {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) { rule.waitForIdle(); Thread.sleep(150) }
+        rule.waitForIdle()
+    }
+
     /** Снимок всего экрана телефона: карта (OpenGL), выезжающие листы и клавиатура — обычный снимок их не берёт. */
     private fun screen(name: String, waitMs: Long = 800) {
-        Thread.sleep(waitMs)
+        idle(waitMs)
         runCatching {
             val bmp = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return
             shotNo++
@@ -401,11 +408,16 @@ class UiFlowTest {
         fromMenu("Карта")
         click("Мои")
         waitFor("Моих точек: 2", substring = true)
-        screen("map_mine", 15000)
         // точки действительно нарисованы: на снимке экрана есть их розовый цвет
-        val bmp = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
         var pink = 0
-        for (y in bmp.height / 4 until bmp.height * 3 / 4 step 2) for (x in 0 until bmp.width step 2) if ((bmp.getPixel(x, y) and 0xFFFFFF) == 0xDB2777) pink++
+        val mapEnd = System.currentTimeMillis() + 60_000
+        while (pink <= 60 && System.currentTimeMillis() < mapEnd) {
+            idle(3000)
+            pink = 0
+            val bmp = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+            for (y in bmp.height / 4 until bmp.height * 3 / 4 step 2) for (x in 0 until bmp.width step 2) if ((bmp.getPixel(x, y) and 0xFFFFFF) == 0xDB2777) pink++
+        }
+        screen("map_mine", 3000)
         android.util.Log.w("UiFlowTest", "розовых точек на карте: $pink")
         check(pink > 60) { "Мои точки не видны на карте (розовых пикселей: $pink)" }
         click("Список")
