@@ -222,7 +222,7 @@ class BigFontTest {
         }
         waitFor("Пока нет автомобилей"); checkScreen("пустой_гараж")
         click("Добавить свою машину"); waitFor("Топливо"); checkScreen("знакомство_1")
-        click("Выбрать: Марка"); waitFor("Все марки"); check("выбор_марки"); shot("выбор_марки")
+        click("Выбрать: Марка"); waitFor("Поиск марки"); check("выбор_марки"); shot("выбор_марки")
         rule.onNode(hasText("Поиск марки") and hasSetTextAction()).performTextInput("мерс")
         click("Mercedes-Benz"); waitFor("Модель Mercedes-Benz"); check("выбор_модели"); shot("выбор_модели")
         click("A-класс"); waitFor("Год цифрами"); check("выбор_года"); shot("выбор_года")

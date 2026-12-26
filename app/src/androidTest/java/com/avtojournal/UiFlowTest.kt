@@ -173,7 +173,7 @@ class UiFlowTest {
     /** Марка → модель → год: списки открываются друг за другом, поиск понимает кириллицу и опечатки. */
     private fun pickCar(brandQuery: String, brand: String, modelQuery: String, model: String, year: String, shots: Boolean = false) {
         clickDesc("Выбрать: Марка")
-        waitFor("Все марки")
+        waitFor("Поиск марки")
         if (shots) screen("pick_brand", 1000)
         type("Поиск марки", brandQuery)
         click(brand)
