@@ -1,5 +1,6 @@
 package com.avtojournal.ui.onboarding
 
+import com.avtojournal.ui.kit.cardShadow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -180,7 +181,7 @@ private fun ChipsRow(options: List<String>, selected: String, onPick: (String) -
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun AskCard(title: String, value: Answer, onPick: (Answer) -> Unit) {
-    Card(Modifier.fillMaxWidth().padding(bottom = 8.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+    Card(Modifier.fillMaxWidth().padding(bottom = 8.dp).cardShadow(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
         Column(Modifier.padding(12.dp)) {
             Text(title, fontWeight = FontWeight.SemiBold)
             androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

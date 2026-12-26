@@ -1,5 +1,6 @@
 package com.avtojournal.ui.vehicle
 
+import com.avtojournal.ui.kit.cardShadow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -301,7 +302,7 @@ private fun GarageCard(item: GarageItem, photos: PhotoStorage, currency: String,
     val v = item.vehicle
     Card(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().cardShadow(),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {

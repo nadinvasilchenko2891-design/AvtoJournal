@@ -1,5 +1,6 @@
 package com.avtojournal.ui.vehicle
 
+import com.avtojournal.ui.kit.cardShadow
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -342,7 +343,7 @@ private fun PlaceBars(list: List<com.avtojournal.data.PlaceSpend>, currency: Str
 @Composable
 private fun StatCard(content: @Composable () -> Unit) {
     Card(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxWidth().cardShadow(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
         Column(Modifier.padding(16.dp)) { content() }

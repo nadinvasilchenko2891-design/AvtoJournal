@@ -90,13 +90,18 @@ fun Modifier.pressScale(source: InteractionSource, to: Float = 0.96f): Modifier 
 fun Modifier.glow(shape: Shape, color: Color, elevation: Dp = 8.dp): Modifier =
     if (isDark()) this else this.shadow(elevation, shape, clip = false, ambientColor = color, spotColor = color)
 
+/** Мягкая тень карточки (для готовых Card; остальным — softCard). В тёмной теме теней нет. */
+@Composable
+fun Modifier.cardShadow(radius: Dp = 18.dp): Modifier {
+    if (isDark()) return this
+    val tint = Color(0xFF1D345A).copy(alpha = 0.35f)
+    return this.shadow(5.dp, RoundedCornerShape(radius), clip = false, ambientColor = tint, spotColor = tint)
+}
+
 /** Белая карточка с мягкой тенью. */
 @Composable
 fun Modifier.softCard(radius: Dp = 18.dp, color: Color = MaterialTheme.colorScheme.surfaceContainer): Modifier {
-    val shape = RoundedCornerShape(radius)
-    val tint = Color(0xFF1D345A)
-    val base = if (isDark()) this else this.shadow(5.dp, shape, clip = false, ambientColor = tint.copy(alpha = 0.35f), spotColor = tint.copy(alpha = 0.35f))
-    return base.clip(shape).background(color)
+    return cardShadow(radius).clip(RoundedCornerShape(radius)).background(color)
 }
 
 /** Короткая вибрация «записано». Разрешение не нужно; если вибрация отклика выключена в телефоне — её не будет. */

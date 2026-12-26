@@ -131,6 +131,19 @@ object HomeLogic {
         else -> days.toString().reversed().chunked(3).joinToString(" ").reversed() + " дн."
     }
 
+    /** Насколько просрочено: «на 3 654 км», «на 55 дн.» — вместо слова «просрочено» у каждой строки. Ровно в срок — «пора». */
+    fun overdueText(kmLeft: Int?, daysLeft: Int?, unit: String): String {
+        fun n(v: Int) = v.toString().reversed().chunked(3).joinToString("\u00A0").reversed()
+        return when {
+            kmLeft != null && kmLeft < 0 -> "на ${n(-kmLeft)}\u00A0$unit"
+            daysLeft != null && daysLeft < 0 -> "на ${n(-daysLeft)}\u00A0дн."
+            else -> "пора"
+        }
+    }
+
+    /** Сколько осталось документу на Главной: «ещё 5 дн.», «завтра», «сегодня». */
+    fun docLeft(days: Int, until: Long? = null): String = shortDays(days, until).let { if (it.endsWith("дн.")) "ещё $it" else it }
+
     fun daysText(days: Int): String {
         val n = days.coerceAtLeast(0)
         val a = n % 100

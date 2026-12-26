@@ -1,5 +1,6 @@
 package com.avtojournal.ui.record
 
+import com.avtojournal.ui.kit.softCard
 import com.avtojournal.ui.tour.tourTarget
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.imePadding
@@ -553,7 +554,7 @@ fun RecordEditScreen(
                 }
                 if (f.type == RecordType.DIAG || vm.codes.isNotEmpty()) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
-                        Text("Коды ошибок", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                        Text("Коды ошибок", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
                         TextButton(onClick = { editCode = CodeDraft(code = "") }) { Text("+ Код") }
                     }
                     vm.codes.forEach { c -> CodeCard(c, vm.codeHistoryText(c.code)) { editCode = c } }
@@ -742,8 +743,7 @@ fun RecordEditScreen(
 private fun FoldRow(label: String, summary: String, startOpen: Boolean = false, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     var open by rememberSaveable(label) { mutableStateOf(startOpen) }
     Column(
-        modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+        modifier.padding(top = 8.dp).fillMaxWidth().softCard()
     ) {
         Row(
             Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 12.dp, vertical = 12.dp),
@@ -901,8 +901,7 @@ private fun CodeCard(c: CodeDraft, history: String?, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .softCard()
             .clickable(onClick = onClick)
             .padding(12.dp)
     ) {

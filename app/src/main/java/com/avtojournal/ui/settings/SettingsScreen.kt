@@ -1,5 +1,7 @@
 package com.avtojournal.ui.settings
 
+import com.avtojournal.ui.kit.cardShadow
+import com.avtojournal.ui.kit.softCard
 import com.avtojournal.ui.tour.tourTarget
 import android.content.Context
 import android.content.Intent
@@ -593,7 +595,7 @@ private fun GroupHeader(text: String) {
 @Composable
 private fun GroupCard(content: @Composable () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(vertical = 2.dp)
+        Modifier.fillMaxWidth().softCard().padding(vertical = 2.dp)
     ) { content() }
 }
 
@@ -654,7 +656,7 @@ private fun ProviderOption(
 @Composable
 private fun CloudConfigCard(p: CloudProvider, vm: SettingsViewModel, enabled: Boolean, onDownload: () -> Unit) {
     val values = remember(p.id) { mutableStateMapOf<String, String>().apply { putAll(vm.config(p)) } }
-    Card(Modifier.fillMaxWidth()) {
+    Card(Modifier.fillMaxWidth().cardShadow()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!p.implemented) {
                 Text(
@@ -839,7 +841,7 @@ private fun PinOffDialog(check: (String) -> Boolean, onOff: () -> Unit, onDismis
 private fun CrashModeGroup() {
     val settings = com.avtojournal.ui.LocalAppContainer.current.settings
     val mode by settings.crashMode.collectAsStateWithLifecycle()
-    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).cardShadow()) {
         Column(Modifier.padding(14.dp)) {
             Text("Отчёты об ошибках", fontWeight = FontWeight.Bold)
             Text("если приложение закрылось само", style = MaterialTheme.typography.bodySmall)

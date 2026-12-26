@@ -78,6 +78,13 @@ object Fmt {
     /** Деньги без копеек: 5 966 ₴ — для итогов и статистики. */
     fun moneyR(v: Double, currency: String): String = String.format(ru, "%,.0f", Math.round(v).toDouble()) + " " + currency
 
+    /** Деньги в списках: без копеек (3 200 ₴); мелочь до 10 — как есть (4,50 ₴). Ноль — пусто: бесплатный осмотр не «0 ₴». */
+    fun moneyShort(v: Double, currency: String): String = when {
+        v == 0.0 -> ""
+        Math.abs(v) < 10 -> money(v, currency)
+        else -> moneyR(v, currency)
+    }
+
     /** Деньги всегда с копейками: 2,35 ₴ — для цены литра и стоимости км. */
     fun money2(v: Double, currency: String): String = String.format(ru, "%,.2f", v) + " " + currency
 
@@ -105,6 +112,13 @@ fun Double.asInput(): String {
 /** Сумма записи: «1 250 ₴» или «500 лей» (если запись в иностранной валюте). */
 fun recordMoney(r: com.avtojournal.data.CarRecord, main: String, symbolOf: (String) -> String): String =
     if (r.isForeign) Fmt.money(r.amountOriginal ?: 0.0, symbolOf(r.currency)) else Fmt.money(r.cost, main)
+
+/** То же для списков: без копеек, ноль — пусто. Точная сумма — внутри записи. */
+fun recordMoneyShort(r: com.avtojournal.data.CarRecord, main: String, symbolOf: (String) -> String): String =
+    if (r.isForeign) Fmt.moneyShort(r.amountOriginal ?: 0.0, symbolOf(r.currency)) else Fmt.moneyShort(r.cost, main)
+
+/** Число не отрывается от своего слова: «7 дней» всегда на одной строке. */
+fun glueNumbers(s: String): String = s.replace(Regex("(\\d) (?=\\p{L})"), "$1\u00A0")
 
 val RecordType.icon: ImageVector
     get() = when (this) {
@@ -175,10 +189,10 @@ else // светлые цвета (жёлтый, салатовый) на мяг
 
 /** Плашка категории: мягкий фон того же цвета и плотный значок. */
 @androidx.compose.runtime.Composable
-fun IconTile(icon: ImageVector, color: Color, size: androidx.compose.ui.unit.Dp = 38.dp, modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier) {
-    val (bg, fg) = softColors(color)
+fun IconTile(icon: ImageVector, color: Color, size: androidx.compose.ui.unit.Dp = 38.dp, modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier, bg: Color? = null) {
+    val (soft, fg) = softColors(color)
     androidx.compose.foundation.layout.Box(
-        modifier.size(size).background(bg, androidx.compose.foundation.shape.RoundedCornerShape(size * 0.32f)),
+        modifier.size(size).background(bg ?: soft, androidx.compose.foundation.shape.RoundedCornerShape(size * 0.32f)),
         contentAlignment = androidx.compose.ui.Alignment.Center,
     ) { androidx.compose.material3.Icon(icon, null, tint = fg, modifier = androidx.compose.ui.Modifier.size(size * 0.58f)) }
 }

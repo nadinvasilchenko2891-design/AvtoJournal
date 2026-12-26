@@ -1,5 +1,6 @@
 package com.avtojournal.ui.vehicle
 
+import com.avtojournal.ui.kit.softCard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -664,8 +665,7 @@ fun soonItems(
             val days = d.daysLeft
             val value = when {
                 m.oneTime && d.status == DueStatus.SOON -> "пора"
-                km != null && km <= 0 -> "просрочено"
-                days != null && days < 0 -> "просрочено"
+                d.status == DueStatus.OVERDUE -> com.avtojournal.data.HomeLogic.overdueText(km, days, unit)
                 km != null && (days == null || km <= m.notifyKm) -> "~${Fmt.number(km)} $unit"
                 days != null -> com.avtojournal.data.HomeLogic.shortDays(days)
                 else -> ""
@@ -677,7 +677,9 @@ fun soonItems(
         val exp = doc.expiryDate ?: return@forEach
         val days = Math.floorDiv(exp - t, DAY_MS).toInt()
         if (days <= doc.notifyDays) {
-            list += SoonItem(doc.title.ifBlank { doc.type }, if (days >= 0) com.avtojournal.data.HomeLogic.shortDays(days, exp) else "истёк", days < 0, CarSection.DOCUMENTS, if (days < 0) 0 else 1)
+            // тип, а не название: в названии часто страховая — «Арсенал Страхование, 5 дн.» читалось как ОСАГО, а кончалась зелёная карта
+            val name = com.avtojournal.data.HomeLogic.docHeadline(doc.type, doc.title).first
+            list += SoonItem(name, if (days >= 0) com.avtojournal.data.HomeLogic.docLeft(days, exp) else com.avtojournal.data.HomeLogic.overdueText(null, days, unit), days < 0, CarSection.DOCUMENTS, if (days < 0) 0 else 1)
         }
     }
     return list.sortedBy { it.order }
@@ -761,23 +763,20 @@ private fun JournalTab(
             item(key = "m_$month") {
                 Row(
                     Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.Bottom,
                 ) {
-                    Text(month, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text(month, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).alignByBaseline())
                     Text(
-                        "${list.size} ${recordsWord(list.size)} · ",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        listOf("${list.size} ${recordsWord(list.size)}", Fmt.moneyShort(list.sumOf { it.cost }, currency)).filter { it.isNotEmpty() }.joinToString(" · "),
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.alignByBaseline(),
                     )
-                    Text(Fmt.money(list.sumOf { it.cost }, currency), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 }
             }
             item(key = "g_$month") {
                 Column(
-                    Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                    Modifier.padding(horizontal = 16.dp).fillMaxWidth().softCard()
                 ) {
                     list.forEachIndexed { i, r ->
-                        if (i > 0) Box(Modifier.padding(start = 58.dp).fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)))
+                        if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)))
                         RecordRow(r, photoCounts[r.id] ?: 0, partsByRecord[r.id]?.size ?: 0, currency, unit, symbolOf) { onOpenRecord(r.id) }
                     }
                 }
@@ -822,43 +821,65 @@ private fun SoonCard(s: SoonItem, modifier: Modifier, onClick: () -> Unit) {
 
 @Composable
 private fun RecordRow(r: CarRecord, photos: Int, parts: Int, currency: String, unit: String, symbolOf: (String) -> String, onClick: () -> Unit) {
+    // месяц уже в заголовке — здесь только число; место и запчасти — если помещаются целиком
+    val details = buildList {
+        add(java.text.SimpleDateFormat("dd.MM", java.util.Locale.ROOT).format(java.util.Date(r.date)))
+        val l = r.liters
+        if (r.type == RecordType.FUEL && l != null) add("${Fmt.decimal(l)} л")
+        r.odometer?.let { add("${Fmt.number(it)} $unit") }
+        if (r.place.isNotBlank()) add(r.place)
+        if (parts > 0) add("запчастей: $parts")
+    }
+    RecordLine(r, details, photos, currency, symbolOf, onClick)
+}
+
+/**
+ * Строка записи — одна на Журнал и Главную (V31): название спокойное и до двух строк, детали серым одной строкой,
+ * жирная только сумма (без копеек; ноль не показываем).
+ */
+@Composable
+fun RecordLine(r: CarRecord, details: List<String>, photos: Int, currency: String, symbolOf: (String) -> String, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         com.avtojournal.ui.IconTile(r.type.icon, r.type.color, 38.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(r.title.ifBlank { r.type.title }, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                // месяц уже в заголовке — здесь только число; время и год не нужны
-                buildString {
-                    append(java.text.SimpleDateFormat("dd.MM", java.util.Locale.ROOT).format(java.util.Date(r.date)))
-                    val l = r.liters
-                    if (r.type == RecordType.FUEL && l != null) append(" · ${Fmt.decimal(l)} л")
-                    r.odometer?.let { append(" · ${Fmt.number(it)} $unit") }
-                    if (r.place.isNotBlank()) append(" · ${r.place}")
-                    if (parts > 0) append(" · запчастей: $parts")
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(start = 8.dp)) {
-            Text(recordMoney(r, currency, symbolOf), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
-            if (r.isForeign) Text(Fmt.money(r.cost, currency), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (photos > 0) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Photo, null, Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(" $photos", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    com.avtojournal.ui.glueNumbers(r.title.ifBlank { r.type.title }),
+                    style = com.avtojournal.ui.nameStyle(), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (photos > 0) Icon(
+                    Icons.Filled.Photo, "Фото: $photos", Modifier.padding(start = 5.dp, bottom = 3.dp).size(14.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                )
             }
+            FitLine(details)
+        }
+        val sum = com.avtojournal.ui.recordMoneyShort(r, currency, symbolOf)
+        if (sum.isNotEmpty()) Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(start = 8.dp)) {
+            Text(sum, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
+            if (r.isForeign) Text(Fmt.moneyShort(r.cost, currency), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+}
+
+/** Детали одной строкой без «…»: что не поместилось — убираем с конца целиком (место, запчасти). */
+@Composable
+private fun FitLine(parts: List<String>) {
+    var n by remember(parts) { androidx.compose.runtime.mutableIntStateOf(parts.size) }
+    Text(
+        parts.take(n).joinToString(" · "),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp),
+        onTextLayout = { if (it.hasVisualOverflow && n > 1) n-- },
+    )
 }
 
 @Composable

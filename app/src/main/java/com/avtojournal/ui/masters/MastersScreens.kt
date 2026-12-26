@@ -1,5 +1,6 @@
 package com.avtojournal.ui.masters
 
+import com.avtojournal.ui.kit.softCard
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -84,7 +85,7 @@ private val MasterColor = Color(0xFFF97316)
 @Composable
 private fun Card(modifier: Modifier = Modifier, bg: Color = MaterialTheme.colorScheme.surfaceContainer, content: @Composable () -> Unit) {
     Column(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(bg).padding(12.dp),
+        modifier.fillMaxWidth().softCard(color = bg).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) { content() }
 }
@@ -147,7 +148,7 @@ fun MastersScreen(vehicleId: String, onBack: () -> Unit, onMaster: (Long) -> Uni
                 }
                 all.filter { spec == null || spec in it.specs }.forEach { m ->
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+                        Modifier.fillMaxWidth().softCard()
                             .clickable { onMaster(m.id) }.padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -165,7 +166,7 @@ fun MastersScreen(vehicleId: String, onBack: () -> Unit, onMaster: (Long) -> Uni
                 if (all.isEmpty()) Text("Мастеров пока нет", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (mine.isNotEmpty()) {
-                Text("Мои записи", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp))
+                Text("Мои записи", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 6.dp))
                 mine.forEach { b -> BookingRow(b) { onBooking(b.id) } }
             }
         }
@@ -176,7 +177,7 @@ fun MastersScreen(vehicleId: String, onBack: () -> Unit, onMaster: (Long) -> Uni
 private fun BookingRow(b: Booking, onClick: () -> Unit) {
     val lv = MastersLogic.stateColor(b.state)
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainer).clickable(onClick = onClick).padding(12.dp),
+        Modifier.fillMaxWidth().softCard().clickable(onClick = onClick).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -268,7 +269,7 @@ fun MasterScreen(vehicleId: String, masterId: Long, onBack: () -> Unit, onBooked
                 ContactButtons(mm.name, mm.phone, mm.address, mm.lat, mm.lon)
             }
 
-            Text("Что нужно сделать", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            Text("Что нужно сделать", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
             Card {
                 suggestions.forEach { (t, why) ->
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { if (t in picked) picked.remove(t) else picked.add(t) }) {
@@ -279,7 +280,7 @@ fun MasterScreen(vehicleId: String, masterId: Long, onBack: () -> Unit, onBooked
                 OutlinedTextField(own, { own = it.take(120) }, label = { Text("Своё: что беспокоит или что сделать") }, modifier = Modifier.fillMaxWidth(), maxLines = 3)
             }
 
-            Text("Когда удобно", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            Text("Когда удобно", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
             val days = MastersLogic.pickDays(mm.days)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(day == null, { day = null; part = null }, { Text("Когда удобно мастеру") })

@@ -301,22 +301,22 @@ fun HomeTab(
 
         // ---------- две главные цифры (запас хода — в синей карточке, сроки документов — в списке выше) ----------
         if (hasRecords) item(key = "tiles") {
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).height(androidx.compose.foundation.layout.IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val pct = com.avtojournal.data.HomeLogic.changePct(month.total, month.prevMonth)
                 Tile(
-                    Fmt.month(month.start).substringBefore(' '), Fmt.money(month.total, currency),
+                    Fmt.month(month.start).substringBefore(' '), Fmt.moneyShort(month.total, currency).ifEmpty { Fmt.money(0.0, currency) },
                     when {
                         month.total <= 0.0 -> "трат пока нет"
                         pct != null -> if (pct <= 0) "↓ ${-pct}% к ${prevMonthDative(month.start)}" else "↑ $pct% к ${prevMonthDative(month.start)}"
                         else -> "записей: ${month.count}"
                     },
-                    Modifier.weight(1f), icon = Icons.Filled.AccountBalanceWallet, iconColor = com.avtojournal.ui.Palette.money, tint = TileTint.MONEY,
+                    Modifier.weight(1f).fillMaxHeight(), icon = Icons.Filled.AccountBalanceWallet, iconColor = com.avtojournal.ui.Palette.money, tint = TileTint.MONEY,
                 ) { onJournal() }
                 Tile(
                     "Расход",
                     consumption?.let { "${Fmt.decimal(it)} л/100" } ?: "—",
                     if (consumption != null) "в среднем" else "нужно 2 полных бака",
-                    Modifier.weight(1f), icon = Icons.Filled.LocalGasStation, iconColor = com.avtojournal.ui.Palette.fuel, tint = TileTint.FUEL,
+                    Modifier.weight(1f).fillMaxHeight(), icon = Icons.Filled.LocalGasStation, iconColor = com.avtojournal.ui.Palette.fuel, tint = TileTint.FUEL,
                 ) { onSoon(CarSection.STATS) }
             }
         }
@@ -331,26 +331,14 @@ fun HomeTab(
             }
             item(key = "recent") {
                 Column(
-                    Modifier.padding(horizontal = 16.dp).fillMaxWidth().softCard().padding(vertical = 2.dp)
+                    Modifier.padding(horizontal = 16.dp).fillMaxWidth().softCard()
                 ) {
-                    recent.forEach { r ->
-                        Row(
-                            Modifier.fillMaxWidth().clickable { onOpenRecord(r.id) }.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box {
-                                com.avtojournal.ui.IconTile(r.type.icon, r.type.color, 36.dp)
-                            }
-                            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                                Text(r.title.ifBlank { r.type.title }, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    listOfNotNull(Fmt.date(r.date), r.liters?.takeIf { r.type == RecordType.FUEL }?.let { "${Fmt.decimal(it)} л" })
-                                        .joinToString(" · "),
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Text(com.avtojournal.ui.recordMoney(r, currency, symbolOf), fontWeight = FontWeight.Bold)
-                        }
+                    recent.forEachIndexed { i, r ->
+                        if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)))
+                        RecordLine(
+                            r, listOfNotNull(Fmt.date(r.date), r.liters?.takeIf { r.type == RecordType.FUEL }?.let { "${Fmt.decimal(it)} л" }),
+                            0, currency, symbolOf,
+                        ) { onOpenRecord(r.id) }
                     }
                 }
             }
@@ -377,8 +365,8 @@ private fun AttentionRow(title: String, value: String, bar: Color, valueColor: C
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(4.dp).height(22.dp).clip(RoundedCornerShape(2.dp)).background(bar))
-        Text(title, modifier = Modifier.weight(1f).padding(start = 10.dp, end = 8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(value, fontWeight = FontWeight.SemiBold, color = valueColor)
+        Text(title, style = com.avtojournal.ui.nameStyle(), modifier = Modifier.weight(1f).padding(start = 10.dp, end = 8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = valueColor)
     }
 }
 
@@ -401,10 +389,10 @@ private fun Tile(
     val shape = RoundedCornerShape(20.dp)
     Column(
         (if (look == null) modifier.softCard(20.dp) else modifier.clip(shape).background(look.first).border(1.5.dp, look.second, shape))
-            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp).heightIn(min = 88.dp)
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (icon != null) { com.avtojournal.ui.IconTile(icon, iconColor, 26.dp); Spacer(Modifier.width(7.dp)) }
+            if (icon != null) { com.avtojournal.ui.IconTile(icon, iconColor, 26.dp, bg = if (look == null) null else if (isDark()) Color.White.copy(alpha = 0.12f) else Color.White); Spacer(Modifier.width(7.dp)) }
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (link != null) {
@@ -657,10 +645,10 @@ fun PlanHeader(page: PlanPage, openComplaints: Int, onPage: (PlanPage) -> Unit) 
 fun RecommendedCards(list: List<Recommended>, onSetup: (Recommended) -> Unit) {
     if (list.isEmpty()) return
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Рекомендуемые", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        Text("Рекомендуемые", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
         list.forEach { r ->
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp),
+                Modifier.fillMaxWidth().softCard().padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -681,7 +669,7 @@ fun BudgetView(b: Budget, currency: String, onAddMaintenance: () -> Unit) {
     val months = remember { (0..11).map { Fmt.month(com.avtojournal.data.MonthSummaries.monthStart(it)).take(3) } }
     LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
         item {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(14.dp)) {
+            Column(Modifier.fillMaxWidth().softCard().padding(14.dp)) {
                 Text("Бюджет на 12 месяцев", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("~${Fmt.money(b.total, currency)}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 if (b.total > 0) Text("откладывайте ~${Fmt.money(b.total / 12, currency)} в месяц", style = MaterialTheme.typography.bodySmall)
@@ -850,5 +838,5 @@ fun MonthTab(build: (Int) -> MonthSummary, vehicle: Vehicle, currency: String, u
 
 @Composable
 private fun MonthCard(content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(14.dp)) { content() }
+    Column(Modifier.fillMaxWidth().softCard().padding(14.dp)) { content() }
 }

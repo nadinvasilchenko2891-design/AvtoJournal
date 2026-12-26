@@ -1,5 +1,6 @@
 package com.avtojournal.ui.vehicle
 
+import com.avtojournal.ui.kit.softCard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -126,8 +127,7 @@ fun NavSettingsScreen(onDone: () -> Unit) {
             Column(
                 Modifier
                     .padding(horizontal = 16.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .softCard()
             ) {
                 CarSection.entries.forEachIndexed { idx, section ->
                     val where = slots.indexOf(section)

@@ -265,12 +265,16 @@ fun ConfirmDialog(
     )
 }
 
+/** Название в списках (V31): чуть плотнее обычного текста, но не жирное — жирным выделяем одно главное (сумму, срок). */
+@Composable
+fun nameStyle(): androidx.compose.ui.text.TextStyle =
+    MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium, fontSize = 15.sp, lineHeight = 20.sp)
+
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
+        style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface,
         modifier = modifier.padding(top = 16.dp, bottom = 8.dp),
     )
 }

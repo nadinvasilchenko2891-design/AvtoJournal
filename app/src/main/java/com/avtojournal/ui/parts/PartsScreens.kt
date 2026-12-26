@@ -1,5 +1,6 @@
 package com.avtojournal.ui.parts
 
+import com.avtojournal.ui.kit.softCard
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -123,8 +124,7 @@ fun PartsShopsBlock(vehicleId: String, onAsk: () -> Unit, onOpen: (Long) -> Unit
     }
     if (!enabled) return
     Column(
-        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().softCard()
     ) {
         Row(
             Modifier.fillMaxWidth().clickable(onClick = onAsk).padding(12.dp),
@@ -238,7 +238,7 @@ fun PartsAskScreen(vehicleId: String, initialWhat: String?, onBack: () -> Unit, 
             vehicle?.let { v ->
                 val car = PartsLogic.carInfo(v)
                 Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp)
+                    Modifier.fillMaxWidth().softCard().padding(12.dp)
                 ) {
                     Text("Магазины увидят машину", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     Text(PartsLogic.carLine(car).ifBlank { v.name }, fontWeight = FontWeight.SemiBold)
@@ -425,7 +425,7 @@ private fun ShopActions(s: com.avtojournal.data.ShopInfo) {
 private fun ShopCard(variants: List<PartAnswer>, grades: Map<Long, PartsLogic.Grade>, lat: Double?, lon: Double?, onChoose: (PartAnswer) -> Unit) {
     val shop = variants.first().shop
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp),
+        Modifier.fillMaxWidth().softCard().padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

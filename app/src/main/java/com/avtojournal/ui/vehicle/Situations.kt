@@ -1,5 +1,6 @@
 package com.avtojournal.ui.vehicle
 
+import com.avtojournal.ui.kit.softCard
 import com.avtojournal.ui.tour.tourTarget
 import android.content.Intent
 import android.net.Uri
@@ -319,8 +320,7 @@ fun BorderTab(vehicleId: String, documents: List<CarDocument>, onAddDocument: ()
             val key = st.item.key
             val on = key in checked
             Row(
-                Modifier.padding(top = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                Modifier.padding(top = 8.dp).fillMaxWidth().softCard()
                     .clickable { checked = if (on) checked - key else checked + key; persist() }
                     .padding(end = 12.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,

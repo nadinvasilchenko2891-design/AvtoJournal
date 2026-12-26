@@ -1,5 +1,6 @@
 package com.avtojournal.ui
 
+import com.avtojournal.ui.kit.softCard
 import android.content.ActivityNotFoundException
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -286,8 +287,7 @@ fun AttachmentRow(a: Attachment, onClick: () -> Unit, onOpen: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .padding(vertical = 3.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .softCard()
             .clickable(onClick = onClick)
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,

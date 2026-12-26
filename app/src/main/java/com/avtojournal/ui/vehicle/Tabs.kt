@@ -1,5 +1,7 @@
 package com.avtojournal.ui.vehicle
 
+import com.avtojournal.ui.kit.cardShadow
+import com.avtojournal.ui.kit.softCard
 import com.avtojournal.ui.tour.tourTarget
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -176,8 +178,7 @@ fun MaintenanceTab(
         }
         if (active.isNotEmpty()) item(key = "reg") {
             Column(
-                Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                Modifier.padding(horizontal = 16.dp).fillMaxWidth().softCard()
             ) {
                 active.forEach { (item, due) ->
                     Row(
@@ -286,9 +287,8 @@ fun MaintenanceTab(
 private fun GroupTitle(text: String) {
     Text(
         text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 2.dp),
+        style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp),
     )
 }
 
@@ -525,8 +525,7 @@ private fun DocCard(d: CarDocument, t: Long, onOpen: (String) -> Unit, first: Bo
     Row(
         Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth()
             .then(if (first) Modifier.tourTarget("doc_first") else Modifier)
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer).clickable { onOpen(d.id) }.padding(12.dp),
+            .softCard().clickable { onOpen(d.id) }.padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // на экране документов главное — срок: плашка в цвете срока (бессрочный — серый)
@@ -534,24 +533,20 @@ private fun DocCard(d: CarDocument, t: Long, onOpen: (String) -> Unit, first: Bo
             Icons.Filled.Description,
             if (lv == com.avtojournal.data.Health.EMPTY) com.avtojournal.ui.Palette.other else StatusColors.solid(lv), 40.dp,
         )
-        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
             val (head, name) = com.avtojournal.data.HomeLogic.docHeadline(d.type, d.title)
-            Text(head, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            val sub = listOfNotNull(
-                name,
-                d.number.takeIf { it.isNotBlank() }?.let { "№ $it" },
-                exp?.let { "до ${Fmt.date(it)}" } ?: "без срока",
-            ).joinToString(" · ")
-            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+            // срок — первым; бессрочному плашка не нужна: он под заголовком «Бессрочные»
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(head, style = com.avtojournal.ui.nameStyle(), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 8.dp))
+                if (days != null) StatusChip(if (days < 0) "истёк" else com.avtojournal.data.HomeLogic.shortDays(days, exp), lv)
+            }
+            val until = exp?.let { "до ${Fmt.date(it)}" + if (days != null && days < 0) " · ${-days}\u00A0дн. назад" else "" }
+            val number = d.number.takeIf { it.isNotBlank() }?.let { "№\u00A0$it" }
+            val lines = if (name == null) listOf(listOfNotNull(until, number)) else listOf(listOfNotNull(until, name), listOfNotNull(number))
+            lines.filter { it.isNotEmpty() }.forEach {
+                Text(it.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
         }
-        StatusChip(
-            when {
-                days == null -> "бессрочный"
-                days < 0 -> "истёк"
-                else -> com.avtojournal.data.HomeLogic.shortDays(days, exp)
-            },
-            lv,
-        )
     }
 }
 
@@ -581,7 +576,7 @@ fun TiresTab(
             val current = if (t.installed && installedOdo != null && odometer > installedOdo) odometer - installedOdo else 0
             Card(
                 onClick = { onEdit(t) },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().cardShadow(),
                 colors = if (t.installed) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
                 else CardDefaults.cardColors(),
             ) {
@@ -729,8 +724,7 @@ fun PartsTab(
             Row(
                 Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth()
                     .then(if (p === filtered.first()) Modifier.tourTarget("part_first") else Modifier)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .softCard()
                     .combinedClickable(
                         onClick = { onOpenRecord(part.recordId) },
                         onLongClick = { com.avtojournal.ui.copyPartArticle(ctx, part.name, part.brand, part.partNumber) },

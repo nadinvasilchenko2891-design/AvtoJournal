@@ -1,5 +1,6 @@
 package com.avtojournal.ui.vehicle
 
+import com.avtojournal.ui.kit.softCard
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -137,7 +138,7 @@ fun PassportTab(vehicle: Vehicle, parts: List<PartWithRecord>, unit: String, est
         item(key = "inst_t") {
             Text(
                 "Стоит сейчас — обновляется само",
-                style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.padding(top = 6.dp),
             )
         }
@@ -149,7 +150,7 @@ fun PassportTab(vehicle: Vehicle, parts: List<PartWithRecord>, unit: String, est
         items(installed, key = { it.current.part.id }) { ip ->
             val p = ip.current.part
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+                Modifier.fillMaxWidth().softCard()
                     .combinedClickable(
                         onClick = {},
                         onLongClick = { com.avtojournal.ui.copyPartArticle(ctx, p.name, p.brand, p.partNumber) },
@@ -218,9 +219,9 @@ private data class Cell(val label: String, val value: String)
 @Composable
 private fun Block(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 6.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().softCard().padding(horizontal = 6.dp, vertical = 8.dp),
     ) {
-        Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 10.dp, bottom = 2.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(start = 10.dp, bottom = 2.dp))
         content()
     }
 }

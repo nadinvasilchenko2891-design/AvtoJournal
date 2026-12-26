@@ -24,6 +24,27 @@ class DisplayTextTest {
         assertEquals("8 909 дн.", HomeLogic.shortDays(8909))
     }
 
+    @Test fun overdueText() {
+        assertEquals("на 3\u00A0654\u00A0км", HomeLogic.overdueText(-3654, null, "км"))
+        assertEquals("на 380\u00A0км", HomeLogic.overdueText(-380, 20, "км"))
+        // пробег ещё есть, а срок вышел — показываем дни
+        assertEquals("на 55\u00A0дн.", HomeLogic.overdueText(1200, -55, "км"))
+        assertEquals("пора", HomeLogic.overdueText(0, null, "км"))
+    }
+
+    @Test fun docLeft() {
+        assertEquals("ещё 5 дн.", HomeLogic.docLeft(5))
+        assertEquals("завтра", HomeLogic.docLeft(1))
+        assertEquals("сегодня", HomeLogic.docLeft(0))
+    }
+
+    @Test fun listMoneyAndNumbers() {
+        assertEquals("", com.avtojournal.ui.Fmt.moneyShort(0.0, "₴"))
+        assertEquals("340 lei", com.avtojournal.ui.Fmt.moneyShort(340.39, "lei"))
+        assertEquals("4,50 ₴", com.avtojournal.ui.Fmt.moneyShort(4.5, "₴"))
+        assertEquals("Rovinieta, 7\u00A0дней", com.avtojournal.ui.glueNumbers("Rovinieta, 7 дней"))
+    }
+
     @Test fun partUnits() {
         assertEquals("л", PartUnits.of("Моторное масло"))
         assertEquals("л", PartUnits.of("Антифриз G12"))

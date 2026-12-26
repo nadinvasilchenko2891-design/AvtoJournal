@@ -828,7 +828,7 @@ private fun EditPlaceDialog(p: MapPlace, onDismiss: () -> Unit, onSend: suspend 
                         }
                     }
                     if (showServices) {
-                        Text("Что делают", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
+                        Text("Что делают", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             MapLogic.editServices.forEach { sv ->
                                 FilterChip(selected = sv in services, onClick = { services = if (sv in services) services - sv else services + sv }, label = { Text(sv) })
@@ -836,14 +836,14 @@ private fun EditPlaceDialog(p: MapPlace, onDismiss: () -> Unit, onSend: suspend 
                         }
                     }
                     if (p.kind == "fuel") {
-                        Text("Какое топливо есть", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
+                        Text("Какое топливо есть", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             MapLogic.editFuels.forEach { f ->
                                 FilterChip(selected = f in fuels, onClick = { fuels = if (f in fuels) fuels - f else fuels + f }, label = { Text(f) })
                             }
                         }
                     }
-                    Text("Или сообщить", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
+                    Text("Или сообщить", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         MapLogic.reports.forEach { (id, t) ->
                             FilterChip(selected = report == id, onClick = { report = if (report == id) null else id }, label = { Text(t) })
@@ -909,7 +909,7 @@ private fun AddPlaceDialog(
                         "Нет места на карте? Добавьте — после проверки его увидят все водители. Вы увидите его сразу.",
                         style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 10.dp),
                     )
-                    Text("Что это", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(bottom = 4.dp))
+                    Text("Что это", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(bottom = 4.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         kinds.forEach { k -> FilterChip(selected = kind == k.id, onClick = { kind = k.id }, label = { Text(MapKinds.single(k.id)) }) }
                     }
@@ -939,7 +939,7 @@ private fun AddPlaceDialog(
                         }
                     }
                     if (showServices) {
-                        Text("Что делают", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
+                        Text("Что делают", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             MapLogic.editServices.forEach { sv ->
                                 FilterChip(selected = sv in services, onClick = { services = if (sv in services) services - sv else services + sv }, label = { Text(sv) })
@@ -947,7 +947,7 @@ private fun AddPlaceDialog(
                         }
                     }
                     if (kind == "fuel") {
-                        Text("Какое топливо есть", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
+                        Text("Какое топливо есть", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             MapLogic.editFuels.forEach { f ->
                                 FilterChip(selected = f in fuels, onClick = { fuels = if (f in fuels) fuels - f else fuels + f }, label = { Text(f) })

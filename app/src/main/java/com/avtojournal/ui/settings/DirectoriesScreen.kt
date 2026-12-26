@@ -1,5 +1,6 @@
 package com.avtojournal.ui.settings
 
+import com.avtojournal.ui.kit.softCard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -378,7 +379,7 @@ private fun CodeEntryDialog(e: CodeEntry, vehicles: List<Vehicle>, vm: Directori
                 carIds.forEach { vid ->
                     val name = vehicles.firstOrNull { it.id == vid }?.name ?: "Машина"
                     val (d, n) = edits[vid] ?: ("" to "")
-                    Text(name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    Text(name, style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                     if (!generic) OutlinedTextField(d, { edits = edits + (vid to (it to n)) }, label = { Text("Описание для «$name»") })
                     OutlinedTextField(n, { edits = edits + (vid to (d to it)) }, label = { Text("Заметка для «$name»") })
                     e.history.filter { it.vehicleId == vid }.forEach { h ->
@@ -440,7 +441,7 @@ private fun CurrenciesPage(settings: AppSettings) {
         }
         items(list, key = { it.code }) { c ->
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp),
+                Modifier.fillMaxWidth().softCard().padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -454,7 +455,7 @@ private fun CurrenciesPage(settings: AppSettings) {
             }
         }
         item {
-            Text("Добавить валюту", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 12.dp))
+            Text("Добавить валюту", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(code, { code = it.uppercase().filter(Char::isLetter).take(4) }, label = { Text("Код (GBP)") }, singleLine = true, modifier = Modifier.weight(1f))
                 OutlinedTextField(symbol, { symbol = it.take(5) }, label = { Text("Знак (£)") }, singleLine = true, modifier = Modifier.weight(1f))
@@ -489,7 +490,7 @@ private fun PayAndSearchPage(settings: AppSettings) {
     var askPay by remember { mutableStateOf<String?>(null) }
     var askStore by remember { mutableStateOf<com.avtojournal.data.PartStore?>(null) }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxSize()) {
-        item { Text("Способы оплаты", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary) }
+        item { Text("Способы оплаты", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface) }
         item {
             Text("Отмечаются в записи кнопками «Оплата:». В статистике — разбивка по способам.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -507,7 +508,7 @@ private fun PayAndSearchPage(settings: AppSettings) {
                 }) { Text("Добавить") }
             }
         }
-        item { Text("Поиск запчастей по артикулу", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 16.dp)) }
+        item { Text("Поиск запчастей по артикулу", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 16.dp)) }
         item {
             Text(
                 "Кнопка «Найти» у запчасти открывает поиск в этих магазинах. По умолчанию — поиск Google по сайту магазина. " +
