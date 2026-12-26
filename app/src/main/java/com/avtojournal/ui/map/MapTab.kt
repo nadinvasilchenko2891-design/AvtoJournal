@@ -39,6 +39,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material3.AlertDialog
 import com.avtojournal.ui.kit.Button
@@ -129,7 +131,7 @@ private const val LAYER_CLUSTERS = "aj-clusters"
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, currency: String, onOpenMaster: (Long) -> Unit = {}) {
+fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, currency: String, onOpenMaster: (Long) -> Unit = {}, onOpenPlace: (String) -> Unit = {}) {
     val ctx = LocalContext.current
     val container = LocalAppContainer.current
     val scope = rememberCoroutineScope()
@@ -208,7 +210,16 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
     // мои правки на проверке видны мне сразу
     val pending by container.settings.mapEdits.collectAsState()
     val all = remember(items, pending) { MapLogic.applyPending(items, pending) }
-    val shown = remember(all, kind) { if (kind == null) all else all.filter { it.kind == kind } }
+    // мои точки: только в телефоне, на сервер не уходят
+    val allPoints by remember { container.repository.observePoints() }.collectAsState(initial = emptyList())
+    val vehicles by remember { container.repository.observeVehicles() }.collectAsState(initial = emptyList())
+    val points = remember(allPoints, vehicle?.id) { allPoints.filter { it.visibleFor(vehicle?.id) } }
+    val linked = remember(myPlaces, all) { MapLogic.myLinked(myPlaces, all) }
+    val mineOnly = kind == MINE
+    val shown = remember(all, kind, linked) { if (kind == null) all else if (kind == MINE) linked else all.filter { it.kind == kind } }
+    var openPoint by remember { mutableStateOf<String?>(null) }
+    var newPoint by remember { mutableStateOf<com.avtojournal.data.MyPoint?>(null) }
+    var chooseFor by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var editing by remember { mutableStateOf<MapPlace?>(null) }
     var adding by remember { mutableStateOf<Pair<Double, Double>?>(null) }   // точка нового места
     fun startAdding(lat: Double, lon: Double) {
@@ -219,6 +230,11 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
         }
         lastLocation(ctx)?.let { me = it.latitude to it.longitude }
         adding = lat to lon
+    }
+
+    /** Подержали палец или «+»: в «Мои» — сразу своя точка, иначе спрашиваем, для кого она. */
+    fun startPoint(lat: Double, lon: Double) {
+        if (mineOnly) newPoint = com.avtojournal.data.MyPoint(name = "", lat = lat, lon = lon) else chooseFor = lat to lon
     }
 
     // что с моими правками: принятые теперь приходят с сервера, отклонённые — убираем
@@ -253,12 +269,13 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
     val showMasters = kind == null || kind == "car_repair"
 
     // точки на карту
-    LaunchedEffect(shown, map, myPlaces, records, vehicle, masters, showMasters) {
+    LaunchedEffect(shown, map, myPlaces, records, vehicle, masters, showMasters, points) {
         val m = map ?: return@LaunchedEffect
         val style = m.style ?: return@LaunchedEffect
         val src = style.getSourceAs<GeoJsonSource>(SRC_PLACES) ?: return@LaunchedEffect
         val mf = if (showMasters) masters.map { masterFeature(it) } else emptyList()
-        src.setGeoJson(FeatureCollection.fromFeatures(shown.map { p -> feature(p, myPlaces, records, vehicle, currency) } + mf))
+        src.setGeoJson(FeatureCollection.fromFeatures(shown.map { p -> feature(p, myPlaces, records, vehicle, currency) } + mf +
+            (if (kind == null || mineOnly) points.map { p -> pointFeature(p, myPlaces.count { it.pointId == p.id }) } else emptyList())))
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -267,6 +284,24 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
             Modifier.fillMaxWidth().tourTarget("map_kinds").horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            FilterChip(
+                selected = mineOnly, label = { Text("Мои") }, leadingIcon = { Icon(Icons.Filled.Star, null, Modifier.size(16.dp)) },
+                onClick = {
+                    kind = if (mineOnly) null else MINE
+                    // ни одной моей точки на экране — показываем их все
+                    val spots = points.map { it.lat to it.lon } + linked.map { it.lat to it.lon }
+                    val b = bounds
+                    if (kind == MINE && spots.isNotEmpty() && b != null && spots.none { (la, lo) -> la in b[0]..b[2] && lo in b[1]..b[3] }) {
+                        val target = if (spots.size == 1) CameraUpdateFactory.newLatLngZoom(LatLng(spots[0].first, spots[0].second), 14.0)
+                        else runCatching {
+                            CameraUpdateFactory.newLatLngBounds(
+                                org.maplibre.android.geometry.LatLngBounds.Builder().includes(spots.map { LatLng(it.first, it.second) }).build(), 120,
+                            )
+                        }.getOrNull()
+                        target?.let { u -> map?.animateCamera(u) }
+                    }
+                },
+            )
             FilterChip(selected = kind == null, onClick = { kind = null }, label = { Text("Все") })
             MapKinds.all.take(7).forEach { k ->
                 FilterChip(selected = kind == k.id, onClick = { kind = if (kind == k.id) null else k.id }, label = { Text(k.title) })
@@ -275,7 +310,9 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
         }
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (listMode) {
+            if (listMode && mineOnly) {
+                MyPointList(points, myPlaces, linked, me ?: center, onPoint = { openPoint = it.id }, onPlace = { selected = it })
+            } else if (listMode) {
                 PlaceList(
                     shown, kind, vehicle, me ?: center, myPlaces, records, fuelFilter, serviceFilter, error, currency,
                     onFuel = { fuelFilter = if (fuelFilter == it) null else it },
@@ -287,14 +324,15 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
                     dark = dark,
                     onReady = { m -> map = m },
                     onGone = { map = null; loaded = null },
-                    onLong = { la, lo -> startAdding(la, lo) },
+                    onLong = { la, lo -> startPoint(la, lo) },
                     onCamera = { s, w, n, e, la, lo -> bounds = doubleArrayOf(s, w, n, e); center = la to lo },
                     onPick = { id ->
                         if (id.startsWith("master:")) id.removePrefix("master:").toLongOrNull()?.let(onOpenMaster)
-                        else selected = all.firstOrNull { it.id == id }
+                        else if (id.startsWith("my:")) openPoint = id.removePrefix("my:")
+                        else selected = all.firstOrNull { it.id == id } ?: linked.firstOrNull { it.id == id }
                     },
                 )
-                error?.let {
+                error?.takeIf { !mineOnly }?.let {
                     Surface(
                         Modifier.align(Alignment.TopCenter).padding(12.dp), shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.inverseSurface,
@@ -313,7 +351,7 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
                     onClick = {
                         val here = if (hasLocation(ctx)) lastLocation(ctx)?.let { it.latitude to it.longitude } ?: me else null
                         when {
-                            here != null -> startAdding(here.first, here.second)
+                            here != null -> startPoint(here.first, here.second)
                             !hasLocation(ctx) -> startAdding(0.0, 0.0) // попросит разрешение и ничего не откроет
                             else -> Toast.makeText(ctx, "Местоположение пока неизвестно — подержите палец на нужной точке карты", Toast.LENGTH_LONG).show()
                         }
@@ -325,14 +363,15 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
                     color = MaterialTheme.colorScheme.surface, shadowElevation = 3.dp,
                 ) {
                     Text(
-                        if (shown.isEmpty()) "Мест не найдено · подержите палец на карте, чтобы добавить"
+                        if (mineOnly) (if (points.size + linked.size == 0) "Подержите палец на карте — появится ваша точка" else "Моих точек: ${points.size + linked.size} · подержите палец — добавить")
+                        else if (shown.isEmpty()) "Мест не найдено · подержите палец на карте, чтобы добавить"
                         else "Мест: ${shown.size} · подержите палец — добавить место",
                         Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium,
                     )
                 }
             }
             // загрузка — плашкой поверх, ничего не сдвигает
-            if (loading && error == null) Surface(
+            if (loading && error == null && !mineOnly) Surface(
                 Modifier.align(Alignment.TopCenter).padding(top = 10.dp), shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surface, shadowElevation = 3.dp,
             ) {
@@ -359,6 +398,7 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
             PlaceCard(
                 p, me, myPlaces, records, currency,
                 pending = pending.filter { it.placeId == p.id },
+                onOpenPlace = { selected = null; onOpenPlace(it) },
                 onEdit = { editing = p; selected = null },
                 onLink = { existing ->
                     scope.launch {
@@ -370,9 +410,40 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
         }
     }
 
+    allPoints.firstOrNull { it.id == openPoint }?.let { pt ->
+        ModalBottomSheet(onDismissRequest = { openPoint = null }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            PointCard(pt, me, vehicles, onOpenPlace = { openPoint = null; onOpenPlace(it) }, onClosed = { openPoint = null })
+        }
+    }
+    newPoint?.let { d ->
+        PointDialog(
+            d, vehicles, exists = false,
+            onSave = { p -> newPoint = null; scope.launch { container.repository.savePoint(p); openPoint = p.id } },
+            onDelete = {}, onDismiss = { newPoint = null },
+        )
+    }
+    chooseFor?.let { (la, lo) ->
+        AlertDialog(
+            onDismissRequest = { chooseFor = null },
+            title = { Text("Новая точка") },
+            text = {
+                Column {
+                    ChoiceRow(Icons.Filled.Star, MyPointColor, "Только для меня", "мастер, гараж, мойка — видна только вам") {
+                        chooseFor = null; newPoint = com.avtojournal.data.MyPoint(name = "", lat = la, lon = lo)
+                    }
+                    ChoiceRow(Icons.Filled.Groups, MaterialTheme.colorScheme.primary, "Для всех водителей", "СТО или АЗС — увидят все после проверки") {
+                        chooseFor = null; startAdding(la, lo)
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { chooseFor = null }) { Text("Отмена") } },
+        )
+    }
+
     adding?.let { (la, lo) ->
         AddPlaceDialog(
-            lat = la, lon = lo, kind0 = kind, items = all,
+            lat = la, lon = lo, kind0 = kind?.takeIf { it != MINE }, items = all,
             onDismiss = { adding = null },
             onEditExisting = { p -> adding = null; editing = p },
             onSend = { edit ->
@@ -548,6 +619,31 @@ private fun showMe(m: MapLibreMap, lat: Double, lon: Double) {
     m.style?.getSourceAs<GeoJsonSource>(SRC_ME)?.setGeoJson(Feature.fromGeometry(Point.fromLngLat(lon, lat)))
 }
 
+/** Фильтр «Мои» — вместо вида места. */
+private const val MINE = "mine"
+
+private fun pointFeature(p: com.avtojournal.data.MyPoint, masters: Int): Feature =
+    Feature.fromGeometry(Point.fromLngLat(p.lon, p.lat)).apply {
+        addStringProperty("id", "my:${p.id}")
+        addStringProperty("kind", MINE)
+        addStringProperty("img", MapIcons.myImage(masters))
+        addBooleanProperty("mine", true)
+        addBooleanProperty("dim", false)
+        addBooleanProperty("priced", false)
+        addStringProperty("label", p.name.take(28))
+    }
+
+@Composable
+private fun ChoiceRow(icon: androidx.compose.ui.graphics.vector.ImageVector, color: Color, title: String, sub: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        com.avtojournal.ui.IconTile(icon, color, 42.dp)
+        Column(Modifier.padding(start = 12.dp)) {
+            Text(title, style = com.avtojournal.ui.nameStyle())
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
 private fun masterFeature(m: com.avtojournal.data.Master): Feature =
     Feature.fromGeometry(Point.fromLngLat(m.lon ?: 0.0, m.lat ?: 0.0)).apply {
         addStringProperty("id", "master:${m.id}")
@@ -662,7 +758,7 @@ private fun Tags(tags: List<String>, highlight: Set<String> = emptySet()) {
 @Composable
 private fun PlaceCard(
     p: MapPlace, me: Pair<Double, Double>?, myPlaces: List<Place>, records: List<CarRecord>, currency: String,
-    pending: List<PlaceEdit>, onEdit: () -> Unit, onLink: (Place?) -> Unit,
+    pending: List<PlaceEdit>, onOpenPlace: (String) -> Unit, onEdit: () -> Unit, onLink: (Place?) -> Unit,
 ) {
     val ctx = LocalContext.current
     val local = MapLogic.linkedPlace(p, myPlaces)
@@ -707,8 +803,9 @@ private fun PlaceCard(
         }
         if (local != null && visits.first > 0 && p.kind != "fuel") {
             Text(
-                "Мои визиты: ${visits.first} · ${Fmt.money(visits.second, currency)}",
-                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 10.dp),
+                "Мои визиты: ${visits.first} · ${Fmt.moneyR(visits.second, currency)} · что делали →",
+                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 4.dp).clickable { onOpenPlace(local.id) }.padding(vertical = 8.dp),
             )
         }
         Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -755,9 +852,11 @@ private fun PlaceCard(
     }
 }
 
-private fun navigate(ctx: Context, p: MapPlace) {
-    val nav = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=${p.lat},${p.lon}"))
-    val geo = Intent(Intent.ACTION_VIEW, Uri.parse("geo:${p.lat},${p.lon}?q=${p.lat},${p.lon}(${Uri.encode(MapLogic.title(p))})"))
+private fun navigate(ctx: Context, p: MapPlace) = navigateTo(ctx, p.lat, p.lon, MapLogic.title(p))
+
+internal fun navigateTo(ctx: Context, lat: Double, lon: Double, title: String) {
+    val nav = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$lat,$lon"))
+    val geo = Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lon?q=$lat,$lon(${Uri.encode(title)})"))
     runCatching { ctx.startActivity(nav) }.onFailure { runCatching { ctx.startActivity(geo) } }
 }
 

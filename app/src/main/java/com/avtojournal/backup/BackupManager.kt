@@ -8,7 +8,9 @@ import com.avtojournal.data.Attachment
 import com.avtojournal.data.AttachmentStorage
 import com.avtojournal.data.CodeNote
 import com.avtojournal.data.Complaint
+import com.avtojournal.data.MyPoint
 import com.avtojournal.data.Place
+import com.avtojournal.data.Places
 import com.avtojournal.data.RecordCode
 import com.avtojournal.data.CarDocument
 import com.avtojournal.data.CarRecord
@@ -72,6 +74,9 @@ data class BackupData(
     val complaints: List<Complaint> = emptyList(),
     /** Что удалили (старые версии приложения это поле просто пропускают). */
     val deleted: List<Tombstone> = emptyList(),
+    // ---- v9 базы ----
+    /** Мои точки на карте (только в копии, которую человек делает сам). */
+    val points: List<MyPoint> = emptyList(),
 )
 
 const val FORMAT_ID = "avtojournal-backup"
@@ -136,13 +141,15 @@ class BackupManager(
      */
     suspend fun exportVehicle(vehicleId: String, withDocuments: Boolean, out: OutputStream): ImportResult = withContext(Dispatchers.IO) {
         val all = allData()
-        val records = all.records.filter { it.vehicleId == vehicleId }
+        // личные точки (дом, гараж) новому владельцу не отдаём — и названия мест, которые вы им дали, тоже
+        val records = all.records.filter { it.vehicleId == vehicleId }.map { it.copy(pointId = "", placeWhere = "") }
         val recordIds = records.map { it.id }.toSet()
         val docs = if (withDocuments) all.documents.filter { it.vehicleId == vehicleId } else emptyList()
         val docIds = docs.map { it.id }.toSet()
         val codes = all.recordCodes.filter { it.recordId in recordIds }
         val usedCodes = codes.map { it.code }.toSet()
-        val placeNames = records.map { it.place.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+        val placeIds = records.map { it.placeId }.filter { it.isNotEmpty() }.toSet()
+        val placeNames = records.filter { it.placeId.isEmpty() }.map { it.place.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
         val data = all.copy(
             vehicles = all.vehicles.filter { it.id == vehicleId },
             records = records,
@@ -154,7 +161,8 @@ class BackupManager(
             documentPhotos = all.documentPhotos.filter { it.documentId in docIds },
             tires = all.tires.filter { it.vehicleId == vehicleId },
             odometerReadings = all.odometerReadings.filter { it.vehicleId == vehicleId },
-            places = all.places.filter { it.name.trim().lowercase() in placeNames },
+            places = all.places.filter { it.id in placeIds || it.name.trim().lowercase() in placeNames }.map { it.copy(pointId = "", movesJson = "") },
+            points = emptyList(),
             attachments = all.attachments.filter { it.ownerId in recordIds || it.ownerId in docIds },
             recordCodes = codes,
             codeNotes = all.codeNotes.filter { it.vehicleId == vehicleId || (it.vehicleId.isEmpty() && it.code in usedCodes) },
@@ -186,6 +194,7 @@ class BackupManager(
             codeNotes = db.codeDao().getAllNotes(),
             complaints = db.complaintDao().getAll(),
             deleted = db.tombstoneDao().getAll(),
+            points = db.pointDao().getAll(),
         )
     }
 
@@ -306,6 +315,7 @@ class BackupManager(
                 db.codeDao().deleteEverything()
                 db.codeDao().deleteAllNotes()
                 db.placeDao().deleteAll()
+                db.pointDao().deleteAll()
                 db.complaintDao().deleteAll()
                 photoDao.deleteEverything()
                 reminderDao.deleteAll()
@@ -354,11 +364,21 @@ class BackupManager(
             v = vehiclesToSave.size
 
             val allVehicleIds = existingVehicles.keys + incomingVehicles.map { it.id }
+            // справочник: одно и то же место с двух телефонов не дублируем, а записи переводим на своё
+            val placeDao = db.placeDao()
+            val existingPlaces = placeDao.getAll()
+            val (placesToSave, samePlace) = Places.merge(existingPlaces, b.places.filter { live(it.id, it.updatedAt) })
+            placeDao.upsertAll(placesToSave)
+            val pointDao = db.pointDao()
+            val existingPoints = pointDao.getAll().associateBy { it.id }
+            val pointsToSave = b.points.filter { live(it.id, it.updatedAt) && (existingPoints[it.id]?.let { ex -> it.updatedAt > ex.updatedAt } ?: true) }
+            pointDao.upsertAll(pointsToSave)
+
             val existingRecords = recordDao.getAll().associateBy { it.id }
             val recordsToSave = b.records.filter { inc ->
                 inc.vehicleId in allVehicleIds && live(inc.id, inc.updatedAt) &&
                     (existingRecords[inc.id]?.let { inc.updatedAt > it.updatedAt } ?: true)
-            }
+            }.map { inc -> samePlace[inc.placeId]?.let { inc.copy(placeId = it) } ?: inc }
             recordDao.upsertAll(recordsToSave)
             r = recordsToSave.size
 
@@ -427,18 +447,6 @@ class BackupManager(
             oDao.upsertAll(readingsToSave)
 
             // ---- v3 ----
-            val placeDao = db.placeDao()
-            val existingPlaces = placeDao.getAll()
-            val placesToSave = b.places.filter { live(it.id, it.updatedAt) }.filter { inc ->
-                val sameId = existingPlaces.firstOrNull { it.id == inc.id }
-                when {
-                    sameId != null -> inc.updatedAt > sameId.updatedAt
-                    // то же место, созданное на другом устройстве, — не дублируем
-                    else -> existingPlaces.none { it.name.equals(inc.name, ignoreCase = true) }
-                }
-            }
-            placeDao.upsertAll(placesToSave)
-
             val aDao = db.attachmentDao()
             val existingAtt = aDao.getAll().associateBy { it.id }
             val allOwnerIds = allRecordIds + allDocIds
@@ -474,13 +482,15 @@ class BackupManager(
             compDao.upsertAll(compToSave)
 
             other = partsToSave.size + mToSave.size + docsToSave.size + dpToSave.size + tiresToSave.size + readingsToSave.size +
-                placesToSave.size + attToSave.size + codesToSave.size + notesToSave.size + compToSave.size
+                placesToSave.size + pointsToSave.size + attToSave.size + codesToSave.size + notesToSave.size + compToSave.size
 
             // запоминаем удалённое из копии (у себя — самое позднее)
             val local = tombDao.getAll().associateBy { it.id }
             tombDao.upsertAll(b.deleted.filter { t -> local[t.id]?.let { t.deletedAt > it.deletedAt } ?: true })
         }
         val deleted = if (mode == ImportMode.MERGE) applyDeletions(b.deleted) else 0
+        // копия из старой версии: у записей ещё нет связи с мастером — ставим по названию
+        CarRepository(db, photos, files).collectPlacesFromHistory()
         return ImportResult(v, r, p, rem, other, deleted)
     }
 
@@ -501,6 +511,7 @@ class BackupManager(
         pick(TombKind.TIRE, db.tireDao().getAll(), { it.id }, { it.updatedAt }).forEach { repo.deleteTire(it.id); n++ }
         pick(TombKind.COMPLAINT, db.complaintDao().getAll(), { it.id }, { it.updatedAt }).forEach { repo.deleteComplaint(it.id); n++ }
         pick(TombKind.PLACE, db.placeDao().getAll(), { it.id }, { it.updatedAt }).forEach { repo.deletePlace(it.id); n++ }
+        pick(TombKind.POINT, db.pointDao().getAll(), { it.id }, { it.updatedAt }).forEach { repo.deletePoint(it.id); n++ }
         pick(TombKind.CODE_NOTE, db.codeDao().getAllNotes(), { it.id }, { it.updatedAt }).forEach { repo.deleteCodeNote(it.id); n++ }
         // мелкие части записей и документов
         val parts = pick(TombKind.PART, db.partDao().getAll(), { it.id }, { it.updatedAt })

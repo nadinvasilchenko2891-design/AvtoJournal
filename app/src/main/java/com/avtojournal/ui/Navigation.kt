@@ -37,6 +37,8 @@ object Routes {
     const val MASTERS = "masters/{vehicleId}"
     const val MASTER = "master/{vehicleId}/{mid}"
     const val BOOKING = "booking/{vehicleId}/{bid}"
+    const val MY_MASTER = "my_master/{pid}"
+    fun myMaster(placeId: String) = "my_master/$placeId"
     fun masters(vehicleId: String) = "masters/$vehicleId"
     fun master(vehicleId: String, mid: Long) = "master/$vehicleId/$mid"
     fun booking(vehicleId: String, bid: Long) = "booking/$vehicleId/$bid"
@@ -194,8 +196,15 @@ fun AppNavHost(
                 onMasters = { nav.navigate(Routes.masters(id)) },
                 onOpenMaster = { mid -> nav.navigate(Routes.master(id, mid)) },
                 onOpenBooking = { bid -> nav.navigate(Routes.booking(id, bid)) },
+                onOpenPlace = { pid -> nav.navigate(Routes.myMaster(pid)) },
                 onSettings = { nav.navigate(Routes.SETTINGS) },
                 onTelegram = { nav.navigate(Routes.TELEGRAM) },
+            )
+        }
+        composable(Routes.MY_MASTER) { entry ->
+            com.avtojournal.ui.map.MyMasterScreen(
+                placeId = entry.arguments?.getString("pid")!!, onBack = { nav.popBackStack() },
+                onOpenRecord = { vid, rid -> nav.navigate(Routes.recordEdit(vid, rid)) { launchSingleTop = true } },
             )
         }
         composable(Routes.MASTERS) { entry ->
@@ -270,7 +279,7 @@ fun AppNavHost(
             com.avtojournal.ui.settings.TelegramScreen(onBack = { nav.popBackStack() })
         }
         composable(Routes.DIRECTORIES) {
-            com.avtojournal.ui.settings.DirectoriesScreen(onBack = { nav.popBackStack() })
+            com.avtojournal.ui.settings.DirectoriesScreen(onBack = { nav.popBackStack() }, onOpenPlace = { nav.navigate(Routes.myMaster(it)) })
         }
     }
     if (G.active) {

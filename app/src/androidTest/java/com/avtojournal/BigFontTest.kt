@@ -171,6 +171,17 @@ class BigFontTest {
         click("Год"); checkScreen("статистика_год")
         click("Всё время"); checkScreen("статистика_всё")
 
+        // V33: мастер — из справочника мест машины-примера
+        val repo = (ctx.applicationContext as AvtoApp).container.repository
+        val shop = runBlocking {
+            repo.savePoint(com.avtojournal.data.MyPoint(id = "big-p", name = "Гаражи на Болградской, бокс 14", lat = 45.35, lon = 28.84, notes = "Въезд со двора, работает до 18:00"))
+            repo.getPlaces().first { it.name.startsWith("Автосервис") }.also { repo.movePlace(it.id, repo.getPoints().first()) }
+        }
+        fromMenu("Карта"); click("Мои"); click("Список"); waitFor("Гаражи на Болградской, бокс 14"); checkScreen("мои_точки")
+        click("Гаражи на Болградской, бокс 14"); waitFor("Кто здесь работает"); check("точка"); shot("точка")
+        click(shop.name); waitFor("Что делал"); checkScreen("мастер")
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+
         fromMenu("На дороге"); click("Осмотр"); checkScreen("на_дороге_осмотр")
         click("ДТП"); checkScreen("на_дороге_дтп")
         click("Граница"); checkScreen("на_дороге_граница")
@@ -196,6 +207,10 @@ class BigFontTest {
         click("Новая запись"); waitFor("Заправка"); check("окно_плюс"); shot("окно_плюс")
         rule.onAllNodes(hasText("литры, сумма, пробег") and hasClickAction())[0].performClick()
         waitFor("Сохранить запись"); checkScreen("форма_заправки")
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        click("Новая запись"); waitFor("Заправка")
+        rule.onAllNodes(hasText("работа, запчасти, коды ошибок") and hasClickAction())[0].performClick()
+        waitFor("Кто делал"); checkScreen("форма_ремонта")
         val app = ctx.applicationContext as AvtoApp
         app.container.settings.setOnboardingDone(false)
         runBlocking { app.container.db.clearAllTables() }

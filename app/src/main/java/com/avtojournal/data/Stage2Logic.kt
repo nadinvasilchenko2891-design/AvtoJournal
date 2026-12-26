@@ -170,6 +170,17 @@ object Signals {
             }
         }
 
+        // --- гарантия на работу мастера: за две недели до конца (приходит и уведомлением) ---
+        records.forEach { r ->
+            val days = Math.floorDiv((r.workWarrantyUntil ?: return@forEach) - nowMs, DAY_MS).toInt()
+            if (days in 0..14) out += Signal(
+                SignalKind.WARRANTY, true,
+                if (days == 0) "Гарантия на работу заканчивается сегодня" else "Гарантия на работу — ещё $days дн.",
+                "«${r.title}»" + (if (r.place.isBlank()) "" else ", ${r.place.trim()}") + ". Проверьте, всё ли в порядке: пока мастер должен исправить бесплатно.",
+                "sig_ww_${r.id}", r.id,
+            )
+        }
+
         // --- мало топлива ---
         val rk = range?.rangeKm
         if (rk != null && rk < 80) {

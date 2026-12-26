@@ -314,21 +314,56 @@ interface PlaceDao {
     @Query("DELETE FROM places")
     suspend fun deleteAll()
 
-    /** Переименование места во всех записях и запчастях. */
-    @Query("UPDATE records SET place = :to, updatedAt = :t WHERE place = :from COLLATE NOCASE")
-    suspend fun renameInRecords(from: String, to: String, t: Long)
+    /** Название мастера / места во всех его записях. */
+    @Query("UPDATE records SET place = :to, placeId = :toId, updatedAt = :t WHERE placeId = :fromId")
+    suspend fun moveRecords(fromId: String, toId: String, to: String, t: Long)
+
+    @Query("UPDATE records SET place = :to, placeId = :toId, updatedAt = :t WHERE id IN (:ids)")
+    suspend fun assignRecords(ids: List<String>, toId: String, to: String, t: Long)
+
+    /** Связать запись с мастером по id (внутренняя связь: датой изменения записи не считается). */
+    @Query("UPDATE records SET placeId = :placeId WHERE id = :recordId")
+    suspend fun bindRecord(recordId: String, placeId: String)
+
+    /** Записям мастера, у которых место ещё не записано, вписать прежнее — перед его переездом. */
+    @Query("UPDATE records SET pointId = :pointId, placeWhere = :name, updatedAt = :t WHERE placeId = :placeId AND pointId = '' AND placeWhere = ''")
+    suspend fun fixWhere(placeId: String, pointId: String, name: String, t: Long)
 
     @Query("UPDATE parts SET shop = :to, updatedAt = :t WHERE shop = :from COLLATE NOCASE")
     suspend fun renameInParts(from: String, to: String, t: Long)
 
-    @Query("SELECT place AS name, type AS type, COUNT(*) AS cnt FROM records WHERE place != '' GROUP BY place, type")
+    @Query("SELECT place AS name, type AS type, placeId AS placeId, COUNT(*) AS cnt FROM records WHERE place != '' GROUP BY place, type, placeId")
     suspend fun usedInRecords(): List<PlaceUse>
 
-    @Query("SELECT shop AS name, 'PARTS' AS type, COUNT(*) AS cnt FROM parts WHERE shop != '' GROUP BY shop")
+    @Query("SELECT shop AS name, 'PARTS' AS type, '' AS placeId, COUNT(*) AS cnt FROM parts WHERE shop != '' GROUP BY shop")
     suspend fun usedInParts(): List<PlaceUse>
 }
 
-data class PlaceUse(val name: String, val type: String, val cnt: Int)
+data class PlaceUse(val name: String, val type: String, val cnt: Int, val placeId: String = "")
+
+@Dao
+interface PointDao {
+    @Query("SELECT * FROM my_points ORDER BY name COLLATE NOCASE")
+    fun observeAll(): Flow<List<MyPoint>>
+
+    @Query("SELECT * FROM my_points")
+    suspend fun getAll(): List<MyPoint>
+
+    @Query("SELECT * FROM my_points WHERE id = :id")
+    suspend fun get(id: String): MyPoint?
+
+    @Upsert
+    suspend fun upsert(p: MyPoint)
+
+    @Upsert
+    suspend fun upsertAll(list: List<MyPoint>)
+
+    @Query("DELETE FROM my_points WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("DELETE FROM my_points")
+    suspend fun deleteAll()
+}
 
 @Dao
 interface AttachmentDao {

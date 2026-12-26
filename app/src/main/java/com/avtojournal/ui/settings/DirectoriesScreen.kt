@@ -106,7 +106,7 @@ class DirectoriesViewModel(private val repo: CarRepository) : ViewModel() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DirectoriesScreen(onBack: () -> Unit) {
+fun DirectoriesScreen(onBack: () -> Unit, onOpenPlace: (String) -> Unit = {}) {
     val vm = appViewModel { DirectoriesViewModel(it.repository) }
     var tab by rememberSaveable { mutableStateOf(0) }
     Scaffold(
@@ -124,7 +124,7 @@ fun DirectoriesScreen(onBack: () -> Unit) {
                 }
             }
             when (tab) {
-                0 -> PlacesPage(vm)
+                0 -> PlacesPage(vm, onOpenPlace)
                 1 -> CodesPage(vm)
                 2 -> CurrenciesPage(LocalAppContainer.current.settings)
                 else -> PayAndSearchPage(LocalAppContainer.current.settings)
@@ -136,7 +136,7 @@ fun DirectoriesScreen(onBack: () -> Unit) {
 // ======================= Места =======================
 
 @Composable
-private fun PlacesPage(vm: DirectoriesViewModel) {
+private fun PlacesPage(vm: DirectoriesViewModel, onOpenPlace: (String) -> Unit) {
     val places by vm.places.collectAsStateWithLifecycle()
     var kind by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -176,7 +176,7 @@ private fun PlacesPage(vm: DirectoriesViewModel) {
             item { EmptyHint("Здесь будут СТО, мастера, магазины и АЗС. Они добавляются сами из записей, а при заполнении записи выбираются из списка.") }
         }
         items(list, key = { it.id }) { p ->
-            val n = vm.usage[p.name.trim().lowercase()] ?: 0
+            val n = Places.uses(vm.usage, p)
             Row(
                 Modifier.fillMaxWidth().clickable { edit = p }.padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -190,6 +190,8 @@ private fun PlacesPage(vm: DirectoriesViewModel) {
                     )
                 }
                 CallButton(p.phone)
+                // что делал, где работает, переезды
+                if (p.kind == PlaceKind.SERVICE) TextButton(onClick = { onOpenPlace(p.id) }) { Text("История") }
             }
         }
     }
@@ -283,7 +285,7 @@ private fun PlaceDialog(
 
 @Composable
 private fun MergeDialog(group: List<Place>, usage: Map<String, Int>, onMerge: (Place) -> Unit, onDismiss: () -> Unit) {
-    var keep by remember { mutableStateOf(group.maxBy { usage[it.name.trim().lowercase()] ?: 0 }) }
+    var keep by remember { mutableStateOf(group.maxBy { Places.uses(usage, it) }) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Объединить места") },
@@ -293,7 +295,7 @@ private fun MergeDialog(group: List<Place>, usage: Map<String, Int>, onMerge: (P
                 group.forEach { p ->
                     Row(Modifier.fillMaxWidth().clickable { keep = p }, verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = keep.id == p.id, onClick = { keep = p })
-                        Text("${p.name}  (записей: ${usage[p.name.trim().lowercase()] ?: 0})")
+                        Text("${p.name}  (записей: ${Places.uses(usage, p)})")
                     }
                 }
             }

@@ -491,10 +491,18 @@ fun RecordEditScreen(
                     }
                     PlaceField(
                         label = "АЗС", value = f.place, kind = kind, places = vm.places, usage = vm.placeUsage,
-                        onChange = { vm.form = vm.form.copy(place = it) },
+                        onChange = { vm.form = vm.form.copy(place = it, placeId = "", newPlace = false) },
                         modifier = Modifier.padding(top = 4.dp), highlight = "place" in vm.filled,
                     )
                 }
+
+                // ---------- Кто делал: мастер или СТО (V33) ----------
+                val byMaster = f.type in warrantyTypes
+                if (byMaster) com.avtojournal.ui.map.MasterField(
+                    value = f.place, chosen = f.placeId.isNotBlank() || f.newPlace, where = vm.masterWhere(), highlight = "place" in vm.filled,
+                    places = vm.places, points = vm.points, usage = vm.placeUsage, records = vm.allRecords,
+                    onText = { vm.typeMaster(it) }, onPick = { vm.pickMaster(it) }, onNew = { vm.newMaster(it) }, onPoint = { vm.setHere(it) },
+                )
 
                 // ---------- редкое и второстепенное — свёрнутыми строками ----------
                 val pays = container.settings.payMethods.value
@@ -517,16 +525,26 @@ fun RecordEditScreen(
                     }
                 }
                 FoldRow("Когда", Fmt.dateTime(f.date)) { DateTimeRow(f.date, { vm.form = vm.form.copy(date = it) }) }
-                if (!isFuel) {
+                if (byMaster) FoldRow("Гарантия на работу", f.workWarrantyUntil?.let { "до ${Fmt.date(it)}" } ?: "нет") {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(selected = f.workWarrantyUntil == null, onClick = { vm.form = vm.form.copy(workWarrantyUntil = null) }, label = { Text("Нет") })
+                        listOf(1 to "1 месяц", 3 to "3 месяца", 6 to "6 месяцев", 12 to "1 год").forEach { (m, t) ->
+                            val until = com.avtojournal.data.MyMasters.warrantyUntil(f.date, m)
+                            FilterChip(selected = f.workWarrantyUntil == until, onClick = { vm.form = vm.form.copy(workWarrantyUntil = until) }, label = { Text(t) })
+                        }
+                    }
+                    f.workWarrantyUntil?.let { DateTimeRow(it, { d -> vm.form = vm.form.copy(workWarrantyUntil = d) }, showTime = false) }
+                }
+                if (!isFuel && !byMaster) {
                     FoldRow(
-                        if (f.type == RecordType.PARTS) "Где и оплата" else "Где и оплата",
+                        "Где и оплата",
                         listOf(f.place, f.paymentMethod).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "не указано" },
                         startOpen = "place" in vm.filled,
                     ) {
                         PlaceField(
                             label = if (f.type == RecordType.PARTS) "Магазин" else "СТО / мастер",
                             value = f.place, kind = kind, places = vm.places, usage = vm.placeUsage,
-                            onChange = { vm.form = vm.form.copy(place = it) },
+                            onChange = { vm.form = vm.form.copy(place = it, placeId = "", newPlace = false) },
                             highlight = "place" in vm.filled,
                         )
                         PayChips(pays, f.paymentMethod) { vm.form = vm.form.copy(paymentMethod = it) }

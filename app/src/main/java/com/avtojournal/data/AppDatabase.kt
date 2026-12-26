@@ -13,9 +13,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         Part::class, MaintenanceItem::class, CarDocument::class, DocumentPhoto::class,
         TireSet::class, OdometerReading::class,
         Place::class, Attachment::class, RecordCode::class, CodeNote::class, Complaint::class,
-        Tombstone::class,
+        Tombstone::class, MyPoint::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -34,6 +34,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun codeDao(): CodeDao
     abstract fun complaintDao(): ComplaintDao
     abstract fun tombstoneDao(): TombstoneDao
+    abstract fun pointDao(): PointDao
 
     companion object {
         fun create(context: Context): AppDatabase =
@@ -223,6 +224,23 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** Версия 8 → 9: мои точки на карте; запись знает мастера по id и место на тот день; гарантия на работу. */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `my_points` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `lat` REAL NOT NULL, " +
+                        "`lon` REAL NOT NULL, `notes` TEXT NOT NULL, `vehicleIds` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, " +
+                        "`updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+                )
+                db.execSQL("ALTER TABLE `places` ADD COLUMN `pointId` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `places` ADD COLUMN `movesJson` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `records` ADD COLUMN `placeId` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `records` ADD COLUMN `pointId` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `records` ADD COLUMN `placeWhere` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `records` ADD COLUMN `workWarrantyUntil` INTEGER")
+            }
+        }
+
         /**
          * Все переходы по порядку. ПРАВИЛО: записи людей при обновлении не стираем — никакого
          * fallbackToDestructiveMigration. Новая версия базы = новый переход здесь + данные новых таблиц
@@ -230,6 +248,7 @@ abstract class AppDatabase : RoomDatabase() {
          */
         val MIGRATIONS = arrayOf(
             MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
+            MIGRATION_8_9,
         )
     }
 }

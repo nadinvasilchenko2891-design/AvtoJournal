@@ -28,9 +28,14 @@ object MapIcons {
         "car_dealer" to listOf("M4 16v-3l2-5h12l2 5v3zM4 16v2M20 16v2M4 13h16", circle(8f, 16f, 1f), circle(16f, 16f, 1f)),
         "border" to listOf("M3 9.5h18v4H3zM6 13.5V20M18 13.5V20M7 9.5l3 4M13 9.5l3 4"),
     )
+    // мои точки: звезда — просто место, человек — там работает мастер
+        .plus(mapOf(
+            "my" to listOf("M12 4l2.5 5.2 5.7.7-4.200 3.900 1.100 5.600-5.100-2.800-5.100 2.800 1.100-5.600L3.800 9.900l5.700-.7z"),
+            "my_man" to listOf(circle(12f, 8f, 3.6f), "M5 19.500c0-3.600 3.100-5.800 7-5.800s7 2.200 7 5.800"),
+        ))
     private val fallback = listOf(circle(12f, 12f, 4f))
 
-    fun color(kind: String): Int = (MapKinds.of(kind).color and 0xFFFFFFFF).toInt()
+    fun color(kind: String): Int = if (kind.startsWith("my")) 0xFFDB2777.toInt() else (MapKinds.of(kind).color and 0xFFFFFFFF).toInt()
 
     /** id картинки в стиле карты: «fuel», «fuel-s» (моё место). */
     // своя приставка: у подложки карты есть свои картинки «fuel» и т.п., и они перекрывали наши значки
@@ -40,7 +45,7 @@ object MapIcons {
      * Значок: круг [sizeDp] с белой обводкой. Сверху-справа оставлен запас под звёздочку,
      * чтобы оба варианта были одного размера и не смещались на карте.
      */
-    fun bitmap(ctx: Context, kind: String, mine: Boolean, sizeDp: Float = 30f): Bitmap {
+    fun bitmap(ctx: Context, kind: String, mine: Boolean, sizeDp: Float = 30f, badge: Int = 0): Bitmap {
         val d = ctx.resources.displayMetrics.density
         val s = sizeDp * d
         val pad = 6f * d
@@ -80,10 +85,25 @@ object MapIcons {
             star.transform(Matrix().apply { setScale(k, k); postTranslate(sx - 12f * k, sy - 12f * k) })
             fill.color = 0xFF1B1F26.toInt(); c.drawPath(star, fill)
         }
+        if (badge > 1) {
+            // сколько мастеров в этой точке
+            val r = 8f * d
+            val sx = pad + s - 3f * d
+            val sy = pad + 3f * d
+            fill.color = 0xFFFFFFFF.toInt(); c.drawCircle(sx, sy, r + 1.5f * d, fill)
+            fill.color = 0xFF14213D.toInt(); c.drawCircle(sx, sy, r, fill)
+            val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); textSize = 11f * d; textAlign = Paint.Align.CENTER; isFakeBoldText = true }
+            c.drawText(badge.toString(), sx, sy - (t.ascent() + t.descent()) / 2, t)
+        }
         return bmp
     }
 
     /** Все значки для стиля карты. */
     fun all(ctx: Context): Map<String, Bitmap> =
-        (MapKinds.all.map { it.id }).flatMap { k -> listOf(imageId(k, false) to bitmap(ctx, k, false), imageId(k, true) to bitmap(ctx, k, true)) }.toMap()
+        (MapKinds.all.map { it.id }).flatMap { k -> listOf(imageId(k, false) to bitmap(ctx, k, false), imageId(k, true) to bitmap(ctx, k, true)) }.toMap() +
+            mapOf(myImage(0) to bitmap(ctx, "my", false, 34f), myImage(1) to bitmap(ctx, "my_man", false, 34f)) +
+            (2..9).associate { myImage(it) to bitmap(ctx, "my_man", false, 34f, it) }
+
+    /** Картинка моей точки по числу мастеров в ней. */
+    fun myImage(masters: Int) = "aj-my-${masters.coerceIn(0, 9)}"
 }

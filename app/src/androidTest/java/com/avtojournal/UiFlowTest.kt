@@ -353,6 +353,102 @@ class UiFlowTest {
         org.junit.Assert.assertTrue("plan" in app.container.settings.guideDone)
     }
 
+    /**
+     * V33: мои точки и мастера. В гаражах трое, истории не смешиваются; мастер переезжает — старая запись помнит
+     * прежнее место; в записи набрали «Са» — видны два Саши.
+     */
+    @Test
+    fun myMasters() = dumpOnFailure {
+        val app = ctx.applicationContext as AvtoApp
+        val repo = app.container.repository
+        openTestCar()
+        val vid = "7e57da7a-0000-4c28-b41a-000000000001"
+        val day = 86_400_000L
+        val t = System.currentTimeMillis()
+        val garages = com.avtojournal.data.MyPoint(id = "p-gar", name = "Гаражи, Болградская", lat = 45.3520, lon = 28.8400)
+        val box = com.avtojournal.data.MyPoint(id = "p-box", name = "Клушина, бокс 7", lat = 45.3600, lon = 28.8300)
+        fun place(id: String, name: String, point: String) = com.avtojournal.data.Place(id = id, name = name, phone = "+380000000000", pointId = point)
+        runBlocking {
+            repo.savePoint(garages); repo.savePoint(box)
+            listOf(place("m-sasha", "Саша", "p-gar"), place("m-sasha2", "Саша", "p-box"), place("m-yura", "Юра", "p-gar"), place("m-vitya", "Витя", "p-gar"))
+                .forEach { repo.savePlace(it) }
+            suspend fun rec(id: String, who: String, name: String, title: String, ago: Int, cost: Double, w: Long? = null, type: com.avtojournal.data.RecordType = com.avtojournal.data.RecordType.REPAIR) =
+                repo.saveRecord(
+                    com.avtojournal.data.CarRecord(id = id, vehicleId = vid, type = type, title = title, date = t - ago * day, odometer = 190_000 - ago * 40, cost = cost, place = name, placeId = who, workWarrantyUntil = w),
+                    emptyList(), emptyList(), emptyList(), emptyList(),
+                )
+            rec("r-s1", "m-sasha", "Саша", "Ступичный подшипник", 300, 4100.0)
+            rec("r-s2", "m-sasha", "Саша", "Передние стойки и опоры", 40, 3800.0, w = t + 10 * day)
+            rec("r-e1", "m-sasha2", "Саша", "Ремонт генератора", 90, 1200.0)
+            rec("r-y1", "m-yura", "Юра", "Диагностика двигателя", 70, 500.0, type = com.avtojournal.data.RecordType.DIAG)
+            rec("r-v1", "m-vitya", "Витя", "Сварка порога", 110, 2400.0)
+        }
+        // Главная: гарантия на работу заканчивается
+        waitFor("Гарантия на работу", substring = true)
+
+        // карта → «Мои» → список → точка с тремя мастерами
+        fromMenu("Карта")
+        click("Мои")
+        waitFor("Моих точек: 2", substring = true)
+        shot("map_mine")
+        click("Список")
+        click("Гаражи, Болградская")
+        waitFor("Кто здесь работает")
+        waitFor("Юра"); waitFor("Витя"); waitFor("диагностика"); waitFor("сварка")
+        shot("point_card")
+
+        // карточка мастера: история только его, переезд
+        click("Саша")
+        waitFor("Что делал")
+        waitFor("Передние стойки и опоры")
+        check(rule.onAllNodesWithText("Ремонт генератора").fetchSemanticsNodes().isEmpty()) { "Истории двух Саш смешались" }
+        check(rule.onAllNodesWithText("Сварка порога").fetchSemanticsNodes().isEmpty()) { "В истории Саши — работа Вити" }
+        click("Переехал")
+        waitFor("Куда переехал")
+        shot("master_move")
+        click("Клушина, бокс 7")
+        waitFor("Где работал раньше")
+        waitFor("Гаражи, Болградская")
+        shot("master_card")
+        runBlocking {
+            val old = repo.getRecord("r-s2")!!
+            org.junit.Assert.assertEquals("Гаражи, Болградская", old.placeWhere)
+            org.junit.Assert.assertEquals("p-gar", old.pointId)
+            org.junit.Assert.assertEquals("p-box", repo.getPlaces().first { it.id == "m-sasha" }.pointId)
+        }
+        // старая запись показывает прежнее место
+        click("Передние стойки и опоры")
+        waitFor("Гаражи, Болградская")
+        shot("record_where")
+        clickDesc("Назад")
+        waitFor("Где работал раньше")
+        clickDesc("Назад")
+
+        // новая запись: «Са» — два Саши и «Новый»
+        openAdd("работа, запчасти, коды ошибок")
+        type("Название работ / покупки", "Стойки стабилизатора")
+        type("Сумма", "700")
+        type("Кто делал", "Са")
+        waitFor("Новый: «Са»")
+        waitFor("электрика", substring = true)
+        shot("record_who")
+        rule.onAllNodes(hasText("ходовая", substring = true) and hasClickAction())[0].performClick()
+        waitFor("Клушина, бокс 7")
+        click("Гарантия на работу")
+        selectChip("6 месяцев")
+        shot("record_warranty")
+        save()
+        val deadline = System.currentTimeMillis() + 15_000
+        var saved: com.avtojournal.data.CarRecord? = null
+        while (saved == null && System.currentTimeMillis() < deadline) {
+            saved = runBlocking { repo.getRecords(vid) }.firstOrNull { it.title == "Стойки стабилизатора" }
+            Thread.sleep(200)
+        }
+        org.junit.Assert.assertEquals("m-sasha", saved!!.placeId)
+        org.junit.Assert.assertEquals("Клушина, бокс 7", saved.placeWhere)
+        org.junit.Assert.assertNotNull(saved.workWarrantyUntil)
+    }
+
     /** V28: все остальные темы проходятся до конца (Настройки, разделы, карта) и отмечаются изученными. */
     @Test
     fun demoAllTopics() = dumpOnFailure {
@@ -543,8 +639,8 @@ class UiFlowTest {
         type("Сумма", "1500")
         type("Пробег", "100500")
         type("Название работ / покупки", "Замена масла")
-        // место и оплата — в свёрнутой строке «Где и оплата»
-        click("Где и оплата")
+        // оплата — в свёрнутой строке
+        click("Оплата")
         selectChip("Карта")
         click("Моторное масло и масляный фильтр")
         click("Запчасть", substring = true)
@@ -628,8 +724,9 @@ class UiFlowTest {
         shot("code_dialog")
         click("Готово")
         waitFor("P0128")
-        click("Где и оплата")
-        pickPlace("СТО / мастер", "СТО Кишинёв")
+        type("Кто делал", "СТО Кишинёв")
+        click("Новый: «СТО Кишинёв»")
+        waitFor("Я сейчас у него")
         shot("diag_record")
         save()
         waitFor("200 лей", substring = true)

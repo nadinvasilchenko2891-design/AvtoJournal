@@ -37,7 +37,11 @@ import com.avtojournal.ui.Fmt
 import com.avtojournal.ui.asInput
 import com.avtojournal.ui.parseDouble
 import com.avtojournal.ui.parseInt
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+
+/** Где бывает гарантия на работу мастера. */
+val warrantyTypes = setOf(RecordType.REPAIR, RecordType.SERVICE, RecordType.TIRES, RecordType.DIAG, RecordType.OTHER)
 
 data class RecordForm(
     val type: RecordType = RecordType.SERVICE,
@@ -58,6 +62,11 @@ data class RecordForm(
     val diagTool: String = "",
     val missedPrevious: Boolean = false,
     val paymentMethod: String = "",
+    /** Выбранный мастер / АЗС. Пусто — найдём по названию при сохранении. */
+    val placeId: String = "",
+    /** «Новый» / «Другой Саша»: завести мастера, даже если тёзка уже есть. */
+    val newPlace: Boolean = false,
+    val workWarrantyUntil: Long? = null,
 )
 
 class RecordEditViewModel(
@@ -86,6 +95,28 @@ class RecordEditViewModel(
         private set
     var placeUsage by mutableStateOf<Map<String, Int>>(emptyMap())
         private set
+    var points by mutableStateOf<List<com.avtojournal.data.MyPoint>>(emptyList())
+        private set
+    /** Записи всех машин — чтобы у мастера было видно, чем он занимается. */
+    var allRecords by mutableStateOf<List<CarRecord>>(emptyList())
+        private set
+    /** «Я сейчас у него»: где работает выбранный мастер. Сохраняется вместе с записью. */
+    var herePoint by mutableStateOf<com.avtojournal.data.MyPoint?>(null)
+        private set
+
+    fun typeMaster(text: String) { form = form.copy(place = text, placeId = "", newPlace = false); herePoint = null }
+    fun pickMaster(p: Place) { form = form.copy(place = p.name, placeId = p.id, newPlace = false); herePoint = null }
+    fun newMaster(name: String) { form = form.copy(place = name, placeId = "", newPlace = true); herePoint = null }
+    fun setHere(p: com.avtojournal.data.MyPoint) { herePoint = p }
+
+    /** Где делали: у старой записи — место на тот день, у новой — нынешнее место мастера. */
+    fun masterWhere(): String {
+        herePoint?.let { return it.name }
+        val o = original
+        if (o != null && o.placeId == form.placeId && o.placeWhere.isNotBlank()) return points.firstOrNull { it.id == o.pointId }?.name ?: o.placeWhere
+        val p = places.firstOrNull { it.id == form.placeId } ?: return ""
+        return com.avtojournal.data.MyMasters.whereAt(p, points, form.date).second
+    }
 
     /** Пробег: последний известный и оценка «сейчас» — для подстановки и предупреждения. */
     var lastOdometer by mutableIntStateOf(0)
@@ -141,6 +172,8 @@ class RecordEditViewModel(
             codeHistory = repo.getCodeHistory(vehicleId).filter { it.code.recordId != recordId }
             places = repo.getPlaces()
             placeUsage = repo.placeUsage()
+            points = repo.getPoints()
+            allRecords = repo.observeAllRecords().first()
             val mine = if (recordId != null) repo.getComplaintsByRecord(recordId) else emptyList()
             complaints = mine + repo.getOpenComplaints(vehicleId).filter { o -> mine.none { it.id == o.id } }
             resolved = mine.map { it.id }.toSet()
@@ -177,6 +210,8 @@ class RecordEditViewModel(
                     amount = (amountMain / rate).takeIf { it > 0 }?.asInput().orEmpty(),
                     liters = src.liters?.asInput().orEmpty(),
                     place = src.place,
+                    placeId = src.placeId,
+                    workWarrantyUntil = if (isCopy) null else src.workWarrantyUntil,
                     notes = if (isCopy) "" else src.notes,
                     fullTank = src.fullTank,
                     fuelKind = src.fuelKind,
@@ -231,7 +266,7 @@ class RecordEditViewModel(
         r.amount?.let { f = f.copy(amount = it.asInput()); keys += "amount" }
         r.odometer?.let { f = f.copy(odometer = it.toString()); keys += "odometer" }
         r.liters?.let { f = f.copy(liters = it.asInput()); keys += "liters" }
-        r.place?.let { f = f.copy(place = it); keys += "place" }
+        r.place?.let { f = f.copy(place = it, placeId = "", newPlace = false); keys += "place" }
         r.fuelKind?.let { f = f.copy(fuelKind = it) }
         r.fullTank?.let { f = f.copy(fullTank = it) }
         r.title?.let { f = f.copy(title = it); keys += "title" }
@@ -382,14 +417,14 @@ class RecordEditViewModel(
                 ?: places.firstOrNull { it.name.equals(com.avtojournal.data.MapLogic.title(mp), ignoreCase = true) }
             val p = if (existing?.mapId == mp.id) existing else repo.linkMapPlace(mp, existing)
             places = places.filter { it.id != p.id } + p
-            form = form.copy(place = p.name)
+            form = form.copy(place = p.name, placeId = p.id)
         }
     }
 
     fun dropStation() {
         val st = nearStation ?: return
         nearStation = null
-        if (form.place.isNotBlank() && places.any { it.mapId == st.first.id && it.name == form.place }) form = form.copy(place = "")
+        if (form.place.isNotBlank() && places.any { it.mapId == st.first.id && it.name == form.place }) form = form.copy(place = "", placeId = "")
     }
 
     fun lastFuelPrice(): Double? {
@@ -467,6 +502,15 @@ class RecordEditViewModel(
         if (saving) return@launch
         saving = true
         val f = form
+        // мастер: выбранный, новый или найденный по имени; «Я сейчас у него» — отмечаем, где он работает
+        val placeKind = com.avtojournal.data.Places.kindFor(f.type)
+        val placeId = when {
+            f.place.isBlank() -> ""
+            f.placeId.isNotBlank() -> f.placeId
+            else -> repo.placeIdFor(f.place, placeKind, another = f.newPlace)
+        }
+        val here = herePoint
+        if (here != null && placeId.isNotBlank()) repo.movePlace(placeId, here)
         val base = original ?: CarRecord(id = id, vehicleId = vehicleId, type = f.type, title = "", date = f.date)
         val isFuel = f.type == RecordType.FUEL
         val foreign = f.currency.isNotBlank()
@@ -489,6 +533,10 @@ class RecordEditViewModel(
             rate = if (foreign) rate else null,
             liters = if (isFuel || f.type == RecordType.OIL) parseDouble(f.liters) else null,
             place = f.place.trim(),
+            placeId = placeId,
+            pointId = if (here != null) here.id else base.pointId,
+            placeWhere = if (here != null) here.name else base.placeWhere,
+            workWarrantyUntil = if (f.type in warrantyTypes) f.workWarrantyUntil else null,
             notes = f.notes.trim(),
             fullTank = if (isFuel) f.fullTank else true,
             fuelKind = if (isFuel) f.fuelKind else 0,

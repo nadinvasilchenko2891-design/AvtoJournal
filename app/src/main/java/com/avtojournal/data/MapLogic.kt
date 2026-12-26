@@ -298,11 +298,22 @@ object MapLogic {
     fun linkedPlace(p: MapPlace, mine: List<Place>): Place? =
         mine.firstOrNull { it.mapId == p.id }
 
+    /** Мои места с общей карты (фильтр «Мои»): видны и без интернета, и вне загруженной области. */
+    fun myLinked(mine: List<Place>, loaded: List<MapPlace>): List<MapPlace> {
+        val byId = loaded.associateBy { it.id }
+        return mine.filter { it.mapId.isNotBlank() && it.lat != null && it.lon != null }.distinctBy { it.mapId }.map { p ->
+            byId[p.mapId] ?: MapPlace(
+                id = p.mapId, kind = when (p.kind) { PlaceKind.FUEL -> "fuel"; PlaceKind.SHOP -> "car_parts"; else -> "car_repair" },
+                name = p.name, phone = p.phone, address = p.address, lat = p.lat!!, lon = p.lon!!,
+            )
+        }
+    }
+
     /** Моя последняя цена топлива на этой АЗС: (цена за литр, дата). */
     fun myFuelPrice(local: Place?, records: List<CarRecord>): Pair<Double, Long>? {
         if (local == null) return null
         val r = records.filter {
-            it.type == RecordType.FUEL && it.place.equals(local.name, ignoreCase = true) && (it.liters ?: 0.0) > 0 && it.cost > 0
+            it.type == RecordType.FUEL && MyMasters.belongs(it, local) && (it.liters ?: 0.0) > 0 && it.cost > 0
         }.maxByOrNull { it.date } ?: return null
         return (r.cost / r.liters!!) to r.date
     }
@@ -310,7 +321,7 @@ object MapLogic {
     /** Сколько раз я был в этом месте и сколько потратил. */
     fun myVisits(local: Place?, records: List<CarRecord>): Pair<Int, Double> {
         if (local == null) return 0 to 0.0
-        val rs = records.filter { it.place.equals(local.name, ignoreCase = true) }
+        val rs = records.filter { MyMasters.belongs(it, local) }
         return rs.size to rs.sumOf { it.cost }
     }
 

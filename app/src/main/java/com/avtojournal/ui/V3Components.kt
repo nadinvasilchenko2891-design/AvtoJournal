@@ -178,7 +178,7 @@ fun PlacePickerSheet(
     val q = query.trim().lowercase()
     val list = places
         .filter { (kind == null || it.kind == kind) && (q.isEmpty() || it.name.lowercase().contains(q) || it.address.lowercase().contains(q)) }
-        .sortedByDescending { usage[it.name.trim().lowercase()] ?: 0 }
+        .sortedByDescending { com.avtojournal.data.Places.uses(usage, it) }
     val exact = places.any { it.name.trim().equals(query.trim(), ignoreCase = true) }
 
     ModalBottomSheet(
@@ -227,7 +227,7 @@ fun PlacePickerSheet(
                     }
                 }
                 items(list, key = { it.id }) { p ->
-                    val n = usage[p.name.trim().lowercase()] ?: 0
+                    val n = com.avtojournal.data.Places.uses(usage, p)
                     Row(
                         Modifier
                             .fillMaxWidth()

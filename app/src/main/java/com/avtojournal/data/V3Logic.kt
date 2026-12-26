@@ -113,6 +113,35 @@ object Installed {
 }
 
 object Places {
+    /** Место по названию. Одинаковых несколько (два Саши) — сначала того же вида, затем заведённое раньше. */
+    fun byName(places: List<Place>, name: String, kind: String): Place? =
+        places.filter { it.name.trim().equals(name.trim(), ignoreCase = true) }
+            .minWithOrNull(compareBy<Place> { it.kind != kind }.thenBy { it.createdAt }.thenBy { it.id })
+
+    /**
+     * «Объединить» из копии: (что сохранить, чужой id → свой id того же места).
+     * То же место с другого телефона (один тёзка с каждой стороны) не дублируем. Два Саши в одной копии — разные люди.
+     */
+    fun merge(existing: List<Place>, incoming: List<Place>): Pair<List<Place>, Map<String, String>> {
+        val byId = existing.associateBy { it.id }
+        val incomingIds = incoming.map { it.id }.toSet()
+        fun key(p: Place) = p.kind to p.name.trim().lowercase()
+        val here = existing.groupBy(::key)
+        val there = incoming.groupBy(::key)
+        val save = ArrayList<Place>()
+        val same = HashMap<String, String>()
+        for (inc in incoming) {
+            val ex = byId[inc.id]
+            if (ex != null) { if (inc.updatedAt > ex.updatedAt) save += inc; continue }
+            val twin = here[key(inc)]?.singleOrNull()?.takeIf { it.id !in incomingIds && there[key(inc)]?.size == 1 }
+            if (twin != null) same[inc.id] = twin.id else save += inc
+        }
+        return save to same
+    }
+
+    /** Сколько записей и запчастей у места (по карте из CarRepository.placeUsage). */
+    fun uses(usage: Map<String, Int>, p: Place): Int = (usage[p.id] ?: 0) + (usage[p.name.trim().lowercase()] ?: 0)
+
     private fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
 
     /** Похоже ли на одно и то же место: «Болградская СТО» / «болградская сто» / «Болградская CTO». */
@@ -132,6 +161,8 @@ object Places {
         for (p in places) {
             if (p.id in used) continue
             val g = places.filter { it.id !in used && it.kind == p.kind && (it.id == p.id || similar(it.name, p.name)) }
+                // совсем одинаковые имена заводят нарочно (два Саши) — не предлагаем их склеить
+                .distinctBy { it.name.trim() }
             if (g.size > 1) { groups += g; g.forEach { used += it.id } }
         }
         return groups
@@ -203,8 +234,8 @@ data class FuelPlacePrice(val name: String, val kind: Int, val avgPrice: Double,
 object PlaceStats {
     fun spend(records: List<CarRecord>): List<PlaceSpend> =
         records.filter { it.type != RecordType.FUEL && it.place.isNotBlank() && it.cost > 0 }
-            .groupBy { it.place.trim() }
-            .map { (n, l) -> PlaceSpend(n, l.sumOf { it.cost }, l.size) }
+            .groupBy { it.placeId.ifBlank { it.place.trim() } } // два Саши — две строки
+            .map { (_, l) -> PlaceSpend(l.first().place.trim(), l.sumOf { it.cost }, l.size) }
             .sortedByDescending { it.total }
 
     fun shops(parts: List<PartWithRecord>): List<PlaceSpend> =

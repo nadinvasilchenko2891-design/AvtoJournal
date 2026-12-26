@@ -188,6 +188,7 @@ class DatabaseTest {
         5 -> db.execSQL("INSERT INTO complaints VALUES ('cp1','v1','Стук справа',4000,152000,1,'r1',5000,'стойка',4000,5000)")
         6 -> db.execSQL("UPDATE records SET paymentMethod='Карта' WHERE id='r1'")
         7 -> db.execSQL("UPDATE places SET mapId='osm:1', lat=45.35, lon=28.84")
+        8 -> db.execSQL("INSERT INTO tombstones VALUES ('tomb1','record',5000)")
         else -> error("База версии $v: добавьте сюда данные её новых таблиц и полей")
     }
 
@@ -407,6 +408,78 @@ class DatabaseTest {
         assertEquals(2, c.recordDao().getAll().size)
         assertEquals(1, c.photoDao().getAll().size)
 
+        a.close(); b.close(); c.close()
+    }
+
+    /** V33: мастера и точки в копии; старая копия без связей; тёзки не склеиваются; покупателю точки не уходят. */
+    @Test
+    fun masters_backupMoveSplit() = runBlocking {
+        val photos = PhotoStorage(ctx, "photos_masters_test")
+        val files = AttachmentStorage(ctx, "files_masters_test")
+        fun db() = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).build()
+        fun bytes(d: AppDatabase) = runBlocking { ByteArrayOutputStream().also { BackupManager(ctx, d, photos, files).export(it) }.toByteArray() }
+        val a = db()
+        val repo = CarRepository(a, photos, files)
+        repo.saveVehicle(Vehicle(id = "veh", name = "Тестовая"))
+        val gar = com.avtojournal.data.MyPoint(id = "gar", name = "Гаражи", lat = 45.1, lon = 28.8, vehicleIds = "veh")
+        val box = com.avtojournal.data.MyPoint(id = "box", name = "Бокс 7", lat = 45.2, lon = 28.9)
+        repo.savePoint(gar)
+        repo.savePlace(com.avtojournal.data.Place(id = "s1", name = "Саша", pointId = "gar"))
+        repo.savePlace(com.avtojournal.data.Place(id = "s2", name = "Саша"))
+        suspend fun rec(id: String, who: String, date: Long) = repo.saveRecord(
+            CarRecord(id = id, vehicleId = "veh", type = RecordType.REPAIR, title = id, date = date, place = "Саша", placeId = who),
+            emptyList(), emptyList(), emptyList(), emptyList(),
+        )
+        rec("old", "s1", 1000)
+        rec("other", "s2", 2000)
+        repo.movePlace("s1", box)
+        assertEquals("Гаражи", a.recordDao().get("old")!!.placeWhere)
+        rec("late", "s1", 1500) // записали задним числом — место на тот день
+        assertEquals("gar", a.recordDao().get("late")!!.pointId)
+        rec("new", "s1", System.currentTimeMillis() + 1000)
+        assertEquals("box", a.recordDao().get("new")!!.pointId)
+
+        // копия туда-обратно: точки, мастера, переезды
+        val b = db()
+        BackupManager(ctx, b, photos, files).import(ByteArrayInputStream(bytes(a)), ImportMode.REPLACE)
+        assertEquals(a.pointDao().getAll().toSet(), b.pointDao().getAll().toSet())
+        assertEquals(a.placeDao().getAll().toSet(), b.placeDao().getAll().toSet())
+        assertEquals(a.recordDao().getAll().toSet(), b.recordDao().getAll().toSet())
+        // «Объединить» той же копии — два Саши остаются двумя, третьего не появляется
+        BackupManager(ctx, b, photos, files).import(ByteArrayInputStream(bytes(a)), ImportMode.MERGE)
+        assertEquals(2, b.placeDao().getAll().size)
+
+        // удалённая точка не воскресает, мастер и история целы
+        repo.deletePoint("box")
+        BackupManager(ctx, b, photos, files).import(ByteArrayInputStream(bytes(a)), ImportMode.MERGE)
+        assertNull(b.pointDao().get("box"))
+        assertEquals("Бокс 7", b.recordDao().get("new")!!.placeWhere)
+        assertEquals("s1", b.recordDao().get("new")!!.placeId)
+
+        // разделить: часть записей — другому человеку
+        val other = repo.splitPlace(a.placeDao().get("s1")!!, listOf("late"), "Коля")
+        assertEquals(other.id, a.recordDao().get("late")!!.placeId)
+        assertEquals("Коля", a.recordDao().get("late")!!.place)
+        assertEquals("s1", a.recordDao().get("old")!!.placeId)
+
+        // передача истории: личных точек и названий мест в файле нет
+        val out = ByteArrayOutputStream()
+        BackupManager(ctx, a, photos, files).exportVehicle("veh", withDocuments = false, out = out)
+        val c = db()
+        BackupManager(ctx, c, photos, files).import(ByteArrayInputStream(out.toByteArray()), ImportMode.REPLACE)
+        assertTrue(c.pointDao().getAll().isEmpty())
+        assertTrue(c.recordDao().getAll().all { it.pointId.isEmpty() && it.placeWhere.isEmpty() })
+        assertTrue(c.placeDao().getAll().all { it.pointId.isEmpty() && it.movesJson.isEmpty() })
+        assertEquals(3, c.placeDao().getAll().size)
+
+        // запись из старой копии (без id) связывается с мастером по названию
+        c.recordDao().upsert(CarRecord(id = "v8", vehicleId = "veh", type = RecordType.REPAIR, title = "v8", date = 1, place = "Коля"))
+        CarRepository(c, photos, files).collectPlacesFromHistory()
+        assertEquals(other.id, c.recordDao().get("v8")!!.placeId)
+
+        // удалили машину — её точка становится общей, а не пропадает
+        repo.deleteVehicle("veh")
+        assertEquals("", a.pointDao().get("gar")!!.vehicleIds)
         a.close(); b.close(); c.close()
     }
 

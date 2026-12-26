@@ -123,6 +123,15 @@ data class CarRecord(
     val missedPrevious: Boolean = false,
     /** Способ оплаты: «Наличные», «Карта»… Пусто — не указан. */
     val paymentMethod: String = "",
+    // ---- v9: кто делал и где ----
+    /** id мастера / СТО / АЗС в справочнике ([Place]). Название — в [place]. Пусто — ещё не связано. */
+    val placeId: String = "",
+    /** Моя точка, где это делали. Мастер переедет — в записи останется прежняя. */
+    val pointId: String = "",
+    /** Название той точки или адрес на тот день (текстом: точку могут удалить). */
+    val placeWhere: String = "",
+    /** Гарантия на работу действует до. */
+    val workWarrantyUntil: Long? = null,
 ) {
     val isForeign: Boolean get() = currency.isNotBlank() && amountOriginal != null
     fun doneItems(): Set<String> = doneItemIds.split(',').filter { it.isNotBlank() }.toSet()
@@ -357,7 +366,7 @@ data class OdometerReading(
 
 // ======================= v3 =======================
 
-/** Справочник мест: СТО / мастер, магазин, АЗС. В записях хранится название места. */
+/** Справочник: СТО / мастер, магазин, АЗС. В записи — название и id (два Саши — два разных мастера). */
 @Serializable
 @Entity(tableName = "places")
 data class Place(
@@ -374,7 +383,37 @@ data class Place(
     val mapId: String = "",
     val lat: Double? = null,
     val lon: Double? = null,
+    // ---- v9 ----
+    /** Моя точка, где мастер работает сейчас ([MyPoint]). Пусто — место не отмечено. */
+    val pointId: String = "",
+    /** Где работал раньше: список [PlaceMove] в JSON, по порядку переездов. */
+    val movesJson: String = "",
 )
+
+/** Переезд мастера: работал в точке [pointId] («[name]») до [until]. */
+@Serializable
+data class PlaceMove(val pointId: String, val name: String, val until: Long)
+
+/**
+ * Моя точка на карте: гаражи, бокс, мойка… Видна только хозяину и на наш сервер НЕ отправляется
+ * (решение владельца 26.12.2026). Хранится в базе телефона и попадает в копию, которую человек делает сам.
+ */
+@Serializable
+@Entity(tableName = "my_points")
+data class MyPoint(
+    @PrimaryKey val id: String = newId(),
+    val name: String,
+    val lat: Double,
+    val lon: Double,
+    val notes: String = "",
+    /** id машин через запятую; пусто — для всех машин. */
+    val vehicleIds: String = "",
+    val createdAt: Long = now(),
+    val updatedAt: Long = now(),
+) {
+    fun vehicles(): Set<String> = vehicleIds.split(',').filter { it.isNotBlank() }.toSet()
+    fun visibleFor(vehicleId: String?): Boolean = vehicles().let { it.isEmpty() || vehicleId == null || vehicleId in it }
+}
 
 object PlaceKind {
     const val SERVICE = "SERVICE"
@@ -573,6 +612,7 @@ object TombKind {
     const val DOC_PHOTO = "doc_photo"
     const val TIRE = "tire"
     const val PLACE = "place"
+    const val POINT = "point"
     const val ATTACHMENT = "attachment"
     const val CODE = "code"
     const val CODE_NOTE = "code_note"

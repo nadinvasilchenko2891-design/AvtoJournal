@@ -32,6 +32,7 @@ class CarRepository(
     private val codeDao = db.codeDao()
     private val complaintDao = db.complaintDao()
     private val tombDao = db.tombstoneDao()
+    private val pointDao = db.pointDao()
 
     /** Запомнить удалённое (см. [Tombstone]). */
     private suspend fun tomb(kind: String, ids: Collection<String>) {
@@ -70,6 +71,10 @@ class CarRepository(
             if (attachments.isNotEmpty()) attachmentDao.deleteAll(attachments)
             complaintDao.deleteByVehicle(id)
             vehicleDao.delete(v) // всё остальное удалится каскадно
+            // точка была только для этой машины — чтобы не пропала с карты, показываем для всех
+            pointDao.getAll().filter { id in it.vehicles() }.forEach {
+                pointDao.upsert(it.copy(vehicleIds = (it.vehicles() - id).joinToString(","), updatedAt = now()))
+            }
             // машина + её записи и документы: при «Объединить» из старой копии не вернутся
             tomb(TombKind.VEHICLE, listOf(id))
             tomb(TombKind.RECORD, recordIds)
@@ -113,7 +118,19 @@ class CarRepository(
         resolvedComplaints: Set<String>? = null,
     ) {
         db.withTransaction {
-            recordDao.upsert(record.copy(updatedAt = now()))
+            // мастер, магазин, АЗС попадают в справочник сами; запись связывается с ними по id
+            val kind = Places.kindFor(record.type)
+            val placeId = if (record.place.isBlank()) "" else record.placeId.ifBlank { ensurePlace(record.place, kind) }
+            val was = recordDao.get(record.id)
+            // сменили мастера — место прежнего к этой записи уже не относится
+            val rec = if (was != null && was.placeId != placeId && was.pointId == record.pointId && was.placeWhere == record.placeWhere)
+                record.copy(pointId = "", placeWhere = "") else record
+            val (pointId, where) = when {
+                placeId.isBlank() -> "" to ""
+                rec.pointId.isNotBlank() || rec.placeWhere.isNotBlank() -> rec.pointId to rec.placeWhere
+                else -> placeDao.get(placeId)?.let { MyMasters.whereAt(it, pointDao.getAll(), rec.date) } ?: ("" to "")
+            }
+            recordDao.upsert(rec.copy(placeId = placeId, pointId = pointId, placeWhere = where, updatedAt = now()))
             // жалобы, которые решила эта запись
             if (resolvedComplaints != null) {
                 val t = now()
@@ -166,8 +183,6 @@ class CarRepository(
                 }
             }
 
-            // места попадают в справочник сами
-            ensurePlace(record.place, Places.kindFor(record.type))
             parts.forEach { ensurePlace(it.shop, PlaceKind.SHOP) }
         }
         removedPhotos.forEach { photos.delete(it.fileName) }
@@ -193,9 +208,7 @@ class CarRepository(
     suspend fun importCsv(vehicleId: String, rows: List<CsvRow>): Pair<Int, Int> {
         val (recs, dup) = CsvImport.toRecords(rows, vehicleId, recordDao.getByVehicle(vehicleId))
         db.withTransaction {
-            recs.forEach { recordDao.upsert(it) }
-            recs.map { it.place.trim() to Places.kindFor(it.type) }.distinctBy { it.first.lowercase() }
-                .forEach { (n, k) -> ensurePlace(n, k) }
+            recs.forEach { recordDao.upsert(it.copy(placeId = ensurePlace(it.place, Places.kindFor(it.type)))) }
         }
         return recs.size to dup
     }
@@ -294,28 +307,35 @@ class CarRepository(
     fun observePlaces(): Flow<List<Place>> = placeDao.observeAll()
     suspend fun getPlaces(): List<Place> = placeDao.getAll()
 
-    /** Сколько раз место встречается в записях и запчастях (по названию, без учёта регистра). */
+    /** Сколько раз место встречается: по id (записи) и по названию (запчасти, старые записи). Читать — [Places.uses]. */
     suspend fun placeUsage(): Map<String, Int> {
         val m = HashMap<String, Int>()
         (placeDao.usedInRecords() + placeDao.usedInParts()).forEach { u ->
-            val k = u.name.trim().lowercase()
+            val k = u.placeId.ifBlank { u.name.trim().lowercase() }
             m[k] = (m[k] ?: 0) + u.cnt
         }
         return m
     }
 
-    private suspend fun ensurePlace(name: String, kind: String) {
+    /** Мастер из формы записи: id готового или только что заведённого. [another] — «Другой Саша», даже если тёзка уже есть. */
+    suspend fun placeIdFor(name: String, kind: String, another: Boolean): String = db.withTransaction {
+        if (another) Place(name = name.trim(), kind = kind).also { placeDao.upsert(it) }.id else ensurePlace(name, kind)
+    }
+
+    /** id места с таким названием; нет такого — создаёт. */
+    private suspend fun ensurePlace(name: String, kind: String): String {
         val n = name.trim()
-        if (n.isEmpty()) return
-        if (placeDao.getAll().any { it.name.equals(n, ignoreCase = true) }) return
-        placeDao.upsert(Place(name = n, kind = kind))
+        if (n.isEmpty()) return ""
+        Places.byName(placeDao.getAll(), n, kind)?.let { return it.id }
+        return Place(name = n, kind = kind).also { placeDao.upsert(it) }.id
     }
 
     /** Добавляет в справочник все места, которые уже встречаются в истории. */
     suspend fun collectPlacesFromHistory() {
         db.withTransaction {
             val known = placeDao.getAll().map { it.name.trim().lowercase() }.toHashSet()
-            val uses = placeDao.usedInRecords() + placeDao.usedInParts()
+            // записи с id уже связаны: удалённое из справочника место само не возвращается
+            val uses = placeDao.usedInRecords().filter { it.placeId.isBlank() } + placeDao.usedInParts()
             uses.groupBy { it.name.trim() }.forEach { (name, list) ->
                 if (name.isEmpty() || name.lowercase() in known) return@forEach
                 val kind = list.maxBy { it.cnt }.type.let { t ->
@@ -328,6 +348,11 @@ class CarRepository(
                 placeDao.upsert(Place(name = name, kind = kind))
                 known += name.lowercase()
             }
+            // записи из старых версий и старых копий: связываем с местом по id
+            val all = placeDao.getAll()
+            recordDao.getAll().filter { it.placeId.isBlank() && it.place.isNotBlank() }.forEach { r ->
+                Places.byName(all, r.place, Places.kindFor(r.type))?.let { placeDao.bindRecord(r.id, it.id) }
+            }
         }
     }
 
@@ -337,8 +362,10 @@ class CarRepository(
             val old = placeDao.get(p.id)
             val t = now()
             if (old != null && old.name != p.name.trim()) {
-                placeDao.renameInRecords(old.name, p.name.trim(), t)
-                placeDao.renameInParts(old.name, p.name.trim(), t)
+                placeDao.moveRecords(p.id, p.id, p.name.trim(), t)
+                // у запчастей магазин — текстом; если так зовут ещё кого-то, чужое не трогаем
+                if (placeDao.getAll().none { it.id != p.id && it.name.equals(old.name, ignoreCase = true) })
+                    placeDao.renameInParts(old.name, p.name.trim(), t)
             }
             placeDao.upsert(p.copy(name = p.name.trim(), updatedAt = t))
         }
@@ -351,7 +378,7 @@ class CarRepository(
     suspend fun linkMapPlace(mp: MapPlace, existing: Place?): Place {
         val p = if (existing != null) {
             existing.copy(
-                mapId = mp.id, lat = mp.lat, lon = mp.lon,
+                mapId = mp.id, lat = mp.lat, lon = mp.lon, pointId = "",
                 phone = existing.phone.ifBlank { mp.phone },
                 address = existing.address.ifBlank { mp.address },
             )
@@ -372,14 +399,54 @@ class CarRepository(
     suspend fun mergePlaces(keep: Place, others: List<Place>) {
         db.withTransaction {
             val t = now()
+            var k = keep
             others.filter { it.id != keep.id }.forEach { o ->
-                placeDao.renameInRecords(o.name, keep.name, t)
-                placeDao.renameInParts(o.name, keep.name, t)
+                placeDao.moveRecords(o.id, keep.id, keep.name, t)
+                if (!o.name.equals(keep.name, ignoreCase = true)) placeDao.renameInParts(o.name, keep.name, t)
                 placeDao.delete(o.id)
                 tomb(TombKind.PLACE, listOf(o.id))
-                if (keep.phone.isBlank() && o.phone.isNotBlank()) placeDao.upsert(keep.copy(phone = o.phone, updatedAt = t))
+                k = MyMasters.absorb(k, o)
             }
+            if (k != keep) placeDao.upsert(k.copy(updatedAt = t))
         }
+    }
+
+    // ---------- Мои точки и мастера ----------
+    fun observePoints(): Flow<List<MyPoint>> = pointDao.observeAll()
+    suspend fun getPoints(): List<MyPoint> = pointDao.getAll()
+
+    /** Сохранить точку; новое название видно и у мастеров, и в их прошлых местах. */
+    suspend fun savePoint(p: MyPoint) = pointDao.upsert(p.copy(name = p.name.trim(), updatedAt = now()))
+
+    /** Удалить точку. Мастера остаются со всей историей, в записях остаётся название места. */
+    suspend fun deletePoint(id: String) = db.withTransaction {
+        val point = pointDao.get(id) ?: return@withTransaction
+        val t = now()
+        placeDao.getAll().filter { it.pointId == id }.forEach {
+            placeDao.fixWhere(it.id, id, point.name, t)
+            placeDao.upsert(it.copy(pointId = "", address = it.address.ifBlank { point.name }, updatedAt = t))
+        }
+        pointDao.delete(id)
+        tomb(TombKind.POINT, listOf(id))
+    }
+
+    /** Мастер теперь работает в точке [to] (null — пока неизвестно где). Старые записи остаются на старом месте. */
+    suspend fun movePlace(placeId: String, to: MyPoint?) = db.withTransaction {
+        val p = placeDao.get(placeId) ?: return@withTransaction
+        if (to != null && p.pointId == to.id) return@withTransaction
+        if (to != null) pointDao.upsert(to)
+        val from = pointDao.get(p.pointId)
+        val fromName = from?.name ?: p.address
+        if (fromName.isNotBlank()) placeDao.fixWhere(p.id, from?.id.orEmpty(), fromName, now())
+        placeDao.upsert(MyMasters.move(p, fromName, to, now()).copy(updatedAt = now()))
+    }
+
+    /** «Это разные люди»: выбранные записи — новому мастеру (название может быть таким же). */
+    suspend fun splitPlace(from: Place, recordIds: List<String>, newName: String): Place = db.withTransaction {
+        val p = Place(name = newName.trim(), kind = from.kind)
+        placeDao.upsert(p)
+        recordIds.chunked(500).forEach { placeDao.assignRecords(it, p.id, p.name, now()) }
+        p
     }
 
     // ---------- Коды ошибок ----------
