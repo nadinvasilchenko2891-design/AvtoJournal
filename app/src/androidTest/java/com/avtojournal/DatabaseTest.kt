@@ -509,7 +509,7 @@ class DatabaseTest {
         repo.saveStockOut(com.avtojournal.data.StockOut(id = "out", itemId = "pads", kind = "SOLD", quantity = 1.0, amount = 500.0))
         assertTrue("купленное ушло из списка", a.garageDao().getEntries().none { it.id == "buy" })
         assertTrue("магазин попал в справочник", repo.getPlaces().any { it.name == "АвтоДок" })
-        val rec = CarRecord(id = "to", vehicleId = "veh", type = RecordType.SERVICE, title = "ТО", cost = 1290.0)
+        val rec = CarRecord(id = "to", vehicleId = "veh", type = RecordType.SERVICE, title = "ТО", date = System.currentTimeMillis(), cost = 1290.0)
         repo.saveRecord(rec, emptyList(), emptyList(), listOf(com.avtojournal.data.StockLogic.toPart(oil, 4.3, "to")), emptyList())
         assertEquals(0.7, left(a, "oil"), 0.0)
 

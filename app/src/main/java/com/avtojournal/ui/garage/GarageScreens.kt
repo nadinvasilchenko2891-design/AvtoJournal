@@ -29,7 +29,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Inventory2
-import androidx.compose.material.icons.filled.Notes
+import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Place
@@ -240,7 +240,7 @@ fun GarageScreen(onBack: () -> Unit, onStock: () -> Unit, onBuy: () -> Unit, onC
         }
         SectionTitle("Заметки")
         if (g.notes.isNotEmpty()) Group {
-            g.notes.forEachIndexed { i, n -> if (i > 0) Line(); Item(Icons.Filled.Notes, Slate, n.title, n.text) { note = n } }
+            g.notes.forEachIndexed { i, n -> if (i > 0) Line(); Item(Icons.AutoMirrored.Filled.Notes, Slate, n.title, n.text) { note = n } }
         }
         TextButton(onClick = { note = GarageEntry(kind = EntryKind.NOTE, title = "") }) { Text("+ Добавить заметку") }
     }
