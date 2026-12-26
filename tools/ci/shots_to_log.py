@@ -7,7 +7,7 @@ for path in sys.argv[1:]:
     with tarfile.open(path) as t:
         for m in sorted(t.getmembers(), key=lambda m: m.name):
             name = m.name.split('/')[-1]
-            if not name.endswith('.png') or name.startswith('big_'):
+            if not name.endswith('.png') or name.startswith('big_') != (theme == 'year'):
                 continue
             im = Image.open(io.BytesIO(t.extractfile(m).read())).convert('RGB')
             im = im.resize((380, im.height * 380 // im.width), Image.LANCZOS)

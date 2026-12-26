@@ -587,8 +587,8 @@ private fun BackupPasswordDialog(on: Boolean, onSave: (String?) -> Unit, onClose
 @Composable
 private fun GroupHeader(text: String) {
     Text(
-        text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 18.dp, bottom = 6.dp),
+        text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(start = 6.dp, top = 18.dp, bottom = 6.dp),
     )
 }
 

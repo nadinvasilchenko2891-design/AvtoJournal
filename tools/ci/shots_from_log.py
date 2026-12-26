@@ -3,7 +3,7 @@ import base64, collections, os, re, sys
 
 parts = collections.OrderedDict()
 for line in open(sys.argv[1], errors='replace'):
-    m = re.search(r'@@SHOT (\S+) (\S+)', line)
+    m = re.search(r'@@SHOT (.+?) (\S+)$', line)
     if m:
         parts.setdefault(m[1], []).append(m[2])
 os.makedirs(sys.argv[2], exist_ok=True)

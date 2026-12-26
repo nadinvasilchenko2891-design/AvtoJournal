@@ -852,7 +852,7 @@ fun RecordLine(r: CarRecord, details: List<String>, photos: Int, currency: Strin
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     com.avtojournal.ui.glueNumbers(r.title.ifBlank { r.type.title }),
-                    style = com.avtojournal.ui.nameStyle(), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = com.avtojournal.ui.nameStyle(), maxLines = com.avtojournal.ui.nameLines(), overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 if (photos > 0) Icon(
@@ -874,10 +874,11 @@ fun RecordLine(r: CarRecord, details: List<String>, photos: Int, currency: Strin
 @Composable
 private fun FitLine(parts: List<String>) {
     var n by remember(parts) { androidx.compose.runtime.mutableIntStateOf(parts.size) }
+    // softWrap = false без «…»: с многоточием Compose переполнение не сообщает (проверено 26.12)
     Text(
         parts.take(n).joinToString(" · "),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp),
+        maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 1.dp),
         onTextLayout = { if (it.hasVisualOverflow && n > 1) n-- },
     )
 }

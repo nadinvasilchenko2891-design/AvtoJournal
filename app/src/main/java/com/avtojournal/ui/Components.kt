@@ -270,6 +270,10 @@ fun ConfirmDialog(
 fun nameStyle(): androidx.compose.ui.text.TextStyle =
     MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium, fontSize = 15.sp, lineHeight = 20.sp)
 
+/** До двух строк; при крупном шрифте телефона — до трёх. */
+@Composable
+fun nameLines(): Int = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f) 3 else 2
+
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(

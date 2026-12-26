@@ -365,7 +365,7 @@ private fun AttentionRow(title: String, value: String, bar: Color, valueColor: C
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(4.dp).height(22.dp).clip(RoundedCornerShape(2.dp)).background(bar))
-        Text(title, style = com.avtojournal.ui.nameStyle(), modifier = Modifier.weight(1f).padding(start = 10.dp, end = 8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(title, style = com.avtojournal.ui.nameStyle(), modifier = Modifier.weight(1f).padding(start = 10.dp, end = 8.dp), maxLines = com.avtojournal.ui.nameLines(), overflow = TextOverflow.Ellipsis)
         Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = valueColor)
     }
 }
