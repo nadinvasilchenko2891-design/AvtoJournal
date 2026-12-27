@@ -430,7 +430,7 @@ class UiFlowTest {
             val city = maps.cities.value!!.single()
             org.junit.Assert.assertEquals("Измаил", city.name)
             clickDesc("Карты в телефоне")
-            waitFor("Измаил и 3 км вокруг")
+            waitFor("3 км вокруг", substring = true)
             screen("maps_list")
             click("Скачать ещё город")
             waitFor("Какой город скачать?")

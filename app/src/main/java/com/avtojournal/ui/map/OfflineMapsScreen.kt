@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -37,8 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.avtojournal.data.DEFAULT_MAP_LAT
@@ -109,8 +108,8 @@ fun OfflineMapsScreen(pickNow: Boolean, onBack: () -> Unit) {
                         if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text("${c.name}: карте больше 3 месяцев", style = nameStyle())
-                                Text("могли появиться новые улицы", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(c.name, style = nameStyle())
+                                Text("карте больше 3 месяцев, могли появиться новые улицы", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             TextButton(onClick = { offline.refresh(c) }) { Text("Обновить") }
                         }
@@ -139,18 +138,18 @@ private fun CityRow(c: SavedCity, percent: Int?, busy: Boolean, onMore: () -> Un
     Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 9.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically) {
         IconTile(Icons.Filled.Map, MapBlue, 42.dp)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text("${c.name} и ${c.radiusKm.roundToInt().coerceAtLeast(1)} км вокруг", style = nameStyle())
+            Text(c.name, style = nameStyle())
             if (percent != null) {
                 Text("скачиваю · $percent%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
             } else if (!c.done) Text("скачано не всё", style = MaterialTheme.typography.bodySmall, color = StatusColors.fg(Health.SOON))
-            else Text("скачана ${Fmt.date(c.savedAt)} · ${mb(c.bytes)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else Text("${c.radiusKm.roundToInt().coerceAtLeast(1)} км вокруг · ${mb(c.bytes)} · ${Fmt.date(c.savedAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Column(horizontalAlignment = Alignment.End) {
             if (percent != null) TextButton(onClick = onStop) { Text("Стоп") }
             else {
                 if (!c.done && !busy) TextButton(onClick = onMore) { Text("Докачать") }
-                TextButton(onClick = onDelete, modifier = Modifier.semantics { contentDescription = "Удалить: ${c.name}" }) { Text("Удалить", color = MaterialTheme.colorScheme.error) }
+                IconButton(onClick = onDelete) { Icon(Icons.Filled.DeleteOutline, "Удалить: ${c.name}", tint = MaterialTheme.colorScheme.error) }
             }
         }
     }

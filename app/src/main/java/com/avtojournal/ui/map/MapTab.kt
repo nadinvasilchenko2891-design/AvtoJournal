@@ -622,6 +622,13 @@ private fun MapLibreBox(dark: Boolean, online: Boolean, onReady: (MapLibreMap) -
             camera(b.latitudeSouth, b.longitudeWest, b.latitudeNorth, b.longitudeEast, t.latitude, t.longitude)
         }
         m.addOnCameraIdleListener { if (m.style != null) report() }
+        // только для робота: сколько подписей карта считает нарисованными (на его снимках их не видно)
+        if (com.avtojournal.BuildConfig.DEBUG) view.addOnDidBecomeIdleListener {
+            if (m.style != null) {
+                val all = m.queryRenderedFeatures(android.graphics.RectF(0f, 0f, m.width, m.height))
+                android.util.Log.w("MapStyles", "на экране: наших подписей ${m.queryRenderedFeatures(android.graphics.RectF(0f, 0f, m.width, m.height), "aj-labels").size}, всего объектов ${all.size}, с названием ${all.count { it.hasProperty("name") }}")
+            }
+        }
         fun show(json: String) = m.setStyle(Style.Builder().fromJson(json)) { style ->
             MapIcons.all(ctx).forEach { (id, b) -> style.addImage(id, b) }
             // значки самой подложки (АЗС, магазины…) не нажимаются и дублируют наши — прячем; остановки оставляем
@@ -760,13 +767,15 @@ private fun rememberOnline(): androidx.compose.runtime.State<Boolean> {
     val ctx = LocalContext.current
     return androidx.compose.runtime.produceState(true) {
         val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java)
-        value = cm?.activeNetwork != null
         val cb = object : android.net.ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: android.net.Network) { value = true }
             override fun onLost(network: android.net.Network) { value = false }
         }
         runCatching { cm?.registerDefaultNetworkCallback(cb) }
-        awaitDispose { runCatching { cm?.unregisterNetworkCallback(cb) } }
+        // пропала связь ещё до подписки — уведомления не будет, поэтому изредка спрашиваем и сами
+        try {
+            withContext(Dispatchers.Main) { while (true) { value = cm?.activeNetwork != null; delay(4_000) } }
+        } finally { runCatching { cm?.unregisterNetworkCallback(cb) } }
     }
 }
 
