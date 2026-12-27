@@ -119,7 +119,7 @@ fun MaintenanceTab(
         compareBy<Pair<MaintenanceItem, com.avtojournal.data.DueInfo>> { order[it.second.status] ?: 9 }
             .thenBy { it.first.dueDate ?: Long.MAX_VALUE }
     )
-    LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
+    LazyColumn(contentPadding = PaddingValues(bottom = 88.dp), modifier = Modifier.fillMaxSize()) {  // место под строку «Пункт скрыт · Отменить»: она не должна закрывать «Скрытые»
         if (recommended.isNotEmpty()) item { RecommendedCards(recommended, onRecommended) }
         if (items.isEmpty()) {
             item {

@@ -892,6 +892,7 @@ class UiFlowTest {
         click("Замена масла и фильтра")
         click("Скрыть")
         waitPlan("пункт скрыт") { plan().single { it.id == oil.id }.enabled.not() }
+        rule.waitUntil(20_000) { rule.onAllNodes(hasText("Пункт скрыт")).fetchSemanticsNodes().isEmpty() }
         scrollTo("Скрытые (1)")
         check(rule.onAllNodes(hasText("Добавить недостающие", substring = true)).fetchSemanticsNodes().isEmpty()) { "лишняя кнопка внизу Плана" }
         click("Скрытые (1)")

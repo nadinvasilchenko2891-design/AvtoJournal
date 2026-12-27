@@ -25,13 +25,13 @@ class OnboardingTest {
         assertTrue("Масло в АКПП" in di); assertTrue("Свечи зажигания" !in di)
         val e = Onboarding.vehicle("Nissan", "Leaf", null, 1, Fuel.ELECTRIC)
         val ei = Onboarding.items(e, Fuel.ELECTRIC, Gearbox.AUTO).map { it.title }
-        assertTrue(ei.none { it.contains("масло", true) || it.contains("ГРМ") })
+        assertTrue(ei.none { it.contains("масло", true) || it.contains("масла", true) || it.contains("ГРМ") })
         assertTrue("Тормозная жидкость" in ei)
     }
 
     @Test fun answersBecomeLastDone() {
         val v = Onboarding.vehicle("Volkswagen", "Golf", null, 100_000, Fuel.PETROL)
-        val oil = Onboarding.items(v, Fuel.PETROL, Gearbox.MANUAL).first { it.title.startsWith("Моторное масло") }
+        val oil = Onboarding.items(v, Fuel.PETROL, Gearbox.MANUAL).first { it.title.startsWith("Замена масла") }
         val r = Onboarding.apply(oil, Answer.RECENT, 100_000, now)
         assertEquals(100_000, r.lastDoneOdometer); assertEquals(now, r.lastDoneDate); assertEquals("", r.notes)
         val u = Onboarding.apply(oil, Answer.UNKNOWN, 100_000, now)
