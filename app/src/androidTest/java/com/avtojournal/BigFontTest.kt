@@ -222,8 +222,8 @@ class BigFontTest {
         (ctx.applicationContext as AvtoApp).container.offlineMaps.run { cities.value.orEmpty().forEach { delete(it.id) } }
         fromMenu("Карта")
         waitFor("Скачать карту?"); check("карта_скачать"); shot("карта_скачать"); click("Не сейчас")
-        runBlocking { (ctx.applicationContext as AvtoApp).container.offlineMaps.store.putCity(com.avtojournal.data.SavedCity("big-c", "Белгород-Днестровский", 46.19, 30.34, 30.0, 1_700_000_000_000, 23_000_000, true)) }
-        click("Карты в телефоне"); waitFor("Скачать город"); checkScreen("карты_в_телефоне"); click("Скачать город"); waitFor("Какой город скачать?"); check("город"); shot("город"); click("Отмена"); click("Назад")
+        runBlocking { (ctx.applicationContext as AvtoApp).container.offlineMaps.store.putCity(com.avtojournal.data.SavedCity("big-c", "Белгород-Днестровский", 46.19, 30.34, 30.0, 1_700_000_000_000, 23_000_000, true)); (ctx.applicationContext as AvtoApp).container.offlineMaps.reload() }
+        click("Карты в телефоне"); waitFor("Обновить"); checkScreen("карты_в_телефоне"); click("Скачать ещё город"); waitFor("Какой город скачать?"); check("город"); shot("город"); click("Отмена"); click("Назад")
         click("Список"); waitFor("Гаражи на Болградской, бокс 14"); checkScreen("мои_точки")
         click("Гаражи на Болградской, бокс 14"); waitFor("Кто здесь работает"); check("точка"); shot("точка")
         click(shop.name); waitFor("Что делал"); checkScreen("мастер")

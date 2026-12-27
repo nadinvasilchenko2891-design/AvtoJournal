@@ -150,7 +150,7 @@ class OfflineMaps(context: Context, private val scope: CoroutineScope) {
 
     init { scope.launch(Dispatchers.IO) { reload() } }
 
-    private fun reload() { _cities.value = runCatching { store.cities() }.getOrElse { Log.w(TAG, "карты: $it"); emptyList() } }
+    internal fun reload() { _cities.value = runCatching { store.cities() }.getOrElse { Log.w(TAG, "карты: $it"); emptyList() } }
 
     fun download(c: MapCity) {
         if (_progress.value != null) return
@@ -288,7 +288,13 @@ class OfflineMaps(context: Context, private val scope: CoroutineScope) {
         val tile = parseTile(path)
         when {
             tile != null -> local(saved { store.tile(tile) }) ?: chain.proceed(req)
-            path.startsWith("/fonts/") || path.startsWith("/sprites/") -> local(saved { store.asset(path) }) ?: chain.proceed(req)
+            path.startsWith("/sprites/") -> local(saved { store.asset(path) }) ?: chain.proceed(req)
+            // не загрузился один набор букв (скажем, арабский) — карта ждёт его и прячет ВСЕ подписи.
+            // Без связи отвечаем «таких букв нет»: остальные названия видны. Ответ живёт секунду — со связью спросит снова
+            path.startsWith("/fonts/") -> local(saved { store.asset(path) }) ?: try { chain.proceed(req) } catch (e: IOException) {
+                Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(204).message("No Content")
+                    .header("Cache-Control", "max-age=1").body(ByteArray(0).toResponseBody(null)).build()
+            }
             // «где сейчас лежат кусочки»: свежий ответ, а без связи — сохранённый
             path == "/planet" -> try {
                 val r = chain.withConnectTimeout(5, TimeUnit.SECONDS).withReadTimeout(5, TimeUnit.SECONDS).proceed(req)
@@ -306,8 +312,8 @@ class OfflineMaps(context: Context, private val scope: CoroutineScope) {
         private const val SITE = "https://$HOST"
         const val MAX_TILES = 2900
         private const val MAX_BYTES = 47_000_000L
-        /** Латиница, кириллица, тире и кавычки. */
-        private val GLYPHS = listOf("0-255", "256-511", "1024-1279", "8192-8447")
+        /** Латиница, румынские ș и ț (рядом Румыния), кириллица, тире и кавычки, №. */
+        private val GLYPHS = listOf("0-255", "256-511", "512-767", "768-1023", "1024-1279", "8192-8447", "8448-8703")
         /** Город и 30 км вокруг. Меняет только робот, чтобы не качать лишнее. */
         @Volatile var radiusKm = 30.0
 

@@ -421,6 +421,7 @@ class UiFlowTest {
             waitFor("Скачать карту?", timeout = 40_000)
             screen("map_offer", 4000)
             click("Скачать")
+            runCatching { waitFor("Скачиваю", substring = true, timeout = 5_000); screen("map_downloading", 200) }
             val end = System.currentTimeMillis() + 120_000
             while (maps.cities.value.orEmpty().none { it.done }) {
                 check(System.currentTimeMillis() < end) { "город не скачался: ${maps.error.value} ${maps.progress.value}" }
@@ -431,6 +432,12 @@ class UiFlowTest {
             clickDesc("Карты в телефоне")
             waitFor("Измаил и 3 км вокруг")
             screen("maps_list")
+            click("Скачать ещё город")
+            waitFor("Какой город скачать?")
+            type("Название города", "Белг")
+            waitFor("Белгород-Днестровский")
+            screen("city_pick")
+            click("Отмена")
             // настоящий «режим без интернета», и просмотренное раньше тоже забыто: остаётся только скачанное
             val cleared = java.util.concurrent.CountDownLatch(1)
             rule.runOnUiThread {
@@ -445,6 +452,7 @@ class UiFlowTest {
             clickDesc("Назад")
             waitFor("Без интернета", timeout = 40_000)
             waitPink("map_no_internet")
+            screen("map_no_internet_later", 12_000)
             val served = maps.served.get()
             android.util.Log.w("UiFlowTest", "из телефона отдано: $served")
             check(served > 5) { "карта не берёт кусочки из телефона: $served" }
