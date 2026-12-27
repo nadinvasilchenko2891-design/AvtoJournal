@@ -166,12 +166,7 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
         if (hasLocation(ctx)) lastLocation(ctx)?.let { me = it.latitude to it.longitude }
         else askLocation.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
     }
-    LaunchedEffect(me, map) {
-        val m = map ?: return@LaunchedEffect
-        me?.let { (la, lo) ->
-            m.cameraPosition = CameraPosition.Builder().target(LatLng(la, lo)).zoom(13.5).build()
-        }
-    }
+    fun goTo(p: Pair<Double, Double>) { map?.cameraPosition = CameraPosition.Builder().target(LatLng(p.first, p.second)).zoom(13.5).build() }
     LaunchedEffect(me, map, styleNo) { val m = map; val p = me; if (m != null && p != null) showMe(m, p.first, p.second) }
 
     // ---------- загрузка точек ----------
@@ -219,7 +214,8 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
     val pending by container.settings.mapEdits.collectAsState()
     val all = remember(items, pending) { MapLogic.applyPending(items, pending) }
     // мои точки: только в телефоне, на сервер не уходят
-    val allPoints by remember { container.repository.observePoints() }.collectAsState(initial = emptyList())
+    val pointsOrNull by remember { container.repository.observePoints() }.collectAsState(initial = null)   // null — ещё читаем
+    val allPoints = pointsOrNull.orEmpty()
     val vehicles by remember { container.repository.observeVehicles() }.collectAsState(initial = emptyList())
     val points = remember(allPoints, vehicle?.id) { allPoints.filter { it.visibleFor(vehicle?.id) } }
     val linked = remember(myPlaces, all) { MapLogic.myLinked(myPlaces, all) }
@@ -235,24 +231,31 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
     val online by rememberOnline()
     val covered = cities.orEmpty().any { it.covers(center.first, center.second) }
 
-    /** Ни одной моей точки на экране — показываем их все. */
-    fun showMine() {
-        val spots = points.map { it.lat to it.lon } + linked.map { it.lat to it.lon }
-        val b = bounds
-        if (spots.isEmpty() || b == null || spots.any { (la, lo) -> la in b[0]..b[2] && lo in b[1]..b[3] }) return
+    val spots = points.map { it.lat to it.lon } + linked.map { it.lat to it.lon }
+
+    /** Все мои точки на экран. */
+    fun showSpots(animate: Boolean) {
         val target = if (spots.size == 1) CameraUpdateFactory.newLatLngZoom(LatLng(spots[0].first, spots[0].second), 14.0)
         else runCatching {
             CameraUpdateFactory.newLatLngBounds(org.maplibre.android.geometry.LatLngBounds.Builder().includes(spots.map { LatLng(it.first, it.second) }).build(), 120)
-        }.getOrNull()
-        target?.let { u -> map?.animateCamera(u) }
+        }.getOrNull() ?: return
+        if (animate) map?.animateCamera(target) else map?.moveCamera(target)
     }
-    // открыли карту — мои точки должны быть видны, даже если телефон далеко от них
-    var fitted by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(map != null, bounds != null, points.isNotEmpty()) {
-        if (fitted || map == null || bounds == null || points.isEmpty()) return@LaunchedEffect
-        delay(700)
-        fitted = true
-        if (kind == MINE) showMine()
+    /** Нажали «Мои», а на экране ни одной моей точки. */
+    fun showMine() {
+        val b = bounds
+        if (spots.isNotEmpty() && b != null && spots.none { (la, lo) -> la in b[0]..b[2] && lo in b[1]..b[3] }) showSpots(animate = true)
+    }
+    // открыли карту: один раз решаем, куда смотреть; потом карту двигает только сам человек
+    var placed by remember(map) { mutableStateOf(false) }
+    LaunchedEffect(me, map, pointsOrNull != null) {
+        if (placed || map == null || pointsOrNull == null) return@LaunchedEffect
+        when (MapLogic.start(me, spots, mine = kind == MINE)) {
+            MapLogic.Start.MY_POINTS -> showSpots(animate = false)
+            MapLogic.Start.ME -> me?.let { goTo(it) }
+            MapLogic.Start.STAY -> Unit
+        }
+        placed = me != null   // место узнали позже — решим ещё раз
     }
     var openPoint by remember { mutableStateOf<String?>(null) }
     var newPoint by remember { mutableStateOf<com.avtojournal.data.MyPoint?>(null) }
@@ -399,7 +402,7 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
                 SmallFloatingActionButton(
                     onClick = {
                         if (!hasLocation(ctx)) askLocation.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-                        else lastLocation(ctx)?.let { me = it.latitude to it.longitude }
+                        else lastLocation(ctx)?.let { l -> (l.latitude to l.longitude).let { me = it; placed = true; goTo(it) } }
                             ?: Toast.makeText(ctx, "Местоположение пока неизвестно", Toast.LENGTH_SHORT).show()
                     },
                     modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
@@ -429,7 +432,9 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
                 }
                 // первый раз — предложение скачать (V36, экран 1); город — где человек или где его точки
                 if (cities?.isEmpty() == true && !offerClosed && downloading == null && online && mapNote == null && map != null) {
-                    val spot = me ?: points.firstOrNull()?.let { it.lat to it.lon } ?: center
+                    val spot = when (MapLogic.start(me, spots, mine = true, nearKm = 30.0)) {
+                        MapLogic.Start.MY_POINTS -> spots.first(); MapLogic.Start.ME -> me ?: center; MapLogic.Start.STAY -> center
+                    }
                     val city = com.avtojournal.data.MapCities.near(spot.first, spot.second)
                     Surface(
                         Modifier.align(Alignment.BottomCenter).padding(12.dp).fillMaxWidth(), shape = RoundedCornerShape(22.dp),
@@ -1029,7 +1034,11 @@ fun hasLocationOf(ctx: Context) = hasLocation(ctx)
 fun lastLocationOf(ctx: Context): Location? = lastLocation(ctx)
 
 @SuppressLint("MissingPermission")
+/** Только для робота: «телефон находится здесь». */
+@Volatile internal var fakeLocation: Pair<Double, Double>? = null
+
 private fun lastLocation(ctx: Context): Location? {
+    fakeLocation?.let { (la, lo) -> return Location("robot").apply { latitude = la; longitude = lo } }
     if (!hasLocation(ctx)) return null
     val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as LocationManager
     return listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)

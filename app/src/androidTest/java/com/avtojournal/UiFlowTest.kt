@@ -380,6 +380,8 @@ class UiFlowTest {
         val real = com.avtojournal.data.MapStyles.base
         styles.clear()
         com.avtojournal.data.MapStyles.base = "https://127.0.0.1:9/"
+        // человек в другом городе (Калифорния) — карта всё равно открывается на его точках в Измаиле
+        com.avtojournal.ui.map.fakeLocation = 37.422 to -122.084
         try {
             openTestCar()
             runBlocking {
@@ -397,6 +399,7 @@ class UiFlowTest {
                 waitPink("map_back")
             }
         } finally {
+            com.avtojournal.ui.map.fakeLocation = null
             com.avtojournal.data.MapStyles.base = real
         }
     }

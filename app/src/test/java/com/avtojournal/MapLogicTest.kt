@@ -160,4 +160,15 @@ class MapLogicTest {
         assertEquals("", MapLogic.addressText(okko))
         assertEquals("Добавил водитель · вчера", MapLogic.fixedText(0, 86_400_000L, added = true))
     }
+
+    @org.junit.Test
+    fun start_showsMyPointsWhenFarAway() {
+        val izmail = 45.352 to 28.84; val odessa = 46.48 to 30.72
+        assertEquals(MapLogic.Start.ME, MapLogic.start(45.36 to 28.83, listOf(izmail, odessa), mine = true))
+        assertEquals(MapLogic.Start.MY_POINTS, MapLogic.start(37.42 to -122.08, listOf(izmail), mine = true))
+        assertEquals(MapLogic.Start.MY_POINTS, MapLogic.start(null, listOf(izmail), mine = true))
+        assertEquals(MapLogic.Start.ME, MapLogic.start(odessa, listOf(izmail), mine = false))
+        assertEquals(MapLogic.Start.ME, MapLogic.start(odessa, emptyList(), mine = true))
+        assertEquals(MapLogic.Start.STAY, MapLogic.start(null, emptyList(), mine = true))
+    }
 }

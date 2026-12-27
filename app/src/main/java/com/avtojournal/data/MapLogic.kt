@@ -298,6 +298,19 @@ object MapLogic {
     fun linkedPlace(p: MapPlace, mine: List<Place>): Place? =
         mine.firstOrNull { it.mapId == p.id }
 
+    /** Куда смотрит карта, когда её открыли. */
+    enum class Start { ME, MY_POINTS, STAY }
+
+    /**
+     * Карта нужна прежде всего ради «Моих точек». Рядом с человеком есть его точка — показываем, где он; все точки далеко
+     * (уехал в другой город) — показываем точки, иначе на экране пусто (робот, 27.12: #304, #310, #321).
+     */
+    fun start(me: Pair<Double, Double>?, spots: List<Pair<Double, Double>>, mine: Boolean, nearKm: Double = 5.0): Start = when {
+        mine && spots.isNotEmpty() && (me == null || spots.none { distanceM(me.first, me.second, it.first, it.second) <= nearKm * 1000 }) -> Start.MY_POINTS
+        me != null -> Start.ME
+        else -> Start.STAY
+    }
+
     /** Мои места с общей карты (фильтр «Мои»): видны и без интернета, и вне загруженной области. */
     fun myLinked(mine: List<Place>, loaded: List<MapPlace>): List<MapPlace> {
         val byId = loaded.associateBy { it.id }
