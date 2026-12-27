@@ -104,6 +104,11 @@ class AppSettings(context: Context) {
     private fun saveHints(v: Set<String>) { _hintsSeen.value = v; prefs.edit().putStringSet("hints.seen", v).commit() }
 
 
+    /** «Скачать карту?» уже спросили (V36): второй раз сами не предлагаем, кнопка на карте остаётся. */
+    private val _mapOfferClosed = MutableStateFlow(prefs.getBoolean("map.offer.closed", false))
+    val mapOfferClosed: StateFlow<Boolean> = _mapOfferClosed.asStateFlow()
+    fun setMapOfferClosed(v: Boolean = true) { prefs.edit().putBoolean("map.offer.closed", v).apply(); _mapOfferClosed.value = v }
+
     /** Карточка «Первые шаги» на Главной скрыта. */
     private val _firstStepsHidden = MutableStateFlow(prefs.getBoolean("firststeps.hidden", false))
     val firstStepsHidden: StateFlow<Boolean> = _firstStepsHidden.asStateFlow()

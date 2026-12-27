@@ -26,6 +26,8 @@ class AppContainer(context: Context) {
     val files = AttachmentStorage(context)
     val repository = CarRepository(db, photos, files)
     val backup = BackupManager(context, db, photos, files) { settings.backupPassword() }
+    /** Карты городов в телефоне; загрузка идёт, даже если ушли с экрана карты. */
+    val offlineMaps = com.avtojournal.data.OfflineMaps(context, CoroutineScope(SupervisorJob() + Dispatchers.IO))
     val autoBackup = AutoBackup(context, backup, settings)
     val cloud = CloudSyncManager(context, backup, settings)
     val telegram = com.avtojournal.backup.TelegramBackup(context, backup, settings)

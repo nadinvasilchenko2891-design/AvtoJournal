@@ -3,6 +3,8 @@
 
     <!-- Нужен только для облачной синхронизации (WebDAV / свой сервер) -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- «Без интернета» на карте -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- Уведомления о ТО, документах и пробеге (Android 13+) -->

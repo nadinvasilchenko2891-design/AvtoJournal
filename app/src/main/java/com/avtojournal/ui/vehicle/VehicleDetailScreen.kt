@@ -128,6 +128,7 @@ fun VehicleDetailScreen(
     onOpenMaster: (Long) -> Unit = {},
     onOpenBooking: (Long) -> Unit = {},
     onOpenPlace: (String) -> Unit = {},
+    onOpenMaps: (pick: Boolean) -> Unit = {},
     onSettings: () -> Unit = {},
     onTelegram: () -> Unit = {},
 ) {
@@ -474,7 +475,7 @@ fun VehicleDetailScreen(
                         ) else StatsTab(v, records, readings, parts, currency, unit, period = page)
                     }
                 }
-                CarSection.MAP -> com.avtojournal.ui.map.MapTab(v, records, myPlaces, currency, onOpenMaster = onOpenMaster, onOpenPlace = onOpenPlace)
+                CarSection.MAP -> com.avtojournal.ui.map.MapTab(v, records, myPlaces, currency, onOpenMaster = onOpenMaster, onOpenPlace = onOpenPlace, onOpenMaps = onOpenMaps)
                 CarSection.SITUATIONS -> Column {
                     val page = SituationPage.valueOf(situationPageName)
                     SubTabs(SituationPage.entries.map { it.title }, page.ordinal) { situationPageName = SituationPage.entries[it].name }

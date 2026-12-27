@@ -59,6 +59,7 @@ class BigFontTest {
     fun loadDemo() {
         val app = ctx.applicationContext as AvtoApp
         app.container.settings.setOnboardingDone(true)
+        app.container.settings.setMapOfferClosed(false)
         app.container.settings.setHintsSeen(com.avtojournal.ui.vehicle.CarSection.entries.map { it.name }) // подсказки разделов мешали бы проходу
         runBlocking {
             app.container.db.clearAllTables()
@@ -218,7 +219,11 @@ class BigFontTest {
             repo.savePoint(com.avtojournal.data.MyPoint(id = "big-p", name = "Гаражи на Болградской, бокс 14", lat = 45.35, lon = 28.84, notes = "Въезд со двора, работает до 18:00"))
             repo.getPlaces().first { it.name.startsWith("Автосервис") }.also { repo.movePlace(it.id, repo.getPoints().first()) }
         }
-        fromMenu("Карта"); click("Мои"); click("Список"); waitFor("Гаражи на Болградской, бокс 14"); checkScreen("мои_точки")
+        fromMenu("Карта")
+        waitFor("Скачать карту?"); check("карта_скачать"); shot("карта_скачать"); click("Не сейчас")
+        runBlocking { (ctx.applicationContext as AvtoApp).container.offlineMaps.store.putCity(com.avtojournal.data.SavedCity("big-c", "Белгород-Днестровский", 46.19, 30.34, 30.0, 1_700_000_000_000, 23_000_000, true)) }
+        click("Карты в телефоне"); waitFor("Скачать город"); checkScreen("карты_в_телефоне"); click("Скачать город"); waitFor("Какой город скачать?"); check("город"); shot("город"); click("Отмена"); click("Назад")
+        click("Список"); waitFor("Гаражи на Болградской, бокс 14"); checkScreen("мои_точки")
         click("Гаражи на Болградской, бокс 14"); waitFor("Кто здесь работает"); check("точка"); shot("точка")
         click(shop.name); waitFor("Что делал"); checkScreen("мастер")
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }

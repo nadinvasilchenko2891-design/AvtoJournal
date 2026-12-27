@@ -47,6 +47,8 @@ object Routes {
     const val GARAGE_COSTS = "garage_costs"
     const val GARAGE_PLACES = "garage_places/{kind}"
     const val MY_POINTS = "my_points"
+    const val OFFLINE_MAPS = "offline_maps?pick={pick}"
+    fun offlineMaps(pick: Boolean) = "offline_maps" + if (pick) "?pick=1" else ""
     fun stockItem(id: String, install: Boolean = false) = "stock_item/$id" + if (install) "?install=1" else ""
     fun stockEdit(id: String? = null, title: String? = null, vehicle: String? = null, buy: String? = null, install: Boolean = false) = "stock_edit" +
         listOfNotNull(id?.let { "id=$it" }, title?.let { "title=" + android.net.Uri.encode(it) }, vehicle?.let { "vehicle=$it" }, buy?.let { "buy=$it" }, if (install) "install=1" else null)
@@ -211,6 +213,7 @@ fun AppNavHost(
                 onOpenMaster = { mid -> nav.navigate(Routes.master(id, mid)) },
                 onOpenBooking = { bid -> nav.navigate(Routes.booking(id, bid)) },
                 onOpenPlace = { pid -> nav.navigate(Routes.myMaster(pid)) },
+                onOpenMaps = { pick -> nav.navigate(Routes.offlineMaps(pick)) { launchSingleTop = true } },
                 onSettings = { nav.navigate(Routes.SETTINGS) },
                 onTelegram = { nav.navigate(Routes.TELEGRAM) },
             )
@@ -251,6 +254,9 @@ fun AppNavHost(
             )
         }
         composable(Routes.GARAGE_COSTS) { com.avtojournal.ui.garage.GarageCostsScreen(onBack = { nav.popBackStack() }) }
+        composable(Routes.OFFLINE_MAPS, arguments = listOf(optional("pick"))) { entry ->
+            com.avtojournal.ui.map.OfflineMapsScreen(pickNow = entry.arguments?.getString("pick") == "1", onBack = { nav.popBackStack() })
+        }
         composable(Routes.GARAGE_PLACES) { entry ->
             com.avtojournal.ui.settings.GaragePlacesScreen(
                 kind = entry.arguments?.getString("kind")!!, onBack = { nav.popBackStack() }, onOpenPlace = { nav.navigate(Routes.myMaster(it)) },

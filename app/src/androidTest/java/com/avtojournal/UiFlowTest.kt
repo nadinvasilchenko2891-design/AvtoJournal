@@ -61,6 +61,7 @@ class UiFlowTest {
     fun clean() {
         val app = ctx.applicationContext as AvtoApp
         runBlocking { app.container.db.clearAllTables() }
+        app.container.settings.setMapOfferClosed() // «Скачать карту?» — в своём сценарии
         app.container.settings.setOnboardingDone(true) // основной сценарий — с пустого гаража
         app.container.settings.clearGuideDone()
         app.container.settings.setHintsSeen(com.avtojournal.ui.vehicle.CarSection.entries.map { it.name }) // подсказки разделов — только в своём сценарии
@@ -386,8 +387,7 @@ class UiFlowTest {
                 repo.savePoint(com.avtojournal.data.MyPoint(id = "p-gar", name = "Гаражи, Болградская", lat = 45.3520, lon = 28.8400))
                 repo.savePoint(com.avtojournal.data.MyPoint(id = "p-box", name = "Клушина, бокс 7", lat = 45.3600, lon = 28.8300))
             }
-            fromMenu("Карта")
-            click("Мои")
+            fromMenu("Карта") // открывается сразу на «Мои»
             waitFor("Карта не загрузилась", substring = true)
             waitPink("map_offline")
             // сайт карт «ожил»: отвечает только если есть интернет — без него проверка на этом заканчивается
@@ -398,6 +398,74 @@ class UiFlowTest {
             }
         } finally {
             com.avtojournal.data.MapStyles.base = real
+        }
+    }
+
+    private fun shell(cmd: String) = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(cmd)
+        .let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).bufferedReader().readText() }
+
+    /** V36: предложение → скачать город → выключить интернет по-настоящему → улицы и точки на месте → удалить. */
+    @Test
+    fun mapDownload_worksWithoutInternet() = dumpOnFailure {
+        val app = ctx.applicationContext as AvtoApp
+        val maps = app.container.offlineMaps
+        // сайт карт с этого компьютера недоступен — проверять нечего
+        if (com.avtojournal.data.MapStyles(java.io.File(ctx.cacheDir, "map_probe")).download(false) == null) return@dumpOnFailure
+        val km = com.avtojournal.data.OfflineMaps.radiusKm
+        com.avtojournal.data.OfflineMaps.radiusKm = 3.0 // бесплатный сайт зря не нагружаем
+        try {
+            app.container.settings.setMapOfferClosed(false)
+            openTestCar()
+            runBlocking {
+                app.container.repository.savePoint(com.avtojournal.data.MyPoint(id = "p-gar", name = "Гаражи, Болградская", lat = 45.3520, lon = 28.8400))
+                app.container.repository.savePoint(com.avtojournal.data.MyPoint(id = "p-box", name = "Клушина, бокс 7", lat = 45.3600, lon = 28.8300))
+            }
+            fromMenu("Карта")
+            waitFor("Скачать карту?", timeout = 40_000)
+            screen("map_offer", 4000)
+            click("Скачать")
+            val end = System.currentTimeMillis() + 120_000
+            while (maps.cities.value.orEmpty().none { it.done }) {
+                check(System.currentTimeMillis() < end) { "город не скачался: ${maps.error.value} ${maps.progress.value}" }
+                idle(300)
+            }
+            val city = maps.cities.value!!.single()
+            org.junit.Assert.assertEquals("Измаил", city.name)
+            clickDesc("Карты в телефоне")
+            waitFor("Измаил и 3 км вокруг")
+            screen("maps_list")
+            // настоящий «режим без интернета», и просмотренное раньше тоже забыто: остаётся только скачанное
+            val cleared = java.util.concurrent.CountDownLatch(1)
+            rule.runOnUiThread {
+                org.maplibre.android.offline.OfflineManager.getInstance(ctx).clearAmbientCache(object : org.maplibre.android.offline.OfflineManager.FileSourceCallback {
+                    override fun onSuccess() { cleared.countDown() }
+                    override fun onError(message: String) { cleared.countDown() }
+                })
+            }
+            cleared.await(20, java.util.concurrent.TimeUnit.SECONDS)
+            shell("svc wifi disable"); shell("svc data disable")
+            maps.served.set(0)
+            clickDesc("Назад")
+            waitFor("Без интернета", timeout = 40_000)
+            waitPink("map_no_internet")
+            val served = maps.served.get()
+            android.util.Log.w("UiFlowTest", "из телефона отдано: $served")
+            check(served > 5) { "карта не берёт кусочки из телефона: $served" }
+            // улицы действительно нарисованы: один цвет не занимает весь экран
+            val bmp = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+            val colors = HashMap<Int, Int>()
+            for (y in bmp.height / 3 until bmp.height * 2 / 3 step 3) for (x in 0 until bmp.width step 3) bmp.getPixel(x, y).let { c -> colors[c] = (colors[c] ?: 0) + 1 }
+            val top = colors.values.max() * 100 / colors.values.sum()
+            check(top < 93) { "без интернета на карте пусто: один цвет занимает $top%" }
+            clickDesc("Карты в телефоне")
+            clickDesc("Удалить: Измаил")
+            click("Удалить карту")
+            waitFor("Скачать город")
+            check(runBlocking { maps.store.tile(com.avtojournal.data.Tile(0, 0, 0)) } == null) { "после удаления кусочки остались" }
+        } finally {
+            shell("svc wifi enable"); shell("svc data enable")
+            com.avtojournal.data.OfflineMaps.radiusKm = km
+            app.container.settings.setMapOfferClosed()
         }
     }
 
@@ -476,8 +544,7 @@ class UiFlowTest {
         scrollTo("Гарантия на работу", substring = true)
 
         // карта → «Мои» → список → точка с тремя мастерами
-        fromMenu("Карта")
-        click("Мои")
+        fromMenu("Карта") // открывается сразу на «Мои»
         waitFor("Моих точек: 2", substring = true)
         waitPink("map_mine")
         click("Список")

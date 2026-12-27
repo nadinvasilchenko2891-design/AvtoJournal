@@ -1,5 +1,7 @@
 package com.avtojournal.ui.map
 
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.Download
 import com.avtojournal.ui.tour.tourTarget
 import android.Manifest
 import android.annotation.SuppressLint
@@ -133,13 +135,13 @@ private const val LAYER_CLUSTERS = "aj-clusters"
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, currency: String, onOpenMaster: (Long) -> Unit = {}, onOpenPlace: (String) -> Unit = {}) {
+fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, currency: String, onOpenMaster: (Long) -> Unit = {}, onOpenPlace: (String) -> Unit = {}, onOpenMaps: (pick: Boolean) -> Unit = {}) {
     val ctx = LocalContext.current
     val container = LocalAppContainer.current
     val scope = rememberCoroutineScope()
     val api = remember { MapApi() }
 
-    var kind by rememberSaveable { mutableStateOf<String?>(null) }       // null = все
+    var kind by rememberSaveable { mutableStateOf<String?>(MINE) }       // null = все; карта нужна прежде всего ради «Моих точек» (владелец, 27.12)
     var listMode by rememberSaveable { mutableStateOf(false) }
     var fuelFilter by rememberSaveable { mutableStateOf<String?>(MapLogic.myFuel(vehicle)?.takeIf { MapLogic.isDiesel(vehicle) }) }
     var serviceFilter by rememberSaveable { mutableStateOf<String?>(null) }
@@ -174,6 +176,8 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
 
     // ---------- загрузка точек ----------
     fun reload() {
+        // в «Моих» места с сервера не нужны (кроме подробностей мест, взятых с общей карты)
+        if (kind == MINE && myPlaces.none { it.mapId.isNotBlank() }) return
         val b = bounds
         // карту чуть подвинули, а места этой области уже загружены (с запасом) — сервер не трогаем
         if (!listMode && b != null && error == null && loaded?.let { l -> b[0] >= l[0] && b[1] >= l[1] && b[2] <= l[2] && b[3] <= l[3] } == true) return
@@ -210,7 +214,7 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
         }
         loadJob = job
     }
-    LaunchedEffect(listMode, bounds, me) { reload() }
+    LaunchedEffect(listMode, bounds, me, kind == MINE) { reload() }
     // мои правки на проверке видны мне сразу
     val pending by container.settings.mapEdits.collectAsState()
     val all = remember(items, pending) { MapLogic.applyPending(items, pending) }
@@ -221,6 +225,35 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
     val linked = remember(myPlaces, all) { MapLogic.myLinked(myPlaces, all) }
     val mineOnly = kind == MINE
     val shown = remember(all, kind, linked) { if (kind == null) all else if (kind == MINE) linked else all.filter { it.kind == kind } }
+
+    // ---------- карта в телефоне (V36) ----------
+    val offline = container.offlineMaps
+    val cities by offline.cities.collectAsState()
+    val downloading by offline.progress.collectAsState()
+    val downloadError by offline.error.collectAsState()
+    val offerClosed by container.settings.mapOfferClosed.collectAsState()
+    val online by rememberOnline()
+    val covered = cities.orEmpty().any { it.covers(center.first, center.second) }
+
+    /** Ни одной моей точки на экране — показываем их все. */
+    fun showMine() {
+        val spots = points.map { it.lat to it.lon } + linked.map { it.lat to it.lon }
+        val b = bounds
+        if (spots.isEmpty() || b == null || spots.any { (la, lo) -> la in b[0]..b[2] && lo in b[1]..b[3] }) return
+        val target = if (spots.size == 1) CameraUpdateFactory.newLatLngZoom(LatLng(spots[0].first, spots[0].second), 14.0)
+        else runCatching {
+            CameraUpdateFactory.newLatLngBounds(org.maplibre.android.geometry.LatLngBounds.Builder().includes(spots.map { LatLng(it.first, it.second) }).build(), 120)
+        }.getOrNull()
+        target?.let { u -> map?.animateCamera(u) }
+    }
+    // открыли карту — мои точки должны быть видны, даже если телефон далеко от них
+    var fitted by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(map != null, bounds != null, points.isNotEmpty()) {
+        if (fitted || map == null || bounds == null || points.isEmpty()) return@LaunchedEffect
+        delay(700)
+        fitted = true
+        if (kind == MINE) showMine()
+    }
     var openPoint by remember { mutableStateOf<String?>(null) }
     var newPoint by remember { mutableStateOf<com.avtojournal.data.MyPoint?>(null) }
     var chooseFor by remember { mutableStateOf<Pair<Double, Double>?>(null) }
@@ -294,18 +327,7 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
                 selected = mineOnly, label = { Text("Мои") }, leadingIcon = { Icon(Icons.Filled.Star, null, Modifier.size(16.dp)) },
                 onClick = {
                     kind = if (mineOnly) null else MINE
-                    // ни одной моей точки на экране — показываем их все
-                    val spots = points.map { it.lat to it.lon } + linked.map { it.lat to it.lon }
-                    val b = bounds
-                    if (kind == MINE && spots.isNotEmpty() && b != null && spots.none { (la, lo) -> la in b[0]..b[2] && lo in b[1]..b[3] }) {
-                        val target = if (spots.size == 1) CameraUpdateFactory.newLatLngZoom(LatLng(spots[0].first, spots[0].second), 14.0)
-                        else runCatching {
-                            CameraUpdateFactory.newLatLngBounds(
-                                org.maplibre.android.geometry.LatLngBounds.Builder().includes(spots.map { LatLng(it.first, it.second) }).build(), 120,
-                            )
-                        }.getOrNull()
-                        target?.let { u -> map?.animateCamera(u) }
-                    }
+                    if (kind == MINE) showMine()
                 },
             )
             FilterChip(selected = kind == null, onClick = { kind = null }, label = { Text("Все") })
@@ -345,12 +367,35 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
                         color = MaterialTheme.colorScheme.inverseSurface,
                     ) { Text(it, Modifier.padding(horizontal = 14.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.inverseOnSurface) }
                 }
-                mapNote?.takeIf { mineOnly || error == null }?.let {
-                    Surface(
-                        Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 10.dp, end = 104.dp), shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.inverseSurface,
-                    ) { Text(it, Modifier.padding(horizontal = 14.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.inverseOnSurface, style = MaterialTheme.typography.bodyMedium) }
+                // одна строка состояния слева вверху: что с картой прямо сейчас
+                val unfinished = cities.orEmpty().firstOrNull { !it.done }
+                val state = mapNote ?: when {
+                    downloading != null -> null
+                    downloadError != null -> downloadError
+                    !online && covered -> "Без интернета"
+                    !online -> "Без интернета. Этого места в телефоне нет"
+                    unfinished != null -> "${unfinished.name}: карта скачана не вся"
+                    else -> null
                 }
+                if (mineOnly || error == null) Box(Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 10.dp, end = 104.dp)) {
+                    downloading?.let { p ->
+                        Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 3.dp, modifier = Modifier.clickable { onOpenMaps(false) }) {
+                            Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
+                                Text("Скачиваю: ${p.name} · ${p.percent}%", style = MaterialTheme.typography.labelLarge)
+                                androidx.compose.material3.LinearProgressIndicator(progress = { p.percent / 100f }, modifier = Modifier.padding(top = 6.dp).width(190.dp))
+                            }
+                        }
+                    } ?: state?.let {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.inverseSurface,
+                            modifier = if (mapNote == null) Modifier.clickable { onOpenMaps(false) } else Modifier,
+                        ) { Text(it, Modifier.padding(horizontal = 14.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.inverseOnSurface, style = MaterialTheme.typography.bodyMedium) }
+                    }
+                }
+                SmallFloatingActionButton(
+                    onClick = { onOpenMaps(false) },
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 124.dp),
+                ) { Icon(Icons.Filled.Download, "Карты в телефоне") }
                 SmallFloatingActionButton(
                     onClick = {
                         if (!hasLocation(ctx)) askLocation.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
@@ -381,6 +426,34 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
                         else "Мест: ${shown.size} · подержите палец — добавить место",
                         Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium,
                     )
+                }
+                // первый раз — предложение скачать (V36, экран 1); город — где человек или где его точки
+                if (cities?.isEmpty() == true && !offerClosed && downloading == null && online && mapNote == null && map != null) {
+                    val spot = me ?: points.firstOrNull()?.let { it.lat to it.lon } ?: center
+                    val city = com.avtojournal.data.MapCities.near(spot.first, spot.second)
+                    Surface(
+                        Modifier.align(Alignment.BottomCenter).padding(12.dp).fillMaxWidth(), shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp,
+                    ) {
+                        Column(Modifier.padding(18.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                com.avtojournal.ui.IconTile(Icons.Filled.Map, Color(0xFF2563EB), 44.dp)
+                                Text("Скачать карту?", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            }
+                            Text(
+                                "${city.name} и 30 км вокруг, обычно 10–35 МБ. Ваши точки будут на карте сразу и без интернета. Скачать нужно один раз.",
+                                Modifier.padding(top = 10.dp, bottom = 12.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                com.avtojournal.ui.kit.Button(onClick = { container.settings.setMapOfferClosed(); offline.download(city) }, modifier = Modifier.weight(1.1f)) { Text("Скачать") }
+                                com.avtojournal.ui.kit.OutlinedButton(
+                                    onClick = { container.settings.setMapOfferClosed() }, modifier = Modifier.weight(1f),
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
+                                ) { Text("Не сейчас") }
+                            }
+                            TextButton(onClick = { container.settings.setMapOfferClosed(); onOpenMaps(true) }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Другой город") }
+                        }
+                    }
                 }
             }
             // загрузка — плашкой поверх, ничего не сдвигает
@@ -499,9 +572,14 @@ private fun MapLibreBox(dark: Boolean, onReady: (MapLibreMap) -> Unit, onNote: (
     val ready by androidx.compose.runtime.rememberUpdatedState(onReady)
     val long by androidx.compose.runtime.rememberUpdatedState(onLong)
     val note by androidx.compose.runtime.rememberUpdatedState(onNote)
+    val offline = LocalAppContainer.current.offlineMaps
     var ml by remember(dark) { mutableStateOf<MapLibreMap?>(null) }
     val view = remember(dark) {
         MapLibre.getInstance(ctx)
+        // скачанные города карта берёт из телефона, остальное — из интернета, как раньше
+        org.maplibre.android.module.http.HttpRequestUtil.setOkHttpClient(
+            okhttp3.OkHttpClient.Builder().addInterceptor(offline.interceptor).dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 20 }).build(),
+        )
         MapView(ctx).apply {
             onCreate(Bundle())
             getMapAsync { m ->
@@ -554,7 +632,7 @@ private fun MapLibreBox(dark: Boolean, onReady: (MapLibreMap) -> Unit, onNote: (
         val saved = withContext(Dispatchers.IO) { styles.saved(dark) }
         if (saved != null) {
             show(saved)
-            if (styles.isOld(dark)) withContext(Dispatchers.IO) { styles.download(dark) }   // пригодится в следующий раз
+            if (styles.isOld(dark) && withContext(Dispatchers.IO) { styles.download(dark) } != null) offline.keepAssets()   // пригодится в следующий раз
             return@withContext
         }
         val first = async(Dispatchers.IO) { styles.download(dark) }
@@ -670,6 +748,22 @@ private fun addLayers(style: Style, dark: Boolean) {
 
 private fun showMe(m: MapLibreMap, lat: Double, lon: Double) {
     m.style?.getSourceAs<GeoJsonSource>(SRC_ME)?.setGeoJson(Feature.fromGeometry(Point.fromLngLat(lon, lat)))
+}
+
+/** Есть ли сейчас сеть. */
+@Composable
+private fun rememberOnline(): androidx.compose.runtime.State<Boolean> {
+    val ctx = LocalContext.current
+    return androidx.compose.runtime.produceState(true) {
+        val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java)
+        value = cm?.activeNetwork != null
+        val cb = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) { value = true }
+            override fun onLost(network: android.net.Network) { value = false }
+        }
+        runCatching { cm?.registerDefaultNetworkCallback(cb) }
+        awaitDispose { runCatching { cm?.unregisterNetworkCallback(cb) } }
+    }
 }
 
 /** Фильтр «Мои» — вместо вида места. */

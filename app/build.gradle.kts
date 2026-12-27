@@ -14,8 +14,8 @@ android {
         applicationId = "com.avtojournal.app"
         minSdk = 26
         targetSdk = 36 // Google Play с 31.08.2026 берёт только 36+; ставится по-прежнему с Android 8 (minSdk)
-        versionCode = 55
-        versionName = "4.42.1"
+        versionCode = 56
+        versionName = "4.43.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -99,6 +99,8 @@ dependencies {
     implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
     // карта: MapLibre (OpenGL ES) + бесплатные тайлы OpenFreeMap
     implementation("org.maplibre.gl:android-sdk-opengl:13.7.1")
+    // тот же OkHttp, которым пользуется MapLibre: скачанные города отдаём карте из телефона (data/OfflineMaps.kt)
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     // ---- Тесты ----
     testImplementation("junit:junit:4.13.2")
