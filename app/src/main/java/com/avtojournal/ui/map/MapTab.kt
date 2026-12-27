@@ -99,6 +99,8 @@ import com.avtojournal.ui.LocalAppContainer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.maplibre.android.MapLibre
@@ -118,9 +120,7 @@ import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.Point
 
-/** Бесплатные карты OpenFreeMap на данных OpenStreetMap — без ключей и оплаты за просмотры. */
-private const val MAP_STYLE = "https://tiles.openfreemap.org/styles/liberty"
-private const val MAP_STYLE_DARK = "https://tiles.openfreemap.org/styles/dark"
+// Бесплатные карты OpenFreeMap на данных OpenStreetMap — без ключей и оплаты за просмотры (data/MapStyles.kt)
 private const val SRC_PLACES = "aj-places"
 /** Те же точки, но для подписей: им нужен шрифт из интернета, и в одном источнике значки ждали бы его загрузки. */
 private const val SRC_LABELS = "aj-labels-src"
@@ -151,6 +151,8 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
     var center by remember { mutableStateOf(DEFAULT_MAP_LAT to DEFAULT_MAP_LON) }
     var bounds by remember { mutableStateOf<DoubleArray?>(null) }   // s, w, n, e
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
+    var styleNo by remember { mutableStateOf(0) }                      // фон сменился на карту — слои новые, точки ставим заново
+    var mapNote by remember { mutableStateOf<String?>(null) }          // карта ещё не загрузилась
     var loadJob by remember { mutableStateOf<Job?>(null) }
     var loaded by remember { mutableStateOf<DoubleArray?>(null) }   // область, которая уже загружена (с запасом)
 
@@ -166,9 +168,9 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
         val m = map ?: return@LaunchedEffect
         me?.let { (la, lo) ->
             m.cameraPosition = CameraPosition.Builder().target(LatLng(la, lo)).zoom(13.5).build()
-            showMe(m, la, lo)
         }
     }
+    LaunchedEffect(me, map, styleNo) { val m = map; val p = me; if (m != null && p != null) showMe(m, p.first, p.second) }
 
     // ---------- загрузка точек ----------
     fun reload() {
@@ -271,7 +273,7 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
     val showMasters = kind == null || kind == "car_repair"
 
     // точки на карту
-    LaunchedEffect(shown, map, myPlaces, records, vehicle, masters, showMasters, points) {
+    LaunchedEffect(shown, map, styleNo, myPlaces, records, vehicle, masters, showMasters, points) {
         val m = map ?: return@LaunchedEffect
         val style = m.style ?: return@LaunchedEffect
         val src = style.getSourceAs<GeoJsonSource>(SRC_PLACES) ?: return@LaunchedEffect
@@ -326,8 +328,9 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
             } else {
                 MapLibreBox(
                     dark = dark,
-                    onReady = { m -> map = m },
-                    onGone = { map = null; loaded = null },
+                    onReady = { m -> map = m; styleNo++ },
+                    onNote = { mapNote = it },
+                    onGone = { map = null; loaded = null; mapNote = null },
                     onLong = { la, lo -> startPoint(la, lo) },
                     onCamera = { s, w, n, e, la, lo -> bounds = doubleArrayOf(s, w, n, e); center = la to lo },
                     onPick = { id ->
@@ -341,6 +344,12 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
                         Modifier.align(Alignment.TopCenter).padding(12.dp), shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.inverseSurface,
                     ) { Text(it, Modifier.padding(horizontal = 14.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.inverseOnSurface) }
+                }
+                mapNote?.takeIf { mineOnly || error == null }?.let {
+                    Surface(
+                        Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 10.dp, end = 104.dp), shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.inverseSurface,
+                    ) { Text(it, Modifier.padding(horizontal = 14.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.inverseOnSurface, style = MaterialTheme.typography.bodyMedium) }
                 }
                 SmallFloatingActionButton(
                     onClick = {
@@ -481,7 +490,7 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
 // ======================= Карта (MapLibre) =======================
 
 @Composable
-private fun MapLibreBox(dark: Boolean, onReady: (MapLibreMap) -> Unit, onGone: () -> Unit, onLong: (Double, Double) -> Unit, onCamera: (Double, Double, Double, Double, Double, Double) -> Unit, onPick: (String) -> Unit) {
+private fun MapLibreBox(dark: Boolean, onReady: (MapLibreMap) -> Unit, onNote: (String?) -> Unit, onGone: () -> Unit, onLong: (Double, Double) -> Unit, onCamera: (Double, Double, Double, Double, Double, Double) -> Unit, onPick: (String) -> Unit) {
     val ctx = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     // карта создаётся один раз, а список мест меняется — поэтому берём всегда свежие обработчики
@@ -489,6 +498,8 @@ private fun MapLibreBox(dark: Boolean, onReady: (MapLibreMap) -> Unit, onGone: (
     val camera by androidx.compose.runtime.rememberUpdatedState(onCamera)
     val ready by androidx.compose.runtime.rememberUpdatedState(onReady)
     val long by androidx.compose.runtime.rememberUpdatedState(onLong)
+    val note by androidx.compose.runtime.rememberUpdatedState(onNote)
+    var ml by remember(dark) { mutableStateOf<MapLibreMap?>(null) }
     val view = remember(dark) {
         MapLibre.getInstance(ctx)
         MapView(ctx).apply {
@@ -497,22 +508,6 @@ private fun MapLibreBox(dark: Boolean, onReady: (MapLibreMap) -> Unit, onGone: (
                 m.uiSettings.isRotateGesturesEnabled = false
                 m.uiSettings.isTiltGesturesEnabled = false
                 m.cameraPosition = CameraPosition.Builder().target(LatLng(DEFAULT_MAP_LAT, DEFAULT_MAP_LON)).zoom(12.5).build()
-                m.setStyle(Style.Builder().fromUri(if (dark) MAP_STYLE_DARK else MAP_STYLE)) { style ->
-                    MapIcons.all(ctx).forEach { (id, b) -> style.addImage(id, b) }
-                    // значки самой подложки (АЗС, магазины…) не нажимаются и дублируют наши — прячем; остановки оставляем
-                    style.layers.filter { it.id.startsWith("poi") && !it.id.contains("transit") }.forEach {
-                        it.setProperties(PropertyFactory.visibility(Property.NONE))
-                    }
-                    addLayers(style, dark)
-                    ready(m)
-                    fun report() {
-                        val b = m.projection.visibleRegion.latLngBounds
-                        val t = m.cameraPosition.target ?: return
-                        camera(b.latitudeSouth, b.longitudeWest, b.latitudeNorth, b.longitudeEast, t.latitude, t.longitude)
-                    }
-                    m.addOnCameraIdleListener { report() }
-                    report()
-                }
                 m.addOnMapLongClickListener { ll -> long(ll.latitude, ll.longitude); true }
                 m.addOnMapClickListener { ll ->
                     val pt = m.projection.toScreenLocation(ll)
@@ -531,8 +526,51 @@ private fun MapLibreBox(dark: Boolean, onReady: (MapLibreMap) -> Unit, onGone: (
                         true
                     } else false
                 }
+                ml = m
             }
         }
+    }
+    // Карта: сохранённое описание — сразу; нет его — точки на пустом фоне, а карту догружаем и подставляем
+    LaunchedEffect(view, ml) {
+        val m = ml ?: return@LaunchedEffect
+        fun report() {
+            val b = m.projection.visibleRegion.latLngBounds
+            val t = m.cameraPosition.target ?: return
+            camera(b.latitudeSouth, b.longitudeWest, b.latitudeNorth, b.longitudeEast, t.latitude, t.longitude)
+        }
+        m.addOnCameraIdleListener { if (m.style != null) report() }
+        fun show(json: String) = m.setStyle(Style.Builder().fromJson(json)) { style ->
+            MapIcons.all(ctx).forEach { (id, b) -> style.addImage(id, b) }
+            // значки самой подложки (АЗС, магазины…) не нажимаются и дублируют наши — прячем; остановки оставляем
+            style.layers.filter { it.id.startsWith("poi") && !it.id.contains("transit") }.forEach {
+                it.setProperties(PropertyFactory.visibility(Property.NONE))
+            }
+            addLayers(style, dark)
+            ready(m)
+            report()
+        }
+        val styles = com.avtojournal.data.MapStyles(java.io.File(ctx.noBackupFilesDir, "map"))
+        val saved = withContext(Dispatchers.IO) { styles.saved(dark) }
+        if (saved != null) {
+            show(saved)
+            if (styles.isOld(dark)) withContext(Dispatchers.IO) { styles.download(dark) }   // пригодится в следующий раз
+            return@LaunchedEffect
+        }
+        val first = async(Dispatchers.IO) { styles.download(dark) }
+        var json = withTimeoutOrNull(2_000) { first.await() }
+        if (json == null) {
+            show(com.avtojournal.data.MapStyles.blank(dark))
+            if (!first.isCompleted) { note("Загружаю карту…"); json = first.await() }
+            var pause = 5_000L
+            while (json == null) {
+                note("Карта не загрузилась, проверьте интернет. Точки видны и без неё.")
+                delay(pause)
+                pause = (pause * 2).coerceAtMost(30_000)
+                json = withContext(Dispatchers.IO) { styles.download(dark) }
+            }
+        }
+        json?.let { show(it) }
+        note(null)
     }
     DisposableEffect(lifecycle, view) {
         val obs = LifecycleEventObserver { _, e ->

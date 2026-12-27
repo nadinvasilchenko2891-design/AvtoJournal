@@ -353,6 +353,54 @@ class UiFlowTest {
         org.junit.Assert.assertTrue(app.container.settings.onboardingDone)
     }
 
+    /** Мои точки действительно нарисованы: на снимке экрана есть их розовый цвет. */
+    private fun waitPink(name: String) {
+        var pink = 0
+        val mapEnd = System.currentTimeMillis() + 60_000
+        while (pink <= 60 && System.currentTimeMillis() < mapEnd) {
+            idle(3000)
+            pink = 0
+            val bmp = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+            for (y in bmp.height / 4 until bmp.height * 3 / 4 step 2) for (x in 0 until bmp.width step 2) if ((bmp.getPixel(x, y) and 0xFFFFFF) == 0xDB2777) pink++
+        }
+        screen(name, 3000)
+        android.util.Log.w("UiFlowTest", "$name: розовых точек на карте: $pink")
+        if (pink <= 60) {
+            val w = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("dumpsys window")
+                .let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).bufferedReader().readText() }
+            throw AssertionError("Мои точки не видны на карте (розовых пикселей: $pink). Поверх экрана: " + w.lines().filter { "mCurrentFocus" in it }.joinToString { it.trim() })
+        }
+    }
+
+    /** Карта не загрузилась (сайт карт недоступен) — мои точки всё равно видны; сайт ожил — карта появилась сама. */
+    @Test
+    fun mapOffline_myPointsVisible() = dumpOnFailure {
+        val styles = com.avtojournal.data.MapStyles(java.io.File(ctx.noBackupFilesDir, "map"))
+        val real = com.avtojournal.data.MapStyles.base
+        styles.clear()
+        com.avtojournal.data.MapStyles.base = "https://127.0.0.1:9/"
+        try {
+            openTestCar()
+            runBlocking {
+                val repo = (ctx.applicationContext as AvtoApp).container.repository
+                repo.savePoint(com.avtojournal.data.MyPoint(id = "p-gar", name = "Гаражи, Болградская", lat = 45.3520, lon = 28.8400))
+                repo.savePoint(com.avtojournal.data.MyPoint(id = "p-box", name = "Клушина, бокс 7", lat = 45.3600, lon = 28.8300))
+            }
+            fromMenu("Карта")
+            click("Мои")
+            waitFor("Карта не загрузилась", substring = true)
+            waitPink("map_offline")
+            // сайт карт «ожил»: отвечает только если есть интернет — без него проверка на этом заканчивается
+            com.avtojournal.data.MapStyles.base = real
+            if (com.avtojournal.data.MapStyles(java.io.File(ctx.cacheDir, "map_probe")).download(false) != null) {
+                rule.waitUntil(60_000) { rule.onAllNodes(hasText("Карта не загрузилась", substring = true)).fetchSemanticsNodes().isEmpty() }
+                waitPink("map_back")
+            }
+        } finally {
+            com.avtojournal.data.MapStyles.base = real
+        }
+    }
+
     /** Тестовая машина с полной историей (только для робота, в приложение не входит). */
     private fun openTestCar() {
         val app = ctx.applicationContext as AvtoApp
@@ -431,22 +479,7 @@ class UiFlowTest {
         fromMenu("Карта")
         click("Мои")
         waitFor("Моих точек: 2", substring = true)
-        // точки действительно нарисованы: на снимке экрана есть их розовый цвет
-        var pink = 0
-        val mapEnd = System.currentTimeMillis() + 60_000
-        while (pink <= 60 && System.currentTimeMillis() < mapEnd) {
-            idle(3000)
-            pink = 0
-            val bmp = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
-            for (y in bmp.height / 4 until bmp.height * 3 / 4 step 2) for (x in 0 until bmp.width step 2) if ((bmp.getPixel(x, y) and 0xFFFFFF) == 0xDB2777) pink++
-        }
-        screen("map_mine", 3000)
-        android.util.Log.w("UiFlowTest", "розовых точек на карте: $pink")
-        if (pink <= 60) {
-            val w = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("dumpsys window")
-                .let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).bufferedReader().readText() }
-            throw AssertionError("Мои точки не видны на карте (розовых пикселей: $pink). Поверх экрана: " + w.lines().filter { "mCurrentFocus" in it }.joinToString { it.trim() })
-        }
+        waitPink("map_mine")
         click("Список")
         click("Гаражи, Болградская")
         waitFor("Кто здесь работает")

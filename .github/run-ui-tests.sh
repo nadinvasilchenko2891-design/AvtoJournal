@@ -43,6 +43,7 @@ run_main() {
 }
 run_main
 
+echo "===== КАРТА ====="; adb logcat -d -v time MapStyles:W UiFlowTest:W Mbgl:E '*:S' | cut -c1-300 | tail -30
 echo "===== NAV TRACE (try 1) ====="; adb logcat -d -v time NavTrace:W '*:S' | tail -80; adb logcat -d -v time TestRunner:I '*:S' | grep -E "started:|finished:|failed:" | tail -20; echo "===== END NAV TRACE ====="
 # один повтор с чистого листа: настоящая ошибка повторится, а сбой медленного эмулятора — нет
 if grep -q "FAILURES!!!" instrument.txt || ! grep -q "^OK (" instrument.txt; then
