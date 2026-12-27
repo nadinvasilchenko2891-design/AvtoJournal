@@ -531,8 +531,9 @@ private fun MapLibreBox(dark: Boolean, onReady: (MapLibreMap) -> Unit, onNote: (
         }
     }
     // Карта: сохранённое описание — сразу; нет его — точки на пустом фоне, а карту догружаем и подставляем
-    LaunchedEffect(view, ml) {
-        val m = ml ?: return@LaunchedEffect
+    // (после загрузки — обратно в главный поток: карта трогать себя из другого не даёт)
+    LaunchedEffect(view, ml) { withContext(Dispatchers.Main.immediate) {
+        val m = ml ?: return@withContext
         fun report() {
             val b = m.projection.visibleRegion.latLngBounds
             val t = m.cameraPosition.target ?: return
@@ -554,7 +555,7 @@ private fun MapLibreBox(dark: Boolean, onReady: (MapLibreMap) -> Unit, onNote: (
         if (saved != null) {
             show(saved)
             if (styles.isOld(dark)) withContext(Dispatchers.IO) { styles.download(dark) }   // пригодится в следующий раз
-            return@LaunchedEffect
+            return@withContext
         }
         val first = async(Dispatchers.IO) { styles.download(dark) }
         var json = withTimeoutOrNull(2_000) { first.await() }
@@ -571,7 +572,7 @@ private fun MapLibreBox(dark: Boolean, onReady: (MapLibreMap) -> Unit, onNote: (
         }
         json?.let { show(it) }
         note(null)
-    }
+    } }
     DisposableEffect(lifecycle, view) {
         val obs = LifecycleEventObserver { _, e ->
             when (e) {
