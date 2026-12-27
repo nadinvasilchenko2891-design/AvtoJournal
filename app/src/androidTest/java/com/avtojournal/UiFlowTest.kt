@@ -401,9 +401,6 @@ class UiFlowTest {
         }
     }
 
-    private fun shell(cmd: String) = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(cmd)
-        .let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).bufferedReader().readText() }
-
     /** V36: предложение → скачать город → выключить интернет по-настоящему → улицы и точки на месте → удалить. */
     @Test
     fun mapDownload_worksWithoutInternet() = dumpOnFailure {
