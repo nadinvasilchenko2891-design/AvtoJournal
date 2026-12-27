@@ -58,19 +58,21 @@ fi
 # --- картинки экранов в лог: только если в сообщении коммита есть [shots] (менялся вид) ---
 # Светлая тема + тёмная; мелкие WebP в base64. Разобрать: python3 tools/ci/shots_from_log.py лог папка
 if [ "${ANDROID:-}" = 16 ] && git log -1 --format=%B | grep -qF '[shots]'; then
+  # архив с телефона иногда приходит обрезанным (27.12) — проверяем и берём ещё раз
+  pull_shots() { for k in 1 2 3; do adb exec-out run-as com.avtojournal.app tar cf - files/test-output > "$1"; tar tf "$1" >/dev/null 2>&1 && return 0; echo "обрезан $1, попытка $k"; sleep 5; done; return 0; }
   pip install -q pillow >/dev/null 2>&1 || pip install -q --break-system-packages pillow >/dev/null 2>&1 || true
-  adb exec-out run-as com.avtojournal.app tar cf - files/test-output > light.tar
+  pull_shots light.tar
   adb shell cmd uimode night yes; sleep 3
   adb shell pm clear com.avtojournal.app >/dev/null; adb shell pm grant com.avtojournal.app android.permission.POST_NOTIFICATIONS
   adb shell am instrument -w -e class "com.avtojournal.UiFlowTest#fullUserJourney,com.avtojournal.UiFlowTest#myMasters" $RUNNER | tail -5
-  adb exec-out run-as com.avtojournal.app tar cf - files/test-output > dark.tar
+  pull_shots dark.tar
   adb shell cmd uimode night no; sleep 3
   # тестовая машина с годом записей (как у владельца) обычным шрифтом: просрочки, валюты, длинные названия
   # pm clear отбирает и разрешения: без геолокации на теме «Карта» поверх приложения выходит системное окно
   adb shell pm clear com.avtojournal.app >/dev/null
   for p in POST_NOTIFICATIONS ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION CAMERA; do adb shell pm grant com.avtojournal.app android.permission.$p 2>/dev/null || true; done
-  adb shell am instrument -w -e class "com.avtojournal.BigFontTest" $RUNNER | tail -5
-  adb exec-out run-as com.avtojournal.app tar cf - files/test-output > year.tar
+  adb shell am instrument -w -e class "com.avtojournal.BigFontTest" $RUNNER | head -40
+  pull_shots year.tar
   python3 tools/ci/shots_to_log.py light.tar dark.tar year.tar
 fi
 

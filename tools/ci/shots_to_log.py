@@ -5,7 +5,13 @@ from PIL import Image
 for path in sys.argv[1:]:
     theme = path.split('.')[0]
     with tarfile.open(path) as t:
-        for m in sorted(t.getmembers(), key=lambda m: m.name):
+        found = []
+        try:
+            for m in t: found.append(m)
+        except tarfile.ReadError as e:
+            found = found[:-1]  # последняя — недописанная
+            print(f'{path}: обрезан ({e}), беру целые картинки: {len(found)}')
+        for m in sorted(found, key=lambda m: m.name):
             name = m.name.split('/')[-1]
             if not name.endswith('.png') or name.startswith('big_') != (theme == 'year'):
                 continue
