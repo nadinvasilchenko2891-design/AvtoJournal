@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.avtojournal.data.DEFAULT_MAP_LAT
 import com.avtojournal.data.DEFAULT_MAP_LON
 import com.avtojournal.data.Health
@@ -108,7 +109,7 @@ fun OfflineMapsScreen(pickNow: Boolean, onBack: () -> Unit) {
                         if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(c.name, style = nameStyle())
+                                com.avtojournal.ui.AutoSizeText(c.name, style = nameStyle(), minSize = 11.sp)
                                 Text("карте больше 3 месяцев, могли появиться новые улицы", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             TextButton(onClick = { offline.refresh(c) }) { Text("Обновить") }
@@ -138,7 +139,7 @@ private fun CityRow(c: SavedCity, percent: Int?, busy: Boolean, onMore: () -> Un
     Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 9.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically) {
         IconTile(Icons.Filled.Map, MapBlue, 42.dp)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(c.name, style = nameStyle())
+            com.avtojournal.ui.AutoSizeText(c.name, style = nameStyle(), minSize = 11.sp)
             if (percent != null) {
                 Text("скачиваю · $percent%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
