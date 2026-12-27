@@ -539,7 +539,7 @@ fun VehicleDetailScreen(
         AddSheet(
             onRecord = { t -> addSheet = false; onAddRecord(t.name, null, null) },
             onVoice = { addSheet = false; startVoice() },
-            onPhoto = { k -> addSheet = false; onAddRecord(if (k == "fuel") "FUEL" else null, null, k) },
+            onPhoto = { k -> addSheet = false; onAddRecord(if (k.startsWith("fuel")) "FUEL" else null, null, k) },
             onComplaint = { addSheet = false; editComplaint = com.avtojournal.data.Complaint(vehicleId = vehicleId, text = "", odometer = estimated.takeIf { it > 0 }) },
             onOil = { addSheet = false; oilDialog = true },
             onDismiss = { addSheet = false },

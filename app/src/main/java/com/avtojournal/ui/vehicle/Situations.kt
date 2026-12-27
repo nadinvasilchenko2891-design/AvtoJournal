@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.AlertDialog
 import com.avtojournal.ui.kit.Button
 import androidx.compose.material3.ButtonDefaults
@@ -178,6 +180,12 @@ fun AccidentTab(documents: List<CarDocument>, onSave: (AccidentForm, List<String
         val u = cameraUri
         if (ok && u != null) scope.launch { container.photos.importFromUri(Uri.parse(u))?.let { photos = photos + it } }
     }
+    // фото с места часто присылает второй водитель или свидетель
+    var importing by remember { mutableStateOf(0) }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris ->
+        importing += uris.size
+        scope.launch { uris.forEach { u -> container.photos.importFromUri(u)?.let { photos = photos + it }; importing-- } }
+    }
     fun dial(n: String) = runCatching { ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$n"))) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(16.dp)) {
@@ -217,14 +225,21 @@ fun AccidentTab(documents: List<CarDocument>, onSave: (AccidentForm, List<String
 
         // ---- фото ----
         SitTitle("Фото с места")
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(onClick = {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(modifier = Modifier.weight(1f).height(56.dp), onClick = {
                 val u = container.photos.newCameraUri()
                 cameraUri = u.toString()
                 runCatching { camera.launch(u) }
-            }) { Icon(Icons.Filled.CameraAlt, null, Modifier.size(18.dp)); Text("  Сделать фото") }
-            Text("  Снято: ${photos.size}", style = MaterialTheme.typography.bodyMedium)
+            }) { Icon(Icons.Filled.CameraAlt, null, Modifier.size(18.dp)); Text("  Снять") }
+            OutlinedButton(modifier = Modifier.weight(1f).height(56.dp), onClick = {
+                runCatching { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+            }) { Icon(Icons.Filled.PhotoLibrary, null, Modifier.size(18.dp)); Text("  Галерея") }
         }
+        Text(
+            if (importing > 0) "Загружаю фото…" else if (photos.isNotEmpty()) "Добавлено фото: ${photos.size}"
+            else "Из галереи можно выбрать сразу несколько: например, фото от второго водителя.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp),
+        )
         if (photos.isNotEmpty()) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 photos.forEach { name -> PhotoThumb(container.photos.file(name), 72.dp, onRemove = { removePhoto = name }) }
@@ -278,7 +293,7 @@ fun AccidentTab(documents: List<CarDocument>, onSave: (AccidentForm, List<String
                 f = AccidentForm(); photos = emptyList()
                 Toast.makeText(ctx, "ДТП записано в журнал", Toast.LENGTH_SHORT).show()
             },
-            enabled = photos.isNotEmpty() || f != AccidentForm(),
+            enabled = importing == 0 && (photos.isNotEmpty() || f != AccidentForm()),
             modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
         ) { Text("Сохранить в журнал") }
         Text(

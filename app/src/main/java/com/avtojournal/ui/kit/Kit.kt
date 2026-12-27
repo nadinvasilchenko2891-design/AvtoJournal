@@ -233,8 +233,11 @@ private fun fieldLine(): Color = if (isDark()) Color(0xFF41526D) else Color(0xFF
 
 /** Фон поля, которое приложение заполнило само (по фото или голосом). */
 @Composable
+fun filledByAppColor(): Color = if (isDark()) Color(0xFF3A3214) else Color(0xFFFFF6D6)
+
+@Composable
 fun filledByAppColors(): TextFieldColors {
-    val c = if (isDark()) Color(0xFF3A3214) else Color(0xFFFFF6D6)
+    val c = filledByAppColor()
     return OutlinedTextFieldDefaults.colors(unfocusedContainerColor = c, focusedContainerColor = c)
 }
 

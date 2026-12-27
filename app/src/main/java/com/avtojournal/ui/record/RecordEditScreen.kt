@@ -160,7 +160,18 @@ fun RecordEditScreen(
         val u = scanUri; val k = scanKind
         if (ok && u != null && k != null) vm.applyScan(Uri.parse(u), k, ctx) { Toast.makeText(ctx, it, Toast.LENGTH_LONG).show() }
     }
-    fun scan(kind: String) {
+    val scanGallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u ->
+        val k = scanKind
+        if (u != null && k != null) vm.applyScan(u, k, ctx, fromGallery = true) { Toast.makeText(ctx, it, Toast.LENGTH_LONG).show() }
+    }
+    /** kind — «fuel» / «odometer»; с хвостом «_gallery» — фото из галереи. */
+    fun scan(what: String) {
+        val kind = what.removeSuffix("_gallery")
+        if (what != kind) {
+            scanKind = kind
+            runCatching { scanGallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+            return
+        }
         val u = container.photos.newCameraUri()
         scanUri = u.toString(); scanKind = kind
         runCatching { scanCamera.launch(u) }
@@ -344,20 +355,27 @@ fun RecordEditScreen(
                 }
                 // ---------- Пробег ----------
                 val odo = parseInt(f.odometer)
-                val tooLow = vm.isNew && odo != null && vm.lastOdometer > 0 && odo < vm.lastOdometer
+                val tooLow = vm.odometerTooLow(odo)
                 val untouched = vm.prefilledOdometer != null && f.odometer == vm.prefilledOdometer
                 val odoField: @Composable (Modifier) -> Unit = { m ->
                 OutlinedTextField(
                     value = f.odometer, onValueChange = { vm.form = vm.form.copy(odometer = it.filter(Char::isDigit)) },
                     label = { Text("Пробег") }, suffix = { Text(unit) },
                     colors = fieldColors("odometer"),
-                    trailingIcon = { IconButton(onClick = { scan("odometer") }) { Icon(Icons.Filled.CameraAlt, "Пробег по фото") } },
+                    trailingIcon = {
+                        Box {
+                            var menu by remember { mutableStateOf(false) }
+                            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.CameraAlt, "Пробег по фото") }
+                            PhotoSourceMenu(menu, { menu = false }) { scan("odometer$it") }
+                        }
+                    },
                     singleLine = true, modifier = m,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     isError = tooLow,
                     supportingText = {
                         when {
                             tooLow -> Text("Меньше последнего (${Fmt.number(vm.lastOdometer)}) — проверьте")
+                            vm.askOdometer && f.odometer.isBlank() -> Text("Впишите, сколько было на приборке ${Fmt.date(f.date).take(5)}")
                             untouched && isFuel -> Text("Примерный — для точного расхода впишите с приборки")
                             untouched -> Text("Примерный — поправьте")
                         }
@@ -400,8 +418,12 @@ fun RecordEditScreen(
                     vm.lastFuelPrice()?.let { info += "в прошлый раз ${Fmt.money2(it, main)}" }
                     // цена — своей строкой во всю ширину, кнопка «по фото» — под ней (не ломается на узком экране)
                     if (info.isNotEmpty()) Text(info.joinToString(" · "), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
-                    OutlinedButton(onClick = { scan("fuel") }, modifier = Modifier.padding(top = 6.dp)) {
-                        Icon(Icons.Filled.CameraAlt, null, Modifier.size(18.dp)); Text("  Колонка или чек — по фото")
+                    Box(Modifier.padding(top = 6.dp)) {
+                        var menu by remember { mutableStateOf(false) }
+                        OutlinedButton(onClick = { menu = true }) {
+                            Icon(Icons.Filled.CameraAlt, null, Modifier.size(18.dp)); Text("  Колонка или чек — по фото")
+                        }
+                        PhotoSourceMenu(menu, { menu = false }) { scan("fuel$it") }
                     }
                     if (vehicle != null && vehicle.isBiFuel) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -485,7 +507,7 @@ fun RecordEditScreen(
                             TextButton(onClick = { vm.dropStation() }) { Text("Другая") }
                         }
                     }
-                    if (vm.nearStation == null && vm.isNew && !com.avtojournal.ui.map.hasLocationOf(ctx)) {
+                    if (vm.nearStation == null && vm.isNew && !vm.stationOff && !com.avtojournal.ui.map.hasLocationOf(ctx)) {
                         TextButton(onClick = {
                             askGeo.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
                         }) { Icon(Icons.Filled.MyLocation, null, Modifier.size(16.dp)); Text("  Определить АЗС по геолокации") }
@@ -525,7 +547,14 @@ fun RecordEditScreen(
                         }
                     }
                 }
-                FoldRow("Когда", Fmt.dateTime(f.date)) { DateTimeRow(f.date, { vm.form = vm.form.copy(date = it) }) }
+                FoldRow(
+                    "Когда", Fmt.dateTime(f.date), filled = vm.photoDateNote == true,
+                    note = when (vm.photoDateNote) {
+                        true -> "Дата с фото — проверьте"
+                        false -> "На фото нет даты, стоит сегодняшняя — проверьте"
+                        null -> null
+                    },
+                ) { DateTimeRow(f.date, { vm.form = vm.form.copy(date = it) }) }
                 if (byMaster) FoldRow("Гарантия на работу", f.workWarrantyUntil?.let { "до ${Fmt.date(it)}" } ?: "нет") {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(selected = f.workWarrantyUntil == null, onClick = { vm.form = vm.form.copy(workWarrantyUntil = null) }, label = { Text("Нет") })
@@ -766,10 +795,14 @@ fun RecordEditScreen(
 
 /** Свёрнутая строка «Когда: Сегодня, 16:02 ▸» — по нажатию раскрывается. */
 @Composable
-private fun FoldRow(label: String, summary: String, startOpen: Boolean = false, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+private fun FoldRow(
+    label: String, summary: String, startOpen: Boolean = false, modifier: Modifier = Modifier,
+    /** Заполнено приложением — жёлтый фон, как у полей. */
+    filled: Boolean = false, note: String? = null, content: @Composable () -> Unit,
+) {
     var open by rememberSaveable(label) { mutableStateOf(startOpen) }
     Column(
-        modifier.padding(top = 8.dp).fillMaxWidth().softCard()
+        modifier.padding(top = 8.dp).fillMaxWidth().softCard(color = if (filled) com.avtojournal.ui.kit.filledByAppColor() else MaterialTheme.colorScheme.surfaceContainer)
     ) {
         Row(
             Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 12.dp, vertical = 12.dp),
@@ -780,6 +813,19 @@ private fun FoldRow(label: String, summary: String, startOpen: Boolean = false, 
             Text(if (open) "▴" else "▸", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (open) Column(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 10.dp)) { content() }
+    }
+    if (note != null) Text(
+        note, style = MaterialTheme.typography.bodySmall, color = com.avtojournal.ui.StatusColors.fg(com.avtojournal.data.Health.SOON),
+        modifier = Modifier.padding(start = 12.dp, top = 4.dp),
+    )
+}
+
+/** «Камера / Галерея». [onPick] получает хвост для scan: "" — снять, "_gallery" — выбрать готовое. */
+@Composable
+private fun PhotoSourceMenu(open: Boolean, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    DropdownMenu(expanded = open, onDismissRequest = onDismiss) {
+        DropdownMenuItem(text = { Text("Камера") }, leadingIcon = { Icon(Icons.Filled.CameraAlt, null) }, onClick = { onDismiss(); onPick("") })
+        DropdownMenuItem(text = { Text("Галерея") }, leadingIcon = { Icon(Icons.Filled.PhotoLibrary, null) }, onClick = { onDismiss(); onPick("_gallery") })
     }
 }
 

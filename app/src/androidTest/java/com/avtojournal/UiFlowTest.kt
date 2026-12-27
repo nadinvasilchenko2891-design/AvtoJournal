@@ -736,6 +736,81 @@ class UiFlowTest {
         shot("stock_gone")
     }
 
+    /** V37: фото из галереи — цифры, дата со снимка, пустой пробег у старого фото, «ДТП». */
+    @Test
+    fun photoFromGallery() = dumpOnFailure {
+        val app = ctx.applicationContext as AvtoApp
+        // «колонка» с крупными цифрами; taken — когда снято (null — дату вырезал мессенджер)
+        fun photo(taken: Long?): android.net.Uri {
+            val uri = app.container.photos.newCameraUri()
+            val f = File(File(ctx.cacheDir, "camera"), uri.lastPathSegment!!)
+            val bmp = Bitmap.createBitmap(900, 700, Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(bmp); c.drawColor(android.graphics.Color.WHITE)
+            val p = android.graphics.Paint().apply { color = android.graphics.Color.BLACK; textSize = 130f; isAntiAlias = true }
+            listOf("2096.00", "40.00", "52.40").forEachIndexed { i, t -> c.drawText(t, 120f, 190f + i * 200f, p) }
+            FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+            if (taken != null) androidx.exifinterface.media.ExifInterface(f).apply {
+                setAttribute(
+                    androidx.exifinterface.media.ExifInterface.TAG_DATETIME_ORIGINAL,
+                    java.text.SimpleDateFormat("yyyy:MM:dd HH:mm:ss", java.util.Locale.US).format(java.util.Date(taken)),
+                ); saveAttributes()
+            }
+            return uri
+        }
+        var next: android.net.Uri? = null
+        androidx.test.espresso.intent.Intents.init()
+        try {
+            // вместо системной галереи сразу «выбираем» наше фото
+            androidx.test.espresso.intent.Intents.intending(org.hamcrest.Matchers.not(androidx.test.espresso.intent.matcher.IntentMatchers.isInternal()))
+                .respondWithFunction {
+                    android.app.Instrumentation.ActivityResult(
+                        android.app.Activity.RESULT_OK,
+                        android.content.Intent().setData(next).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                    )
+                }
+            openTestCar()
+            // 1) окно «+» → «Колонка, чек» → галерея; фото снято 6 дней назад
+            val taken = (System.currentTimeMillis() - 6 * 86_400_000L) / 60_000 * 60_000
+            next = photo(taken)
+            click("Новая запись"); waitFor("Что записать?"); screen("photo_sheet")
+            click("Колонка, чек: галерея")
+            waitFor("Дата с фото — проверьте")
+            waitFor(com.avtojournal.ui.Fmt.dateTime(taken))
+            waitFor("Впишите, сколько было на приборке " + com.avtojournal.ui.Fmt.date(taken).take(5))
+            idle(2500)
+            // цифры зависят от сервисов Google Play на эмуляторе — только в лог
+            android.util.Log.w("UiFlowTest", "ФОТО: распознано=" + rule.onAllNodesWithText("2096").fetchSemanticsNodes().isNotEmpty())
+            screen("photo_date")
+            type("Сумма", "2096"); type("Литры", "40")
+            save()
+            val end = System.currentTimeMillis() + 15_000
+            fun saved() = runBlocking { app.container.repository.observeAllRecords().first() }.firstOrNull { it.date == taken }
+            while (saved() == null && System.currentTimeMillis() < end) Thread.sleep(200)
+            org.junit.Assert.assertNotNull("заправка встала не на день фото", saved())
+            org.junit.Assert.assertNull("пробег «на сегодня» попал в старую заправку", saved()!!.odometer)
+            org.junit.Assert.assertEquals(1, runBlocking { app.container.repository.getPhotos(saved()!!.id) }.size)
+            waitFor("Заправка сохранена"); click("Понятно")
+            // 2) меню у кнопки в самой записи; на фото нет даты
+            next = photo(null)
+            openAdd("литры, сумма, пробег")
+            click("Колонка или чек", substring = true)
+            waitFor("Камера"); screen("photo_menu")
+            click("Галерея")
+            waitFor("На фото нет даты, стоит сегодняшняя — проверьте")
+            // 3) пробег: то же меню, старое фото меняет дату
+            next = photo(taken)
+            click("Пробег по фото"); click("Галерея")
+            waitFor("Дата с фото — проверьте")
+            clickDesc("Назад")
+            // 4) «ДТП»: фото из галереи
+            fromMenu("На дороге"); click("ДТП")
+            waitFor("Фото с места")
+            click("Галерея", substring = true)
+            waitFor("Добавлено фото: 1")
+            shot("accident_gallery")
+        } finally { androidx.test.espresso.intent.Intents.release() }
+    }
+
     /** V28: все остальные темы проходятся до конца (Настройки, разделы, карта) и отмечаются изученными. */
     @Test
     fun demoAllTopics() = dumpOnFailure {
@@ -918,7 +993,7 @@ class UiFlowTest {
         click("Новая запись")
         waitFor("Что записать?")
         waitFor("Сказать голосом")
-        waitFor("По фото")
+        waitFor("Колонка, чек")
         shot("add_sheet")
         click("работа, запчасти, коды ошибок")
         type("Сумма", "1500")
