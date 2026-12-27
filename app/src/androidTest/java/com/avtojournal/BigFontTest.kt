@@ -189,7 +189,14 @@ class BigFontTest {
 
         checkScreen("главная")
         click("Журнал", Role.Tab); checkScreen("журнал")
-        click("План", Role.Tab); checkScreen("план")
+        click("План", Role.Tab)
+        val hidden = runBlocking {
+            val pr = (ctx.applicationContext as AvtoApp).container.repository
+            pr.getAllMaintenance().filter { !it.oneTime }.take(2).forEach { pr.saveMaintenance(it.copy(enabled = false)) }
+            pr.getAllMaintenance().count { !it.enabled }
+        }
+        waitFor("Регулярно"); checkScreen("план")
+        click("Скрытые ($hidden)"); checkScreen("план_скрытые")
         click("Бюджет"); checkScreen("план_бюджет")
         click("Регламент")
 

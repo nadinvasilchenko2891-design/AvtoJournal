@@ -251,7 +251,19 @@ fun VehicleDetailScreen(
         }
     }
 
+    val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
+    /** Скрыть пункт плана и несколько секунд предлагать «Отменить» — на случай промаха. */
+    fun hidePlanItem(item: MaintenanceItem) {
+        vm.saveMaintenance(item.copy(enabled = false))
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            val r = snackbar.showSnackbar("Пункт скрыт", actionLabel = "Отменить", duration = androidx.compose.material3.SnackbarDuration.Short)
+            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) vm.saveMaintenance(item.copy(enabled = true))
+        }
+    }
+
     Scaffold(
+        snackbarHost = { androidx.compose.material3.SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = {
@@ -400,11 +412,11 @@ fun VehicleDetailScreen(
                               Box(Modifier.weight(1f)) { MaintenanceTab(
                                 items = maintenance, odometer = estimated, approx = odo.kmPerDay != null, unit = unit,
                                 onEdit = { editMaintenance = it },
-                                onToggle = { vm.saveMaintenance(it.copy(enabled = !it.enabled)) },
+                                onHide = { hidePlanItem(it) },
+                                onRestore = { vm.saveMaintenance(it.copy(enabled = true)) },
                                 onToggleDone = { vm.saveMaintenance(it.copy(done = !it.done)) },
                                 onTemplate = { vm.addTemplate() },
                                 onAdd = { editMaintenance = MaintenanceItem(vehicleId = vehicleId, title = "") },
-                                onAddOnce = { editMaintenance = MaintenanceItem(vehicleId = vehicleId, title = "", oneTime = true, notifyDays = 3) },
                                 recommended = if (maintenance.none { !it.oneTime }) com.avtojournal.data.Recommendations.forVehicle(maintenance) else emptyList(),
                                 onRecommended = { r ->
                                     editMaintenance = MaintenanceItem(vehicleId = vehicleId, title = r.title, intervalKm = r.km, intervalMonths = r.months)
@@ -563,6 +575,8 @@ fun VehicleDetailScreen(
             onDelete = if (maintenance.any { it.id == m.id }) ({ vm.deleteMaintenance(m.id); editMaintenance = null }) else null,
             parts = parts,
             onDismiss = { editMaintenance = null },
+            onHide = { editMaintenance = null; hidePlanItem(m) },
+            onRestore = { vm.saveMaintenance(m.copy(enabled = true)); editMaintenance = null },
         )
     }
     editTire?.let { t ->

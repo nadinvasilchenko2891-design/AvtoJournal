@@ -18,7 +18,7 @@ object Onboarding {
         )
     }
 
-    private val ELECTRIC_SKIP = listOf("масло", "воздушн", "топливн", "свеч", "грм", "кпп", "гбо")
+    private val ELECTRIC_SKIP = listOf("масло", "масла", "воздушн", "топливн", "свеч", "грм", "кпп", "гбо")
 
     /** Пункты регламента для этой машины (без отметок «когда меняли»). */
     fun items(v: Vehicle, fuel: Fuel, gearbox: Gearbox): List<MaintenanceItem> =

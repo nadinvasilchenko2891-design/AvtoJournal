@@ -270,6 +270,11 @@ class UiFlowTest {
         throw AssertionError("Не дождался строки «$text» в списке", last)
     }
 
+    private fun scrollToDesc(desc: String) {
+        rule.waitForIdle()
+        runCatching { rule.onNode(hasScrollToNodeAction()).performScrollToNode(androidx.compose.ui.test.hasContentDescription(desc)) }
+    }
+
     private fun lazyScroll(text: String) {
         rule.waitForIdle()
         runCatching { rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text, substring = true)) }
@@ -343,7 +348,7 @@ class UiFlowTest {
         waitFor("Skoda Octavia", substring = true)
         val v = runBlocking { app.container.repository.getVehicles() }.single()
         val items = runBlocking { app.container.repository.getMaintenance(v.id) }
-        org.junit.Assert.assertTrue(items.any { it.title.startsWith("Моторное масло") && it.lastDoneOdometer == 196000 })
+        org.junit.Assert.assertTrue(items.any { it.title == "Замена масла и фильтра" && it.lastDoneOdometer == 196000 })
         org.junit.Assert.assertTrue(items.none { it.title == "Свечи зажигания" })   // дизель
         org.junit.Assert.assertTrue(app.container.settings.onboardingDone)
     }
@@ -796,7 +801,7 @@ class UiFlowTest {
         shot("plan_recommended")
         lazyScroll("Добавить типовой регламент")
         click("Добавить типовой регламент")
-        waitFor("Моторное масло и масляный фильтр")
+        waitFor("Замена масла и фильтра")
         shot("maintenance")
 
         // 5. Запись ТО с запчастью и отметкой регламента — через большую «+»
@@ -813,7 +818,7 @@ class UiFlowTest {
         // оплата — в свёрнутой строке
         click("Оплата")
         selectChip("Карта")
-        click("Моторное масло и масляный фильтр")
+        click("Замена масла и фильтра")
         click("Запчасть", substring = true)
         type("Название *", "Масляный фильтр")
         type("Производитель", "MANN")
@@ -868,7 +873,40 @@ class UiFlowTest {
         shot("maintenance_after_service")
 
         // 8. Разовый пункт регламента (бывшие «Напоминания»); кнопки «добавить» — под списком (с 4.28.0)
-        scrollTo("Один раз")
+        // V35: скрыть → «Отменить»; скрыть → вернуть с прежним сроком; удалить; лишних кнопок нет
+        fun plan() = runBlocking { (ctx.applicationContext as AvtoApp).container.repository.getAllMaintenance() }
+        fun waitPlan(what: String, ok: () -> Boolean) {
+            val end = System.currentTimeMillis() + 15_000
+            while (!ok()) { check(System.currentTimeMillis() < end) { "Не дождался: $what" }; rule.waitForIdle(); Thread.sleep(200) }
+        }
+        val oil = plan().single { it.title == "Замена масла и фильтра" }
+        check(oil.lastDoneOdometer == 100500) { "масло не отмечено записью ТО: $oil" }
+        click("Замена масла и фильтра")
+        waitFor("Изменить пункт")
+        shot("plan_item")
+        click("Скрыть")
+        waitFor("Пункт скрыт")
+        shot("plan_hidden_undo")
+        click("Отменить")
+        waitPlan("отмена вернула пункт") { plan().all { it.enabled } }
+        click("Замена масла и фильтра")
+        click("Скрыть")
+        waitPlan("пункт скрыт") { plan().single { it.id == oil.id }.enabled.not() }
+        scrollTo("Скрытые (1)")
+        check(rule.onAllNodes(hasText("Добавить недостающие", substring = true)).fetchSemanticsNodes().isEmpty()) { "лишняя кнопка внизу Плана" }
+        click("Скрытые (1)")
+        scrollToDesc("Вернуть: Замена масла и фильтра")
+        shot("plan_hidden_open")
+        clickDesc("Вернуть: Замена масла и фильтра")
+        waitPlan("пункт вернулся с прежним сроком") { plan().single { it.id == oil.id }.let { it.enabled && it.lastDoneOdometer == 100500 && it.lastDoneDate == oil.lastDoneDate } }
+        scrollTo("Топливный фильтр")
+        click("Топливный фильтр")
+        click("Удалить")
+        click("Удалить пункт")
+        waitPlan("пункт удалён") { plan().none { it.title == "Топливный фильтр" } }
+
+        scrollTo("Добавить пункт")
+        click("Добавить пункт")
         click("Один раз")
         type("Что сделать", "Купить щётки")
         save()

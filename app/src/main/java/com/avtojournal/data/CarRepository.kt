@@ -239,6 +239,20 @@ class CarRepository(
     suspend fun saveMaintenance(item: MaintenanceItem) = maintenanceDao.upsert(item.copy(updatedAt = now()))
     suspend fun deleteMaintenance(id: String) = db.withTransaction { maintenanceDao.delete(id); tomb(TombKind.MAINTENANCE, listOf(id)) }
 
+    /** Одно масло в плане каждой машины: см. [Maintenance.mergeOil]. Повторный запуск ничего не меняет. */
+    suspend fun mergeOilItems() {
+        for (v in getVehicles()) db.withTransaction {
+            val m = Maintenance.mergeOil(maintenanceDao.getByVehicle(v.id)) ?: return@withTransaction
+            maintenanceDao.upsert(m.keep.copy(updatedAt = now()))
+            if (m.remove.isEmpty()) return@withTransaction
+            val gone = m.remove.map { it.id }.toSet()
+            // записи помнят, какие пункты сделаны, — переводим отметку на оставшийся пункт, остальное в записи не трогаем
+            recordDao.upsertAll(recordDao.getByVehicle(v.id).filter { r -> r.doneItems().any { it in gone } }
+                .map { r -> r.copy(doneItemIds = r.doneItems().map { if (it in gone) m.keep.id else it }.distinct().joinToString(",")) })
+            m.remove.forEach { deleteMaintenance(it.id) }
+        }
+    }
+
     suspend fun addMaintenanceTemplate(vehicle: Vehicle) {
         val existing = maintenanceDao.getByVehicle(vehicle.id).map { it.title.lowercase() }.toSet()
         maintenanceDao.upsertAll(Maintenance.template(vehicle).filter { it.title.lowercase() !in existing })

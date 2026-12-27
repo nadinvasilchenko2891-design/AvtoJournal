@@ -8,6 +8,7 @@ class ItemKindTest {
     @Test fun titles() {
         assertEquals(ItemKind.GEAR_OIL, ItemKind.of("Масло в МКПП"))
         assertEquals(ItemKind.OIL, ItemKind.of("Моторное масло и масляный фильтр"))
+        assertEquals(ItemKind.OIL, ItemKind.of("Замена масла и фильтра"))
         assertEquals(ItemKind.FILTER, ItemKind.of("Масляный фильтр"))
         assertEquals(ItemKind.AIR, ItemKind.of("Воздушный фильтр"))
         assertEquals(ItemKind.COOLANT, ItemKind.of("Антифриз"))

@@ -10,7 +10,7 @@ enum class ItemKind { GEAR_OIL, OIL, COOLANT, AIR, FILTER, BRAKES, TIRES, BATTER
                 has("мкпп", "акпп", "коробк", "кпп", "трансмисс", "редуктор", "dsg", "atf") -> GEAR_OIL
                 has("антифриз", "тосол", "охлажд", "coolant", "термостат") -> COOLANT
                 has("воздушн", "салонн", "кондиц") -> AIR
-                has("масло", "oil", "castrol", "mobil", "shell", "liqui", "5w", "0w", "10w") -> OIL
+                has("масло", "масла", "oil", "castrol", "mobil", "shell", "liqui", "5w", "0w", "10w") -> OIL
                 has("фильтр") -> FILTER
                 has("тормоз", "колодк", "диск", "суппорт") -> BRAKES
                 has("шин", "резин", "колес", "покрышк", "балансир", "переобув") -> TIRES

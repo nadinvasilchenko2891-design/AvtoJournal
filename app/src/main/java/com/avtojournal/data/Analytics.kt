@@ -102,11 +102,39 @@ object Maintenance {
         return DueInfo(dueOdo, dueDate, kmLeft, daysLeft, status)
     }
 
+    const val OIL_TITLE = "Замена масла и фильтра"
+    /** Так этот же пункт назывался в типовом регламенте до 4.42.0 — и получалось два масла. */
+    const val OIL_TITLE_OLD = "Моторное масло и масляный фильтр"
+
+    private fun MaintenanceItem.isNamed(name: String) = !oneTime && title.trim().equals(name, ignoreCase = true)
+
+    /** Что получилось из старых пунктов про масло: какой остаётся, какие убрать. */
+    data class OilMerge(val keep: MaintenanceItem, val remove: List<MaintenanceItem>)
+
+    /**
+     * Одно масло в плане машины (владелец, 27.12). Старое название — переименовать; есть оба — слить в один пункт:
+     * последняя замена — самая поздняя (дата и пробег вместе), интервал — от того, по которому считались сроки,
+     * набор запчастей и заметки не теряем. Своих названий («Масло двигателя») не трогаем. null — менять нечего.
+     */
+    fun mergeOil(items: List<MaintenanceItem>): OilMerge? {
+        val old = items.filter { it.isNamed(OIL_TITLE_OLD) }
+        if (old.isEmpty()) return null
+        val all = items.filter { it.isNamed(OIL_TITLE) } + old
+        // при равенстве — первый: пункт с новым названием
+        val main = all.maxWith(compareBy({ if (it.lastDoneDate != null || it.lastDoneOdometer != null) 1 else 0 }, { it.lastDoneDate ?: 0L }, { it.lastDoneOdometer ?: 0 }))
+        val keep = main.copy(
+            title = OIL_TITLE, enabled = all.any { it.enabled },
+            kitJson = main.kitJson.ifBlank { all.firstOrNull { it.kitJson.isNotBlank() }?.kitJson.orEmpty() },
+            notes = (listOf(main) + (all - main)).map { it.notes.trim() }.filter { it.isNotEmpty() }.distinct().joinToString("\n"),
+        )
+        return OilMerge(keep, all.filter { it.id != main.id })
+    }
+
     /** Типовой регламент — можно добавить одной кнопкой и потом отредактировать. */
     fun template(vehicle: Vehicle): List<MaintenanceItem> {
         val v = vehicle.id
         val list = mutableListOf(
-            MaintenanceItem(vehicleId = v, title = "Моторное масло и масляный фильтр", intervalKm = 10_000, intervalMonths = 12),
+            MaintenanceItem(vehicleId = v, title = OIL_TITLE, intervalKm = 10_000, intervalMonths = 12),
             MaintenanceItem(vehicleId = v, title = "Воздушный фильтр", intervalKm = 20_000, intervalMonths = 24),
             MaintenanceItem(vehicleId = v, title = "Салонный фильтр", intervalKm = 15_000, intervalMonths = 12),
             MaintenanceItem(vehicleId = v, title = "Топливный фильтр", intervalKm = 40_000, intervalMonths = 48),

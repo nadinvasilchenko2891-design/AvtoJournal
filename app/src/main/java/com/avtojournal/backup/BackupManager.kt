@@ -514,7 +514,7 @@ class BackupManager(
         }
         val deleted = if (mode == ImportMode.MERGE) applyDeletions(b.deleted) else 0
         // копия из старой версии: у записей ещё нет связи с мастером — ставим по названию
-        CarRepository(db, photos, files).collectPlacesFromHistory()
+        CarRepository(db, photos, files).run { collectPlacesFromHistory(); mergeOilItems() }
         return ImportResult(v, r, p, rem, other, deleted)
     }
 

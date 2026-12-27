@@ -49,6 +49,7 @@ class AvtoApp : Application() {
             runCatching { container.repository.cleanupOrphanPhotos() }
             runCatching { container.repository.collectPlacesFromHistory() }
             runCatching { removeOldDemoCar() }
+            runCatching { container.repository.mergeOilItems() }
         }
     }
 

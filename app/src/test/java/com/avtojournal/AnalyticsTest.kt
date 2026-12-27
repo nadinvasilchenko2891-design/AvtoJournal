@@ -121,6 +121,29 @@ class AnalyticsTest {
         assertEquals(DueStatus.UNKNOWN, Maintenance.due(oil.copy(lastDoneDate = null, lastDoneOdometer = null), 120_000).status)
     }
 
+    /** V35: одно масло — срок, набор и заметки целы; своих названий не трогаем. */
+    @Test
+    fun oneOilItem() {
+        val new = MaintenanceItem(id = "n", vehicleId = "v", title = "Замена масла и фильтра", intervalKm = 8_000, notes = "Castrol")
+        val old = MaintenanceItem(id = "o", vehicleId = "v", title = "Моторное масло и масляный фильтр", intervalKm = 15_000, lastDoneDate = 500, lastDoneOdometer = 100_000, kitJson = "[1]")
+        val own = MaintenanceItem(id = "x", vehicleId = "v", title = "Масло в КПП", intervalKm = 60_000)
+        // одно старое название — просто переименовать
+        val one = Maintenance.mergeOil(listOf(old, own))!!
+        assertEquals(old.copy(title = "Замена масла и фильтра"), one.keep)
+        assertTrue(one.remove.isEmpty())
+        // оба: сроки считались по старому — они и остаются
+        val both = Maintenance.mergeOil(listOf(new.copy(enabled = false), old, own))!!
+        assertEquals("o", both.keep.id); assertEquals(listOf("n"), both.remove.map { it.id })
+        assertEquals(15_000, both.keep.intervalKm); assertEquals(100_000, both.keep.lastDoneOdometer)
+        assertEquals("[1]", both.keep.kitJson); assertEquals("Castrol", both.keep.notes); assertTrue(both.keep.enabled)
+        // оба отмечены — остаётся более поздняя замена
+        assertEquals("n", Maintenance.mergeOil(listOf(new.copy(lastDoneDate = 900, lastDoneOdometer = 110_000), old))!!.keep.id)
+        // ни один не отмечен — остаётся «Замена масла и фильтра»
+        assertEquals("n", Maintenance.mergeOil(listOf(old.copy(lastDoneDate = null, lastDoneOdometer = null), new))!!.keep.id)
+        assertEquals(null, Maintenance.mergeOil(listOf(new, own)))
+        assertEquals(1, Maintenance.template(car).count { it.title.contains("масла") })
+    }
+
     @Test
     fun maintenance_template_respectsFuel() {
         val diesel = Maintenance.template(car.copy(fuelType = "Дизель"))

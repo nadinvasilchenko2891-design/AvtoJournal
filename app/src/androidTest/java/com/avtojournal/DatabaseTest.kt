@@ -489,6 +489,37 @@ class DatabaseTest {
         a.close(); b.close(); c.close()
     }
 
+    /** V35: после обновления и из старой копии — одно масло; отметка в записи переходит на него, сама запись цела. */
+    @Test
+    fun plan_oneOilItem_afterUpdateAndImport() = runBlocking {
+        val photos = PhotoStorage(ctx, "photos_oil_test")
+        val files = AttachmentStorage(ctx, "files_oil_test")
+        fun db() = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).build()
+        val a = db()
+        val repo = CarRepository(a, photos, files)
+        repo.saveVehicle(Vehicle(id = "veh", name = "Семейный"))
+        a.maintenanceDao().upsertAll(listOf(
+            com.avtojournal.data.MaintenanceItem(id = "n", vehicleId = "veh", title = "Замена масла и фильтра", intervalKm = 10_000, lastDoneDate = 100, lastDoneOdometer = 90_000),
+            com.avtojournal.data.MaintenanceItem(id = "o", vehicleId = "veh", title = "Моторное масло и масляный фильтр", intervalKm = 15_000, lastDoneDate = 500, lastDoneOdometer = 100_000),
+        ))
+        repo.saveRecord(CarRecord(id = "r", vehicleId = "veh", type = RecordType.SERVICE, title = "ТО", date = 100, cost = 700.0, doneItemIds = "n"), emptyList(), emptyList(), emptyList(), emptyList())
+        val before = a.recordDao().get("r")!!
+        val zip = ByteArrayOutputStream().also { BackupManager(ctx, a, photos, files).export(it) }.toByteArray()
+        suspend fun check(d: AppDatabase) {
+            val m = d.maintenanceDao().getByVehicle("veh").single()
+            assertEquals("o", m.id); assertEquals("Замена масла и фильтра", m.title)
+            assertEquals(100_000, m.lastDoneOdometer); assertEquals(500L, m.lastDoneDate)
+            assertEquals(before.copy(doneItemIds = "o"), d.recordDao().get("r"))
+        }
+        repo.mergeOilItems(); check(a)
+        repo.mergeOilItems(); check(a)
+        val b = db()
+        BackupManager(ctx, b, photos, files).import(ByteArrayInputStream(zip), ImportMode.REPLACE); check(b)
+        // старая копия второе масло не возвращает
+        BackupManager(ctx, a, photos, files).import(ByteArrayInputStream(zip), ImportMode.MERGE); check(a)
+        a.close(); b.close()
+    }
+
     /** V34: склад, общие расходы, «Купить»: остатки, копия, удаления, передача истории. */
     @Test
     fun garage_stockBackupDelete() = runBlocking {
