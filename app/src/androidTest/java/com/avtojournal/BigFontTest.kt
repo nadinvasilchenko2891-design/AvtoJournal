@@ -219,6 +219,7 @@ class BigFontTest {
             repo.savePoint(com.avtojournal.data.MyPoint(id = "big-p", name = "Гаражи на Болградской, бокс 14", lat = 45.35, lon = 28.84, notes = "Въезд со двора, работает до 18:00"))
             repo.getPlaces().first { it.name.startsWith("Автосервис") }.also { repo.movePlace(it.id, repo.getPoints().first()) }
         }
+        (ctx.applicationContext as AvtoApp).container.offlineMaps.run { cities.value.orEmpty().forEach { delete(it.id) } }
         fromMenu("Карта")
         waitFor("Скачать карту?"); check("карта_скачать"); shot("карта_скачать"); click("Не сейчас")
         runBlocking { (ctx.applicationContext as AvtoApp).container.offlineMaps.store.putCity(com.avtojournal.data.SavedCity("big-c", "Белгород-Днестровский", 46.19, 30.34, 30.0, 1_700_000_000_000, 23_000_000, true)) }

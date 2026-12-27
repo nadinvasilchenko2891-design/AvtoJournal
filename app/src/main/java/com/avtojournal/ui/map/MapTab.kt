@@ -349,7 +349,7 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
                 )
             } else {
                 MapLibreBox(
-                    dark = dark,
+                    dark = dark, online = online,
                     onReady = { m -> map = m; styleNo++ },
                     onNote = { mapNote = it },
                     onGone = { map = null; loaded = null; mapNote = null },
@@ -563,7 +563,7 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
 // ======================= Карта (MapLibre) =======================
 
 @Composable
-private fun MapLibreBox(dark: Boolean, onReady: (MapLibreMap) -> Unit, onNote: (String?) -> Unit, onGone: () -> Unit, onLong: (Double, Double) -> Unit, onCamera: (Double, Double, Double, Double, Double, Double) -> Unit, onPick: (String) -> Unit) {
+private fun MapLibreBox(dark: Boolean, online: Boolean, onReady: (MapLibreMap) -> Unit, onNote: (String?) -> Unit, onGone: () -> Unit, onLong: (Double, Double) -> Unit, onCamera: (Double, Double, Double, Double, Double, Double) -> Unit, onPick: (String) -> Unit) {
     val ctx = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     // карта создаётся один раз, а список мест меняется — поэтому берём всегда свежие обработчики
@@ -580,6 +580,8 @@ private fun MapLibreBox(dark: Boolean, onReady: (MapLibreMap) -> Unit, onNote: (
         org.maplibre.android.module.http.HttpRequestUtil.setOkHttpClient(
             okhttp3.OkHttpClient.Builder().addInterceptor(offline.interceptor).dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 20 }).build(),
         )
+        // без сети MapLibre сам перестаёт спрашивать кусочки, и скачанное не показывалось бы (нашёл робот, 27.12)
+        MapLibre.setConnected(true)
         MapView(ctx).apply {
             onCreate(Bundle())
             getMapAsync { m ->
@@ -608,6 +610,8 @@ private fun MapLibreBox(dark: Boolean, onReady: (MapLibreMap) -> Unit, onNote: (
             }
         }
     }
+    // сеть появилась — пусть сразу повторит то, что не загрузилось
+    LaunchedEffect(online, view) { if (online) MapLibre.setConnected(true) }
     // Карта: сохранённое описание — сразу; нет его — точки на пустом фоне, а карту догружаем и подставляем
     // (после загрузки — обратно в главный поток: карта трогать себя из другого не даёт)
     LaunchedEffect(view, ml) { withContext(Dispatchers.Main.immediate) {

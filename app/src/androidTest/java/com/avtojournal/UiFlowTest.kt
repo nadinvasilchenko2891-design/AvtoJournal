@@ -461,6 +461,7 @@ class UiFlowTest {
             check(runBlocking { maps.store.tile(com.avtojournal.data.Tile(0, 0, 0)) } == null) { "после удаления кусочки остались" }
         } finally {
             shell("svc wifi enable"); shell("svc data enable")
+            maps.cities.value.orEmpty().forEach { maps.delete(it.id) }
             com.avtojournal.data.OfflineMaps.radiusKm = km
             app.container.settings.setMapOfferClosed()
         }
