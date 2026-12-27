@@ -237,7 +237,12 @@ fun MapTab(vehicle: Vehicle?, records: List<CarRecord>, myPlaces: List<Place>, c
     fun showSpots(animate: Boolean) {
         val target = if (spots.size == 1) CameraUpdateFactory.newLatLngZoom(LatLng(spots[0].first, spots[0].second), 14.0)
         else runCatching {
-            CameraUpdateFactory.newLatLngBounds(org.maplibre.android.geometry.LatLngBounds.Builder().includes(spots.map { LatLng(it.first, it.second) }).build(), 120)
+            // справа — кнопки карты, сверху и снизу — плашки: точка не должна оказаться под ними
+            val d = ctx.resources.displayMetrics.density
+            CameraUpdateFactory.newLatLngBounds(
+                org.maplibre.android.geometry.LatLngBounds.Builder().includes(spots.map { LatLng(it.first, it.second) }).build(),
+                (48 * d).toInt(), (84 * d).toInt(), (92 * d).toInt(), (76 * d).toInt(),
+            )
         }.getOrNull() ?: return
         if (animate) map?.animateCamera(target) else map?.moveCamera(target)
     }
