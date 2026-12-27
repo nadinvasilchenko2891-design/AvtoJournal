@@ -883,7 +883,7 @@ class UiFlowTest {
         check(oil.lastDoneOdometer == 100500) { "масло не отмечено записью ТО: $oil" }
         click("Замена масла и фильтра")
         waitFor("Изменить пункт")
-        shot("plan_item")
+        screen("plan_item", 1000)
         click("Скрыть")
         waitFor("Пункт скрыт")
         shot("plan_hidden_undo")

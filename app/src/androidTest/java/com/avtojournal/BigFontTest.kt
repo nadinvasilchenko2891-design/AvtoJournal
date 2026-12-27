@@ -197,6 +197,8 @@ class BigFontTest {
         }
         waitFor("Регулярно"); checkScreen("план")
         click("Скрытые ($hidden)"); checkScreen("план_скрытые")
+        val title = runBlocking { (ctx.applicationContext as AvtoApp).container.repository.getAllMaintenance().first { !it.enabled }.title }
+        click(title); waitFor("Изменить пункт"); check("план_пункт"); shot("план_пункт"); click("Отмена")
         click("Бюджет"); checkScreen("план_бюджет")
         click("Регламент")
 

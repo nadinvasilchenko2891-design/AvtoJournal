@@ -263,7 +263,16 @@ fun VehicleDetailScreen(
     }
 
     Scaffold(
-        snackbarHost = { androidx.compose.material3.SnackbarHost(snackbar) },
+        // тёмная строка в обеих темах, «Отменить» — голубым, а не сиреневым по умолчанию
+        snackbarHost = {
+            androidx.compose.material3.SnackbarHost(snackbar) {
+                androidx.compose.material3.Snackbar(
+                    it, shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                    containerColor = androidx.compose.ui.graphics.Color(0xFF22314A), contentColor = androidx.compose.ui.graphics.Color.White,
+                    actionColor = androidx.compose.ui.graphics.Color(0xFF9CC2FF),
+                )
+            }
+        },
         topBar = {
             TopAppBar(
                 title = {
