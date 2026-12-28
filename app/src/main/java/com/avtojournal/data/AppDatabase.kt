@@ -16,7 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         Tombstone::class, MyPoint::class,
         StockItem::class, StockOut::class, GarageEntry::class,
     ],
-    version = 10,
+    version = 11,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -268,6 +268,14 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** Версия 10 → 11: у детали на складе несколько фото и гарантия. */
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `stock_items` ADD COLUMN `morePhotos` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `stock_items` ADD COLUMN `warrantyUntil` INTEGER")
+            }
+        }
+
         /**
          * Все переходы по порядку. ПРАВИЛО: записи людей при обновлении не стираем — никакого
          * fallbackToDestructiveMigration. Новая версия базы = новый переход здесь + данные новых таблиц
@@ -275,7 +283,7 @@ abstract class AppDatabase : RoomDatabase() {
          */
         val MIGRATIONS = arrayOf(
             MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-            MIGRATION_8_9, MIGRATION_9_10,
+            MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
         )
     }
 }

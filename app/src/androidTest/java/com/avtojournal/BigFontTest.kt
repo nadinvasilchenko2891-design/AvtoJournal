@@ -261,6 +261,9 @@ class BigFontTest {
         click("Новая запись"); waitFor("Заправка")
         rule.onAllNodes(hasText("работа, запчасти, коды ошибок") and hasClickAction())[0].performClick()
         waitFor("Кто делал"); checkScreen("форма_ремонта")
+        // V39: простая покупка и «Ещё не поставили?» — меняем тип в этой же форме
+        click("Тип записи"); click("Покупка", last = true)
+        waitFor("Производитель"); checkScreen("форма_покупки")
         val app = ctx.applicationContext as AvtoApp
         app.container.settings.setOnboardingDone(false)
         runBlocking { app.container.db.clearAllTables() }

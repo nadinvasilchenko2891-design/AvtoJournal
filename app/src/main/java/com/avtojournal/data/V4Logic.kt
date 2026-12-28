@@ -269,7 +269,7 @@ object CsvImport {
             listOf("диагност", "diagn").any { it in t } -> RecordType.DIAG
             listOf("ремонт", "repair", "reparo").any { it in t } -> RecordType.REPAIR
             listOf("то", "service", "servi", "обслуж", "manuten", "масл", "oil", "óleo").any { it == t || (it.length > 2 && it in t) } -> RecordType.SERVICE
-            listOf("запчаст", "part", "peça").any { it in t } -> RecordType.PARTS
+            listOf("запчаст", "покупк", "part", "peça").any { it in t } -> RecordType.PARTS
             listOf("шин", "tire", "tyre", "pneu").any { it in t } -> RecordType.TIRES
             listOf("мойк", "мийк", "wash", "lavag").any { it in t } -> RecordType.WASH
             listOf("страх", "insur", "seguro", "осаго", "каско").any { it in t } -> RecordType.INSURANCE

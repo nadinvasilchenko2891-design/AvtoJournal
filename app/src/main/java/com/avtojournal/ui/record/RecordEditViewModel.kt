@@ -69,6 +69,9 @@ data class RecordForm(
     val workWarrantyUntil: Long? = null,
 )
 
+/** Простая покупка (V39): всё о детали, кроме названия, цены и магазина — они в [RecordForm]. */
+data class BuyForm(val qty: String = "1", val brand: String = "", val number: String = "", val warrantyUntil: Long? = null)
+
 class RecordEditViewModel(
     private val repo: CarRepository,
     private val photoStorage: PhotoStorage,
@@ -278,9 +281,68 @@ class RecordEditViewModel(
                 form = form.copy(title = item.name)
                 takeFromStock(item, (s.substringAfter(':').toDoubleOrNull() ?: 1.0).coerceAtMost(garage.left(item)))
             }
+            trySimple()
             loaded = true
         }
     }
+
+    // ---------- простая покупка (V39) ----------
+    /** Покупка одной детали: цена в «Сумме», остальное в [buy]; в подробной форме — null и список [parts]. */
+    var simple by mutableStateOf(false)
+        private set
+    var buy by mutableStateOf(BuyForm())
+    private var buyPart: Part? = null
+
+    /** Показать простой формой, если ничего не потеряется ([com.avtojournal.data.Purchase]). */
+    private fun trySimple() {
+        val p = parts.singleOrNull()
+        if (form.type != RecordType.PARTS || parts.size > 1 || doneItems.isNotEmpty() || resolved.isNotEmpty() || codes.isNotEmpty()) return
+        if (p != null && (p.stockId.isNotBlank() || p.notes.isNotBlank())) return
+        val s = com.avtojournal.data.Purchase.simple(form.title, form.place, parseDouble(form.amount) ?: 0.0, p?.name, p?.brand.orEmpty(), p?.shop.orEmpty()) ?: return
+        buyPart = p
+        buy = BuyForm(p?.quantity?.asInput() ?: "1", s.brand, p?.partNumber.orEmpty(), p?.warrantyUntil)
+        form = form.copy(
+            title = s.name, place = s.shop, placeId = if (s.shop == form.place) form.placeId else "",
+            amount = if (p != null) p.price?.asInput().orEmpty() else form.amount,
+        )
+        parts.clear()
+        simple = true
+    }
+
+    private fun boughtPart(): Part = (buyPart ?: Part(recordId = id, name = "")).copy(
+        name = form.title.trim().ifBlank { RecordType.PARTS.title }, brand = buy.brand.trim(), partNumber = buy.number.trim(),
+        shop = form.place.trim(), price = parseDouble(form.amount), quantity = parseDouble(buy.qty)?.takeIf { it > 0 } ?: 1.0,
+        warrantyUntil = buy.warrantyUntil,
+    )
+
+    /** Сменили тип: вписанное о детали переходит в запчасти и обратно. */
+    fun changeType(t: RecordType) {
+        if (t == form.type) return
+        if (simple) {
+            if (buyPart != null || buy != BuyForm()) { parts.add(boughtPart()); form = form.copy(amount = "") }
+            simple = false; buyPart = null; buy = BuyForm()
+        }
+        form = form.copy(type = t)
+        trySimple()
+    }
+
+    /** «Ещё не поставили?» — есть что убрать на склад: сохранённая покупка одной детали. */
+    val canStock: Boolean get() = original?.type == RecordType.PARTS && form.type == RecordType.PARTS &&
+        (simple || (parts.size == 1 && parts[0].stockId.isBlank() && doneItems.isEmpty() && (parseDouble(form.amount) ?: 0.0) == 0.0))
+
+    /** Сохранить, что вписано, и убрать деталь на склад; [onDone] — id детали. */
+    fun moveToStock(onDone: (String) -> Unit) = viewModelScope.launch {
+        if (saving || !canStock) return@launch
+        saving = true
+        persist()
+        val item = repo.recordToStock(id)
+        saving = false
+        // переход между экранами — только в главном потоке (CLAUDE.md)
+        if (item != null) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) { onDone(item.id) }
+    }
+
+    /** Пробег для сохранения: в новой покупке поля «Пробег» нет, примерный за человека не пишем. */
+    private fun odometerToSave(): Int? = if (simple && isNew) null else parseInt(form.odometer)
 
     /** Пробег меньше последнего. Для записи задним числом это нормально. */
     fun odometerTooLow(odo: Int?): Boolean =
@@ -482,7 +544,7 @@ class RecordEditViewModel(
         val foreign = f.currency.isNotBlank()
         val rate = if (foreign) parseDouble(f.rate)?.takeIf { it > 0 } ?: 1.0 else 1.0
         return Checks.record(
-            type = f.type, date = f.date, odometer = parseInt(f.odometer),
+            type = f.type, date = f.date, odometer = odometerToSave(),
             liters = parseDouble(f.liters), cost = total * rate, fuelKind = f.fuelKind,
             isNew = isNew, info = info, history = history, tankVolume = vehicle?.tankVolume,
             fmt = { Fmt.number(it) }, money = { Fmt.money2(it, settings.currency.value) },
@@ -492,7 +554,12 @@ class RecordEditViewModel(
     fun save(onDone: (FillReport?) -> Unit) = viewModelScope.launch {
         if (saving) return@launch
         saving = true
+        onDone(persist())
+    }
+
+    private suspend fun persist(): FillReport? {
         val f = form
+        val bought = if (simple) listOf(boughtPart()) else parts.toList()
         // мастер: выбранный, новый или найденный по имени; «Я сейчас у него» — отмечаем, где он работает
         val placeKind = com.avtojournal.data.Places.kindFor(f.type)
         val placeId = when {
@@ -506,9 +573,9 @@ class RecordEditViewModel(
         val isFuel = f.type == RecordType.FUEL
         val foreign = f.currency.isNotBlank()
         val rate = if (foreign) parseDouble(f.rate)?.takeIf { it > 0 } ?: 1.0 else 1.0
-        val hasParts = parts.isNotEmpty() && !isFuel
-        val amount = parseDouble(f.amount) ?: 0.0
-        val totalOriginal = amount + if (hasParts) partsTotal else 0.0
+        val hasParts = bought.isNotEmpty() && !isFuel
+        val amount = if (simple) 0.0 else parseDouble(f.amount) ?: 0.0
+        val totalOriginal = amount + if (hasParts) bought.sumOf { it.price ?: 0.0 } else 0.0
         if (foreign) settings.setLastRate(f.currency, rate)
 
         val doneRegular = doneItems.filter { idd -> maintenanceItems.any { it.id == idd && !it.oneTime } }
@@ -516,7 +583,7 @@ class RecordEditViewModel(
             type = f.type,
             title = f.title.trim().ifBlank { f.type.title },
             date = f.date,
-            odometer = parseInt(f.odometer),
+            odometer = odometerToSave(),
             cost = round2(totalOriginal * rate),
             laborCost = if (hasParts) round2(amount * rate) else null,
             currency = if (foreign) f.currency else "",
@@ -537,7 +604,7 @@ class RecordEditViewModel(
             missedPrevious = isFuel && f.missedPrevious,
             paymentMethod = f.paymentMethod,
         )
-        val savedParts = if (isFuel) emptyList() else parts.map { it.copy(price = it.price?.let { p -> round2(p * rate) }) }
+        val savedParts = if (isFuel) emptyList() else bought.map { it.copy(price = it.price?.let { p -> round2(p * rate) }) }
         val kits = HashMap<String, List<KitPart>>()
         doneRegular.forEach { itemId ->
             val own = savedParts.filter { partOrigin[it.id] == itemId }
@@ -557,7 +624,7 @@ class RecordEditViewModel(
             kits = kits,
             resolvedComplaints = resolved,
         )
-        onDone(if (isFuel) FillReports.build(repo.getRecords(vehicleId), record) else null)
+        return if (isFuel) FillReports.build(repo.getRecords(vehicleId), record) else null
     }
 
     private fun round2(v: Double) = Math.round(v * 100) / 100.0

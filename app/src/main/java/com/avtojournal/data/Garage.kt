@@ -35,7 +35,14 @@ data class StockItem(
     val notes: String = "",
     val createdAt: Long = now(),
     val updatedAt: Long = now(),
+    // ---- v11 ----
+    /** Остальные фото (имена файлов через запятую); первое — [photoFile]. Читать и менять через [photoFiles]/[withPhotos]. */
+    val morePhotos: String = "",
+    /** Гарантия на деталь: переходит в запись, когда деталь поставят на машину. */
+    val warrantyUntil: Long? = null,
 ) {
+    fun photoFiles(): List<String> = (listOfNotNull(photoFile) + morePhotos.split(',')).filter { it.isNotBlank() }.distinct()
+    fun withPhotos(names: List<String>): StockItem = copy(photoFile = names.firstOrNull(), morePhotos = names.drop(1).joinToString(","))
     fun vehicles(): Set<String> = vehicleIds.split(',').filter { it.isNotBlank() }.toSet()
     fun fits(vehicleId: String): Boolean = vehicles().let { it.isEmpty() || vehicleId in it }
     val unitCost: Double get() = if (quantity > 0) price / quantity else price
@@ -179,6 +186,6 @@ object StockLogic {
 
     fun toPart(i: StockItem, qty: Double, recordId: String): Part = Part(
         recordId = recordId, name = i.name, brand = i.brand, partNumber = i.partNumber, shop = i.shop,
-        price = Math.round(i.unitCost * qty * 100) / 100.0, quantity = qty, stockId = i.id,
+        price = Math.round(i.unitCost * qty * 100) / 100.0, quantity = qty, stockId = i.id, warrantyUntil = i.warrantyUntil,
     )
 }

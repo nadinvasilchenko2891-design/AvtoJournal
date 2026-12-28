@@ -450,7 +450,41 @@ class CarRepository(
             ensurePlace(item.shop, PlaceKind.SHOP)
             if (boughtFrom != null) { garageDao.deleteEntry(boughtFrom); tomb(TombKind.GARAGE, listOf(boughtFrom)) }
         }
-        if (old?.photoFile != null && old.photoFile != item.photoFile) photos.delete(old.photoFile)
+        (old?.photoFiles().orEmpty() - item.photoFiles().toSet()).forEach(photos::delete)
+    }
+
+    /**
+     * «Ещё не поставили?» (V39): покупка из Журнала машины переезжает на склад гаража. Общая сумма та же —
+     * была трата машины, стала трата гаража. Пробег дня покупки остаётся в истории пробега.
+     * Фото получают новые имена: на втором телефоне удаление записи стирает файлы со старыми.
+     * null — убирать нечего (деталей несколько, есть работа или деталь и так со склада).
+     */
+    suspend fun recordToStock(recordId: String): StockItem? {
+        val rec = recordDao.get(recordId) ?: return null
+        val parts = partDao.getByRecord(recordId)
+        val part = parts.singleOrNull()
+        if (rec.type != RecordType.PARTS || parts.size > 1 || part?.stockId?.isNotBlank() == true || rec.doneItems().isNotEmpty()) return null
+        if (part != null && (rec.laborCost ?: 0.0) > 0) return null
+        if (attachmentDao.getByOwner(recordId).isNotEmpty()) return null // файлов на складе нет — молча не теряем
+        val old = photoDao.getByRecord(recordId).sortedBy { it.createdAt }.map { it.fileName }
+        val name = part?.name?.ifBlank { null } ?: rec.title
+        val item = StockItem(
+            name = name, brand = part?.brand.orEmpty(), partNumber = part?.partNumber.orEmpty(),
+            price = rec.cost, quantity = part?.quantity?.takeIf { it > 0 } ?: 1.0, unit = PartUnits.of(name),
+            shop = rec.place.ifBlank { part?.shop.orEmpty() }, boughtAt = rec.date, vehicleIds = rec.vehicleId,
+            notes = listOf(
+                rec.notes, part?.notes.orEmpty(),
+                if (rec.isForeign) "Цена: ${rec.amountOriginal} ${rec.currency}" else "",
+                if (rec.paymentMethod.isBlank()) "" else "Оплата: ${rec.paymentMethod}",
+            ).filter { it.isNotBlank() }.joinToString("\n"),
+            warrantyUntil = part?.warrantyUntil,
+        ).withPhotos(old.mapNotNull(photos::copy))
+        db.withTransaction {
+            garageDao.upsertItems(listOf(item))
+            rec.odometer?.let { addReading(rec.vehicleId, it, rec.date) }
+            deleteRecord(recordId)
+        }
+        return item
     }
 
     /** Удалить деталь совсем (вписали по ошибке): из трат она тоже исчезает. В записях машин запчасть остаётся. */
@@ -463,7 +497,7 @@ class CarRepository(
             tomb(TombKind.STOCK_OUT, outs.map { it.id })
             tomb(TombKind.STOCK, listOf(id))
         }
-        photos.delete(item.photoFile)
+        item.photoFiles().forEach(photos::delete)
     }
 
     suspend fun saveStockOut(o: StockOut) = garageDao.upsertOuts(listOf(o.copy(updatedAt = now())))
@@ -560,7 +594,7 @@ class CarRepository(
         photoDao.getAll().forEach { used += it.fileName }
         documentPhotoDao.getAll().forEach { used += it.fileName }
         vehicleDao.getAll().forEach { v -> v.photoFile?.let { used += it } }
-        garageDao.getItems().forEach { i -> i.photoFile?.let { used += it } }
+        garageDao.getItems().forEach { i -> used += i.photoFiles() }
         photos.allFileNames().filter { it !in used }.forEach(photos::delete)
         photos.clearCameraCache()
         files?.let { fs ->

@@ -371,16 +371,20 @@ fun StockEditScreen(itemId: String?, title0: String, vehicle0: String?, buyId: S
     var fits by rememberSaveable { mutableStateOf(base.vehicleIds) }
     var date by rememberSaveable { mutableStateOf(base.boughtAt) }
     var back by rememberSaveable { mutableStateOf(base.returnUntil ?: 0L) }
-    var photo by rememberSaveable { mutableStateOf(base.photoFile) }
+    // имена файлов через запятую: так список переживает поворот экрана
+    var pics by rememberSaveable { mutableStateOf(base.photoFiles().joinToString(",")) }
+    val picList = pics.split(',').filter { it.isNotBlank() }
+    var warranty by rememberSaveable { mutableStateOf(base.warrantyUntil ?: 0L) }
+    var viewer by remember { mutableStateOf<Int?>(null) }
     var notes by rememberSaveable { mutableStateOf(base.notes) }
     var saving by remember { mutableStateOf(false) }
     val unit = unitPicked.ifBlank { PartUnits.of(name) }
     val chosen = fits.split(',').filter { it.isNotBlank() }.toSet()
 
-    fun import(u: Uri?) { if (u != null) scope.launch { c.photos.importFromUri(u)?.let { photo = it } } }
+    fun import(list: List<Uri>) { scope.launch { list.forEach { u -> c.photos.importFromUri(u)?.let { n -> pics = if (pics.isBlank()) n else "$pics,$n" } } } }
     var cameraUri by rememberSaveable { mutableStateOf<String?>(null) }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) import(cameraUri?.let(Uri::parse)) }
-    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { import(it) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) import(listOfNotNull(cameraUri?.let(Uri::parse))) }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { import(it) }
     val amount = parseDouble(qty) ?: 0.0
     // меньше уже ушедшего купить нельзя
     val taken = if (old == null) 0.0 else GarageSnapshot.round3(old.quantity - g.left(old))
@@ -395,8 +399,8 @@ fun StockEditScreen(itemId: String?, title0: String, vehicle0: String?, buyId: S
                     c.repository.saveStock(
                         base.copy(
                             name = name.trim(), brand = brand.trim(), partNumber = number.trim(), price = parseDouble(price) ?: 0.0, quantity = amount, unit = unit,
-                            shop = shop.trim(), location = place.trim(), vehicleIds = fits, boughtAt = date, returnUntil = back.takeIf { it > 0 }, photoFile = photo, notes = notes.trim(),
-                        ), boughtFrom = buyId,
+                            shop = shop.trim(), location = place.trim(), vehicleIds = fits, boughtAt = date, returnUntil = back.takeIf { it > 0 }, warrantyUntil = warranty.takeIf { it > 0 }, notes = notes.trim(),
+                        ).withPhotos(picList), boughtFrom = buyId,
                     )
                     // переход между экранами — только в главном потоке (CLAUDE.md)
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) { buzz(); onSaved(base.id) }
@@ -438,7 +442,16 @@ fun StockEditScreen(itemId: String?, title0: String, vehicle0: String?, buyId: S
                 DateTimeRow(back, { back = it }, showTime = false)
                 Text("Напомню за 3 дня.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            photo?.let { PhotoThumb(c.photos.file(it), 110.dp, onRemove = { photo = null }) }
+            if (warranty > 0) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Гарантия до", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(Modifier.weight(1f).padding(start = 8.dp)) { DateTimeRow(warranty, { warranty = it }, showTime = false) }
+                    TextButton(onClick = { warranty = 0L }) { Text("Нет") }
+                }
+            }
+            if (picList.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                picList.forEachIndexed { n, p -> PhotoThumb(c.photos.file(p), 100.dp, onClick = { viewer = n }, onRemove = { pics = (picList - p).joinToString(",") }) }
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { val u = c.photos.newCameraUri(); cameraUri = u.toString(); camera.launch(u) }) { Icon(Icons.Filled.CameraAlt, null, Modifier.size(18.dp)); Text("  Фото") }
                 OutlinedButton(onClick = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Icon(Icons.Filled.PhotoLibrary, null, Modifier.size(18.dp)); Text("  Галерея") }
@@ -446,10 +459,12 @@ fun StockEditScreen(itemId: String?, title0: String, vehicle0: String?, buyId: S
             OutlinedTextField(notes, { notes = it }, label = { Text("Заметка") }, modifier = Modifier.fillMaxWidth())
         }
     }
+    viewer?.let { n -> com.avtojournal.ui.PhotoViewerDialog(picList.map { c.photos.file(it) }, n) { viewer = null } }
 }
 
 // ======================= Деталь =======================
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StockItemScreen(
     itemId: String, installNow: Boolean, onBack: () -> Unit, onEdit: () -> Unit,
@@ -464,7 +479,7 @@ fun StockItemScreen(
     var out by rememberSaveable { mutableStateOf<String?>(null) }
     var askDelete by remember { mutableStateOf(false) }
     var undo by remember { mutableStateOf<StockOut?>(null) }
-    var photo by remember { mutableStateOf(false) }
+    var photo by remember { mutableStateOf<Int?>(null) }
     val i = g.items.firstOrNull { it.id == itemId }
     if (i == null) { LaunchedEffect(Unit) { onBack() }; return }
     val left = g.left(i)
@@ -479,21 +494,26 @@ fun StockItemScreen(
         i.returnUntil?.takeIf { left > 0 && daysTo(it) >= 0 }?.let {
             StatusChip("Вернуть можно до ${Fmt.date(it)}", if (daysTo(it) <= 14) Health.SOON else Health.OK, Modifier.padding(bottom = 10.dp))
         }
-        i.photoFile?.let { f -> PhotoThumb(c.photos.file(f), 120.dp, Modifier.padding(bottom = 10.dp), onClick = { photo = true }) }
+        val pics = i.photoFiles()
+        if (pics.isNotEmpty()) FlowRow(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            pics.forEachIndexed { n, f -> PhotoThumb(c.photos.file(f), 100.dp, onClick = { photo = n }) }
+        }
         Group {
             val rows = listOf(
                 "Лежит" to if (left > 0) qtyText(left, i.unit) + (if (left < i.quantity) " из ${qtyText(i.quantity, i.unit)}" else "") else "ничего не осталось",
                 "Цена" to Fmt.money(i.price, currency).takeIf { i.price > 0 }.orEmpty(),
                 "Куплено" to listOf(Fmt.date(i.boughtAt), i.shop).filter { it.isNotBlank() }.joinToString(", "),
-                "Где лежит" to i.location,
+                "Где лежит" to i.location.ifBlank { if (left > 0) "указать" else "" },
                 "Подходит к" to i.vehicles().map(::car).filter { it.isNotBlank() }.joinToString(", "),
+                "Гарантия" to i.warrantyUntil?.let { "до ${Fmt.date(it)}" }.orEmpty(),
                 "Заметка" to i.notes,
             ).filter { it.second.isNotBlank() }
             rows.forEachIndexed { n, (k, v) ->
                 if (n > 0) Line()
-                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp)) {
+                val ask = k == "Где лежит" && i.location.isBlank()
+                Row((if (ask) Modifier.clickable(onClick = onEdit) else Modifier).fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp)) {
                     Text(k, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.8f))
-                    Text(v, style = nameStyle(), modifier = Modifier.weight(1.4f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                    Text(v, style = nameStyle(), color = if (ask) MaterialTheme.colorScheme.primary else Color.Unspecified, modifier = Modifier.weight(1.4f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
                 }
             }
         }
@@ -564,7 +584,7 @@ fun StockItemScreen(
         text = "«${i.name}» исчезнет со склада и из трат гаража." + if (g.usesOf(i.id).isNotEmpty()) " В записях машин запчасть останется." else " Если она просто не подошла — выберите «Возврата нет».",
         onConfirm = { askDelete = false; scope.launch { c.repository.deleteStock(i.id) } }, onDismiss = { askDelete = false },
     )
-    if (photo) i.photoFile?.let { f -> com.avtojournal.ui.PhotoViewerDialog(listOf(c.photos.file(f)), 0) { photo = false } }
+    photo?.let { n -> com.avtojournal.ui.PhotoViewerDialog(i.photoFiles().map { c.photos.file(it) }, n) { photo = null } }
 }
 
 /** На какую машину и сколько; дальше — обычная запись «Ремонт» с этой деталью, мастером и пробегом. */

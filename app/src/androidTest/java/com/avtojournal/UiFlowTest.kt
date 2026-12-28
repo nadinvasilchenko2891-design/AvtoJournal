@@ -794,7 +794,9 @@ class UiFlowTest {
             if (rule.onAllNodes(hasText("Понятно")).fetchSemanticsNodes().isNotEmpty()) click("Понятно")
             // 3) покупка на эту машину
             openAdd("на машину, в гараж или общий расход"); click("На эту машину")
-            type("Что купили", "Щётки стеклоочистителя"); type("Сумма", "640")
+            waitFor("Производитель"); idle(800)
+            listOf("Работа", "Регламент", "Запчасть", "Пробег").forEach { rule.onAllNodes(hasText(it)).assertCountEquals(0) }
+            type("Что купили", "Щётки стеклоочистителя"); type("Цена за всё", "640"); type("Производитель", "Bosch")
             shot("purchase_car")
             save()
             waitDb("покупка на машину") { records().any { it.type == com.avtojournal.data.RecordType.PARTS && it.cost == 640.0 } }
@@ -818,6 +820,67 @@ class UiFlowTest {
             click("Галерея", substring = true)
             waitFor("Добавлено фото: 2")
         } finally { androidx.test.espresso.intent.Intents.release() }
+    }
+
+    /** V39: купленная, но не поставленная деталь — из Журнала на склад гаража; фото, цена и пробег целы, сумма та же. */
+    @Test
+    fun purchaseToStock() = dumpOnFailure {
+        val app = ctx.applicationContext as AvtoApp
+        val repo = app.container.repository
+        val photos = app.container.photos
+        fun <T> bg(b: suspend () -> T): T = runBlocking { b() }
+        fun snap() = bg { repo.observeGarage().first() }
+        fun records() = bg { repo.getRecords("s-a") }
+        fun total() = bg { repo.observeAllRecords().first() }.sumOf { it.cost } + snap().let { it.spent(0) - it.counted(0) }
+        val day = System.currentTimeMillis() - 26 * 86_400_000L
+        bg {
+            repo.saveVehicle(com.avtojournal.data.Vehicle(id = "s-a", name = "Octavia белая", initialOdometer = 200000))
+            // как у владельца: фирма вписана вместо названия детали, три фото
+            listOf(0xFF64748B, 0xFF94A3B8, 0xFF7C8DA5).forEachIndexed { i, c ->
+                val bmp = Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(c.toInt()) }
+                FileOutputStream(photos.file("s-$i.jpg")).use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+            }
+            repo.saveRecord(
+                com.avtojournal.data.CarRecord(id = "s-r", vehicleId = "s-a", type = com.avtojournal.data.RecordType.PARTS, title = "Термостат", date = day, odometer = 210637, cost = 1300.0, laborCost = 0.0),
+                (0..2).map { com.avtojournal.data.Photo(recordId = "s-r", fileName = "s-$it.jpg") }, emptyList(),
+                listOf(com.avtojournal.data.Part(recordId = "s-r", name = "MAHLE", partNumber = "TI 15 87", shop = "Автомир", price = 1300.0, quantity = 1.0)), emptyList(),
+            )
+            // покупка с работой открывается подробной формой, как раньше
+            repo.saveRecord(
+                com.avtojournal.data.CarRecord(id = "s-w", vehicleId = "s-a", type = com.avtojournal.data.RecordType.PARTS, title = "Аккумулятор", date = day - 1000, cost = 3400.0, laborCost = 400.0),
+                emptyList(), emptyList(), listOf(com.avtojournal.data.Part(recordId = "s-w", name = "Аккумулятор", price = 3000.0)), emptyList(),
+            )
+        }
+        val was = total()
+        click("Octavia белая"); tab("Журнал")
+        click("Аккумулятор"); waitFor("Работа")
+        rule.onAllNodes(hasText("Ещё не поставили?")).assertCountEquals(0)
+        clickDesc("Назад")
+        click("Термостат"); waitFor("Производитель")
+        waitFor("MAHLE"); waitFor("Ещё не поставили?")
+        rule.onAllNodes(hasText("Работа")).assertCountEquals(0)
+        screen("purchase_record")
+        click("Ещё не поставили?"); waitFor("Убрать на склад")
+        waitFor("все 3 фото", substring = true)
+        screen("purchase_ask")
+        click("Убрать на склад")
+        waitFor("Что с ней сделать")
+        screen("purchase_stock")
+        val item = snap().items.single()
+        org.junit.Assert.assertEquals(listOf("Термостат", "MAHLE", "TI 15 87", "Автомир"), listOf(item.name, item.brand, item.partNumber, item.shop))
+        org.junit.Assert.assertEquals(day, item.boughtAt)
+        org.junit.Assert.assertEquals(3, item.photoFiles().size)
+        item.photoFiles().forEach { org.junit.Assert.assertTrue("фото на месте", photos.file(it).length() > 0) }
+        org.junit.Assert.assertEquals(listOf("s-w"), records().map { it.id })
+        org.junit.Assert.assertEquals("пробег дня покупки цел", 210637, bg { repo.odometerInfo("s-a") }.lastOdometer)
+        org.junit.Assert.assertEquals("общая сумма та же", was, total(), 0.01)
+        // поставили — запись и сумма вернулись к машине, второй раз не посчитались
+        click("Поставил на машину"); waitFor("На какую машину?"); click("Дальше")
+        waitFor("Кто делал", substring = true)
+        save()
+        waitFor("Куда ушло")
+        org.junit.Assert.assertEquals(1300.0, records().first { it.id != "s-w" }.cost, 0.01)
+        org.junit.Assert.assertEquals(was, total(), 0.01)
     }
 
     /** V28: все остальные темы проходятся до конца (Настройки, разделы, карта) и отмечаются изученными. */

@@ -1,5 +1,7 @@
 package com.avtojournal.ui.record
 
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Inventory2
 import com.avtojournal.ui.kit.softCard
 import com.avtojournal.ui.tour.tourTarget
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -141,6 +143,7 @@ fun RecordEditScreen(
     onDone: () -> Unit,
     onRepeat: (String) -> Unit,
     onTank: () -> Unit = {},
+    onStock: (String) -> Unit = {},
 ) {
     val container = LocalAppContainer.current
     val ctx = LocalContext.current
@@ -154,6 +157,7 @@ fun RecordEditScreen(
     val cur = if (f.currency.isBlank()) main else container.settings.symbolOf(f.currency)
 
     var confirmDelete by remember { mutableStateOf(false) }
+    var askStock by remember { mutableStateOf(false) }
     var viewerIndex by remember { mutableStateOf<Int?>(null) }
     var editPart by remember { mutableStateOf<Part?>(null) }
     var editCode by remember { mutableStateOf<CodeDraft?>(null) }
@@ -237,7 +241,7 @@ fun RecordEditScreen(
                     RecordType.entries.filter { it != RecordType.INSPECTION || f.type == it }.forEach { t ->
                         DropdownMenuItem(
                             text = { Text(t.title) }, leadingIcon = { com.avtojournal.ui.IconTile(t.icon, t.color, 28.dp) },
-                            onClick = { vm.form = vm.form.copy(type = t); typeMenu = false },
+                            onClick = { vm.changeType(t); typeMenu = false },
                         )
                     }
                 }
@@ -280,7 +284,7 @@ fun RecordEditScreen(
                 val sumField: @Composable (Modifier) -> Unit = { m ->
                     OutlinedTextField(
                         value = f.amount, onValueChange = { vm.form = vm.form.copy(amount = it.decimalInput()) },
-                        label = { Text(if (hasParts) "Работа" else "Сумма") },
+                        label = { Text(if (vm.simple) "Цена за всё" else if (hasParts) "Работа" else "Сумма") },
                         trailingIcon = {
                             Box {
                                 TextButton(
@@ -364,7 +368,11 @@ fun RecordEditScreen(
 
                     odoField(Modifier.fillMaxWidth().padding(top = 4.dp))
                 } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top, modifier = Modifier.padding(top = 6.dp)) {
+                    if (vm.simple) PurchaseFields(
+                        vm.buy, unit = com.avtojournal.data.PartUnits.of(f.title), brands = vm.brandSuggestions(),
+                        warranty = vm.warrantyFor(f.title), price = sumField,
+                    ) { vm.buy = it }
+                    else Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top, modifier = Modifier.padding(top = 6.dp)) {
                         sumField(Modifier.weight(1f))
                         odoField(Modifier.weight(1f))
                     }
@@ -475,6 +483,10 @@ fun RecordEditScreen(
                         }
                     }
                 }
+                if (vm.simple) PlaceField(
+                    label = "Магазин", value = f.place, kind = kind, places = vm.places, usage = vm.placeUsage,
+                    onChange = { vm.form = vm.form.copy(place = it, placeId = "", newPlace = false) },
+                )
                 FoldRow("Когда", Fmt.dateTime(f.date)) { DateTimeRow(f.date, { vm.form = vm.form.copy(date = it) }) }
                 if (byMaster) FoldRow("Гарантия на работу", f.workWarrantyUntil?.let { "до ${Fmt.date(it)}" } ?: "нет") {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -486,7 +498,7 @@ fun RecordEditScreen(
                     }
                     f.workWarrantyUntil?.let { DateTimeRow(it, { d -> vm.form = vm.form.copy(workWarrantyUntil = d) }, showTime = false) }
                 }
-                if (!isFuel && !byMaster) {
+                if (!isFuel && !byMaster && !vm.simple) {
                     FoldRow(
                         "Где и оплата",
                         listOf(f.place, f.paymentMethod).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "не указано" },
@@ -535,7 +547,7 @@ fun RecordEditScreen(
 
                 // ---------- Регламент: подсказка по названию + выбор из списка ----------
                 val itemsToShow = vm.maintenanceItems.filter { (it.enabled && !(it.oneTime && it.done)) || it.id in vm.doneItems }
-                if (f.type in serviceTypes && itemsToShow.isNotEmpty()) {
+                if (f.type in serviceTypes && !vm.simple && itemsToShow.isNotEmpty()) {
                     var pick by remember { mutableStateOf(false) }
                     val matched = com.avtojournal.data.HomeLogic.matchItems(f.title, itemsToShow.filter { it.id !in vm.doneItems })
                     val chosen = itemsToShow.filter { it.id in vm.doneItems }
@@ -557,7 +569,7 @@ fun RecordEditScreen(
                 }
 
                 // ---------- Жалобы к мастеру: галочками ----------
-                if (f.type in serviceTypes && vm.complaints.isNotEmpty()) {
+                if (f.type in serviceTypes && !vm.simple && vm.complaints.isNotEmpty()) {
                     SectionTitle("Решает жалобы")
                     vm.complaints.forEach { c ->
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { vm.toggleComplaint(c.id) }) {
@@ -568,7 +580,7 @@ fun RecordEditScreen(
                 }
 
                 // ---------- Запчасти и итог ----------
-                if (f.type in serviceTypes) {
+                if (f.type in serviceTypes && !vm.simple) {
                     if (f.type != RecordType.PARTS) com.avtojournal.ui.garage.StockForRecord(
                         matching = vm.stockMatching(), all = vm.stockForCar(), left = { vm.stockLeft(it) }, onTake = { i, q -> vm.takeFromStock(i, q) },
                     )
@@ -585,6 +597,20 @@ fun RecordEditScreen(
                         "Детали со склада уже посчитаны в тратах при покупке. В сумме «Потрачено» второй раз они не прибавятся.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp),
                     )
+                }
+
+                // ---------- «Ещё не поставили?» → на склад гаража (V39) ----------
+                if (vm.canStock) Row(
+                    Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.primaryContainer)
+                        .clickable { askStock = true }.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    com.avtojournal.ui.IconTile(Icons.Filled.Inventory2, com.avtojournal.ui.Palette.service, 38.dp)
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text("Ещё не поставили?", fontWeight = FontWeight.Bold)
+                        Text("Убрать на склад гаража", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text("›", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleLarge)
                 }
 
                 // ---------- Фото и файлы: одна кнопка ----------
@@ -637,6 +663,15 @@ fun RecordEditScreen(
                 } else {
                     TextButton(onClick = { showNotes = true }) { Text("+ Заметка") }
                 }
+                if (vm.simple) {
+                    val till = vm.buy.warrantyUntil
+                    if (till == null) TextButton(onClick = { vm.buy = vm.buy.copy(warrantyUntil = f.date + 365L * 24 * 3600 * 1000) }) { Text("+ Гарантия") }
+                    else Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Гарантия до", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Column(Modifier.weight(1f).padding(start = 8.dp)) { DateTimeRow(till, { d -> vm.buy = vm.buy.copy(warrantyUntil = d) }, showTime = false) }
+                        TextButton(onClick = { vm.buy = vm.buy.copy(warrantyUntil = null) }) { Text("Нет") }
+                    }
+                }
                 Spacer(Modifier.height(40.dp))
             }
         }
@@ -662,6 +697,28 @@ fun RecordEditScreen(
         )
     }
     report?.let { r -> FillReportDialog(r, main, unit) { report = null; onDone() } }
+    if (askStock) {
+        val files = vm.attachments.isNotEmpty()
+        AlertDialog(
+            onDismissRequest = { askStock = false },
+            title = { Text(if (files) "Сначала уберите файл" else "Убрать «${f.title.ifBlank { "деталь" }}» на склад?") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (files) Text("К покупке прикреплён файл, а на складе хранятся только фото. Уберите файл из записи или оставьте покупку в Журнале.")
+                    else {
+                        val pics = when (vm.photos.size) { 0 -> ""; 1 -> " и фото"; else -> " и все ${vm.photos.size} фото" }
+                        StockPoint("Деталь, цена, магазин, дата$pics переедут в гараж.")
+                        StockPoint("Из Журнала машины покупка уйдёт: пока деталь лежит, ${Fmt.money(vm.total, cur)} — трата гаража.")
+                        StockPoint("Поставите на машину — запись и сумма вернутся к ней. Общая сумма не изменится.")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { askStock = false; if (!files) vm.moveToStock { buzz(); onStock(it) } }) { Text(if (files) "Понятно" else "Убрать на склад") }
+            },
+            dismissButton = { if (!files) TextButton(onClick = { askStock = false }) { Text("Отмена") } },
+        )
+    }
     if (confirmDelete) {
         ConfirmDialog(
             title = "Удалить запись?",
@@ -709,6 +766,52 @@ fun RecordEditScreen(
             onDelete = { vm.removeAttachment(a); editFile = null },
             onDismiss = { editFile = null },
         )
+    }
+}
+
+/** Простая покупка (V39): цена и сколько, производитель и артикул. При крупном шрифте — по одному в строке. */
+@Composable
+private fun PurchaseFields(
+    b: BuyForm, unit: String, brands: List<String>, warranty: PartWithRecord?,
+    price: @Composable (Modifier) -> Unit, onChange: (BuyForm) -> Unit,
+) {
+    val wide = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f
+    val qty: @Composable (Modifier) -> Unit = { m ->
+        OutlinedTextField(
+            b.qty, { onChange(b.copy(qty = it.decimalInput())) }, label = { Text("Сколько") }, suffix = { Text(unit) },
+            singleLine = true, modifier = m, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        )
+    }
+    val brand: @Composable (Modifier) -> Unit = { m ->
+        OutlinedTextField(b.brand, { onChange(b.copy(brand = it)) }, label = { Text("Производитель") }, singleLine = true, modifier = m)
+    }
+    val number: @Composable (Modifier) -> Unit = { m ->
+        OutlinedTextField(b.number, { onChange(b.copy(number = it)) }, label = { Text("Артикул") }, singleLine = true, modifier = m)
+    }
+    Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (wide) {
+            val full = Modifier.fillMaxWidth()
+            price(full); qty(full); brand(full); number(full)
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { price(Modifier.weight(1.25f)); qty(Modifier.weight(1f)) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { brand(Modifier.weight(1f)); number(Modifier.weight(1f)) }
+        }
+        SuggestionList(b.brand, brands) { onChange(b.copy(brand = it)) }
+        warranty?.let { w ->
+            Text(
+                "Прошлая ещё на гарантии: куплена ${Fmt.date(w.recordDate)}" + (w.part.shop.ifBlank { null }?.let { " в «$it»" } ?: "") +
+                    ", до ${Fmt.date(w.part.warrantyUntil ?: 0)}. Можно заменить по гарантии.",
+                style = MaterialTheme.typography.bodySmall, color = com.avtojournal.ui.StatusColors.fg(com.avtojournal.data.Health.OK),
+            )
+        }
+    }
+}
+
+@Composable
+private fun StockPoint(text: String) {
+    Row {
+        Icon(Icons.Filled.Check, null, Modifier.size(19.dp), tint = com.avtojournal.ui.StatusColors.fg(com.avtojournal.data.Health.OK))
+        Text(text, Modifier.padding(start = 10.dp))
     }
 }
 

@@ -325,6 +325,7 @@ fun AppNavHost(
                     nav.navigate(Routes.recordEdit(vehicleId, copyFrom = fromId))
                 },
                 onTank = { nav.navigate(Routes.vehicleEdit(vehicleId, com.avtojournal.ui.vehicle.PassportFocus.TANK)) },
+                onStock = { sid -> nav.popBackStack(); nav.navigate(Routes.stockItem(sid)) },
             )
         }
         composable(Routes.DOCUMENT_EDIT, arguments = listOf(optional("id"))) { entry ->

@@ -195,6 +195,12 @@ class DatabaseTest {
             db.execSQL("UPDATE places SET pointId='mp1', movesJson='[]'")
             db.execSQL("UPDATE records SET placeId='pl1', pointId='mp1', placeWhere='Гаражи', workWarrantyUntil=9000 WHERE id='r1'")
         }
+        10 -> {
+            db.execSQL("UPDATE parts SET stockId='st1'")
+            db.execSQL("INSERT INTO stock_items (id,name,brand,partNumber,price,quantity,unit,shop,boughtAt,vehicleIds,location,returnUntil,photoFile,notes,createdAt,updatedAt) VALUES ('st1','Фильтр','MANN','W712',700,2,'шт.','Деталь',5000,'v1','Полка',9000,'st.jpg','зам.',5000,5001)")
+            db.execSQL("INSERT INTO stock_outs (id,itemId,kind,quantity,amount,date,note,createdAt,updatedAt) VALUES ('so1','st1','SOLD',1,300,6000,'сосед',6000,6001)")
+            db.execSQL("INSERT INTO garage_entries (id,kind,title,text,vehicleId,amount,date,createdAt,updatedAt) VALUES ('ge1','COST','Аренда','','',800,6000,6000,6001)")
+        }
         else -> error("База версии $v: добавьте сюда данные её новых таблиц и полей")
     }
 
@@ -581,6 +587,54 @@ class DatabaseTest {
         assertEquals("BMW", b.garageDao().getOuts().single().note)
         assertEquals("", b.garageDao().getItems().single().vehicleIds)
         a.close(); b.close(); c.close()
+    }
+
+    /** V39: покупка → склад: все фото, гарантия, пробег; на втором телефоне после «Объединить» фото тоже целы. */
+    @Test
+    fun recordToStock_keepsEverything() = runBlocking {
+        val files = AttachmentStorage(ctx, "files_stock_test")
+        val pa = PhotoStorage(ctx, "photos_stock_a"); val pb = PhotoStorage(ctx, "photos_stock_b")
+        pa.deleteAllFiles(); pb.deleteAllFiles()
+        val a = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).build()
+        val b = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).build()
+        val repo = CarRepository(a, pa, files)
+        suspend fun copyTo(mode: ImportMode) {
+            val zip = ByteArrayOutputStream().also { BackupManager(ctx, a, pa, files).export(it) }.toByteArray()
+            BackupManager(ctx, b, pb, files).import(ByteArrayInputStream(zip), mode)
+        }
+        repo.saveVehicle(Vehicle(id = "veh", name = "BMW"))
+        (0..2).forEach { pa.file("t$it.jpg").writeBytes(byteArrayOf(1, 2, it.toByte())) }
+        fun part(id: String, rec: String) = com.avtojournal.data.Part(id = id, recordId = rec, name = "Термостат", brand = "MAHLE", partNumber = "TI", shop = "Автомир", price = 1300.0, quantity = 2.0, warrantyUntil = 9000L)
+        val rec = CarRecord(id = "buy", vehicleId = "veh", type = RecordType.PARTS, title = "Термостат", date = 5000, odometer = 210637, cost = 1300.0, laborCost = 0.0, notes = "для зимы", paymentMethod = "Карта")
+        repo.saveRecord(rec, (0..2).map { com.avtojournal.data.Photo(id = "ph$it", recordId = "buy", fileName = "t$it.jpg", createdAt = it.toLong()) }, emptyList(), listOf(part("p", "buy")), emptyList())
+        copyTo(ImportMode.REPLACE) // на втором телефоне покупка ещё в Журнале
+
+        val item = repo.recordToStock("buy")!!
+        assertEquals(item.copy(updatedAt = 0), a.garageDao().getItem(item.id)!!.copy(updatedAt = 0))
+        assertEquals(listOf<Any?>("Термостат", "MAHLE", "TI", 1300.0, 2.0, "Автомир", 5000L, "veh", 9000L), listOf(item.name, item.brand, item.partNumber, item.price, item.quantity, item.shop, item.boughtAt, item.vehicleIds, item.warrantyUntil))
+        assertEquals("для зимы\nОплата: Карта", item.notes)
+        assertEquals("порядок и содержимое фото", listOf(0, 1, 2), item.photoFiles().map { pa.file(it).readBytes()[2].toInt() })
+        assertTrue(repo.getRecords("veh").isEmpty())
+        assertEquals(210637, repo.getReadings("veh").single().odometer)
+        assertEquals(9000L, com.avtojournal.data.StockLogic.toPart(item, 1.0, "x").warrantyUntil)
+        repo.cleanupOrphanPhotos()
+        assertEquals(3, pa.allFileNames().size)
+
+        copyTo(ImportMode.MERGE)
+        assertTrue(CarRepository(b, pb, files).getRecords("veh").isEmpty())
+        assertEquals(3, b.garageDao().getItems().single().photoFiles().count { pb.file(it).exists() })
+
+        // убрали одно фото — файл стёрт, остальные целы; удалили деталь — файлов нет
+        repo.saveStock(item.withPhotos(item.photoFiles().drop(1)))
+        assertEquals(2, pa.allFileNames().size)
+        repo.deleteStock(item.id)
+        assertTrue(pa.allFileNames().isEmpty())
+
+        // с работой или файлом — не переносим
+        repo.saveRecord(rec.copy(id = "work", cost = 1800.0, laborCost = 500.0), emptyList(), emptyList(), listOf(part("p2", "work")), emptyList())
+        assertNull(repo.recordToStock("work"))
+        assertNotNull(repo.getRecord("work"))
+        a.close(); b.close()
     }
 
     // ===================== PDF и CSV =====================

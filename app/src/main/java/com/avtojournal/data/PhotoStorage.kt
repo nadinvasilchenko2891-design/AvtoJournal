@@ -80,6 +80,15 @@ class PhotoStorage(private val context: Context, dirName: String = "photos") {
         }.getOrNull()
     }
 
+    /** Копия файла под новым именем; null — файла нет. */
+    fun copy(name: String): String? {
+        val src = file(name)
+        if (!src.exists()) return null
+        val to = "${newId()}.jpg"
+        src.copyTo(file(to), overwrite = true)
+        return to
+    }
+
     fun delete(name: String?) {
         if (name.isNullOrBlank()) return
         file(name).delete()

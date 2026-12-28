@@ -209,7 +209,7 @@ class BackupManager(
 
     private fun write(data: BackupData, out: OutputStream, withFiles: Boolean = true, withPassword: Boolean = true): ImportResult {
         val fileNames = if (!withFiles) emptySet() else (data.photos.map { it.fileName } + data.documentPhotos.map { it.fileName } +
-            data.vehicles.mapNotNull { it.photoFile } + data.stock.mapNotNull { it.photoFile }).toSet()
+            data.vehicles.mapNotNull { it.photoFile } + data.stock.flatMap { it.photoFiles() }).toSet()
         var photoCount = 0
         val pass = if (withPassword) password()?.takeIf { it.isNotEmpty() } else null
         val sink = if (pass != null) BackupCrypto.encrypt(out.buffered(), pass) else out
@@ -426,8 +426,9 @@ class BackupManager(
             val gDao = db.garageDao()
             val myStock = gDao.getItems().associateBy { it.id }
             val stockToSave = newer(b.stock.filter { live(it.id, it.updatedAt) }, myStock, { it.id }, { it.updatedAt })
-                .map { if (it.photoFile != null && !copyPhoto(it.photoFile)) it.copy(photoFile = null) else it }
-            stockToSave.forEach { inc -> myStock[inc.id]?.photoFile?.let { if (it != inc.photoFile) photos.delete(it) } }
+                // фото нет в копии (копия без фото), но есть здесь — оставляем
+                .map { it.withPhotos(it.photoFiles().filter { f -> copyPhoto(f) || photos.file(f).exists() }) }
+            stockToSave.forEach { inc -> (myStock[inc.id]?.photoFiles().orEmpty() - inc.photoFiles().toSet()).forEach(photos::delete) }
             gDao.upsertItems(stockToSave)
             val stockIds = myStock.keys + stockToSave.map { it.id }
             val outsToSave = newer(b.stockOuts.filter { it.itemId in stockIds && live(it.id, it.updatedAt) }, gDao.getOuts().associateBy { it.id }, { it.id }, { it.updatedAt })
