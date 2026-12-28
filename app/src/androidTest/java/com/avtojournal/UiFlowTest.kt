@@ -822,6 +822,72 @@ class UiFlowTest {
         } finally { androidx.test.espresso.intent.Intents.release() }
     }
 
+    /** V40: несколько деталей одной покупкой: общий магазин и сумма, у каждой детали свои фото, чек отдельно. */
+    @Test
+    fun purchaseList() = dumpOnFailure {
+        val app = ctx.applicationContext as AvtoApp
+        val repo = app.container.repository
+        fun <T> bg(b: suspend () -> T): T = runBlocking { b() }
+        fun rec() = bg { repo.getRecords("l-a") }.singleOrNull()
+        fun photo(color: Int): android.net.Uri {
+            val uri = app.container.photos.newCameraUri()
+            val bmp = Bitmap.createBitmap(600, 400, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+            FileOutputStream(File(File(ctx.cacheDir, "camera"), uri.lastPathSegment!!)).use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+            return uri
+        }
+        bg { repo.saveVehicle(com.avtojournal.data.Vehicle(id = "l-a", name = "Octavia белая", initialOdometer = 200000)) }
+        click("Octavia белая")
+        androidx.test.espresso.intent.Intents.init()
+        try {
+            androidx.test.espresso.intent.Intents.intending(org.hamcrest.Matchers.not(androidx.test.espresso.intent.matcher.IntentMatchers.isInternal()))
+                .respondWithFunction {
+                    val clip = android.content.ClipData.newRawUri("", photo(android.graphics.Color.rgb(100, 116, 139)))
+                    android.app.Instrumentation.ActivityResult(
+                        android.app.Activity.RESULT_OK,
+                        android.content.Intent().apply { clipData = clip; addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) },
+                    )
+                }
+            openAdd("на машину, в гараж или общий расход"); click("На эту машину")
+            // одна деталь — простая форма; её фото останется у неё
+            type("Что купили", "Фильтр масляный"); type("Цена за всё", "350"); type("Производитель", "MANN")
+            click("Фото или файл", substring = true); click("Галерея"); idle(1500)
+            click("+ Ещё деталь")
+            waitFor("Готово и ещё одну")
+            type("Название *", "Масло 5W-30"); type("Цена за всё", "1500"); type("Сколько", "5")
+            click("Готово и ещё одну"); idle(800)
+            type("Название *", "Свечи зажигания"); type("Цена за всё", "900"); type("Сколько", "4")
+            clickDesc("Фото детали"); click("Галерея"); idle(1500)
+            screen("purchase_list_dialog")
+            click("Готово"); waitFor("Итого"); waitFor("2 750", substring = true)
+            // чек — ко всей покупке
+            click("Фото или файл", substring = true); click("Галерея"); idle(1500)
+            screen("purchase_list")
+            save()
+            val end = System.currentTimeMillis() + 15_000
+            while (rec() == null) { check(System.currentTimeMillis() < end) { "Не сохранилось" }; rule.waitForIdle(); Thread.sleep(200) }
+        } finally { androidx.test.espresso.intent.Intents.release() }
+        val r = rec()!!
+        val parts = bg { repo.getParts(r.id) }.associateBy { it.name }
+        fun photosOf(id: String) = bg { repo.getPhotos(r.id) }.count { it.partId == id }
+        org.junit.Assert.assertEquals("Фильтр масляный, масло 5W-30, свечи зажигания", r.title)
+        org.junit.Assert.assertEquals(2750.0, r.cost, 0.01)
+        org.junit.Assert.assertEquals(listOf(1, 0, 1, 1), listOf(photosOf(parts["Фильтр масляный"]!!.id), photosOf(parts["Масло 5W-30"]!!.id), photosOf(parts["Свечи зажигания"]!!.id), photosOf("")))
+        // открыли снова — тот же список; фото чека отнесли к маслу
+        tab("Журнал"); click(r.title); waitFor("Итого"); waitFor("Чек и общие фото")
+        rule.onAllNodes(hasText("Работа")).assertCountEquals(0)
+        clickDesc("Открыть фото 1")
+        click("Чьё это фото: чек и общие ▾"); idle(500)
+        // «Масло» есть и в списке под снимком — нужен пункт меню, он выше всех
+        (hasText("Масло 5W-30") and hasClickAction()).let { m -> rule.onAllNodes(m)[rule.onAllNodes(m).fetchSemanticsNodes().size - 1].performClick() }; waitFor("Чьё это фото: Масло 5W-30 ▾")
+        clickDesc("Закрыть")
+        // удалили деталь — и её фото; сумма и название пересчитались
+        click("Свечи зажигания"); click("Удалить запчасть"); waitFor("Удалить запчасть?"); rule.onNode(hasText("Удалить") and hasClickAction()).performClick()
+        waitFor("1 850", substring = true)
+        save(); waitFor("Фильтр масляный, масло 5W-30")
+        org.junit.Assert.assertEquals(1850.0, rec()!!.cost, 0.01)
+        org.junit.Assert.assertEquals(listOf(1, 1, 0), listOf(photosOf(parts["Фильтр масляный"]!!.id), photosOf(parts["Масло 5W-30"]!!.id), photosOf("")))
+    }
+
     /** V39: купленная, но не поставленная деталь — из Журнала на склад гаража; фото, цена и пробег целы, сумма та же. */
     @Test
     fun purchaseToStock() = dumpOnFailure {
@@ -1078,7 +1144,7 @@ class UiFlowTest {
         type("Название *", "Масляный фильтр")
         type("Производитель", "MANN")
         type("Артикул", "W 712/95")
-        type("Цена", "350")
+        type("Цена за всё", "350")
         pickPlace("Магазин", "Autodoc")
         shot("part_dialog")
         click("Готово")

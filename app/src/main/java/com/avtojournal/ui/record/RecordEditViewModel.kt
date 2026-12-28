@@ -281,7 +281,7 @@ class RecordEditViewModel(
                 form = form.copy(title = item.name)
                 takeFromStock(item, (s.substringAfter(':').toDoubleOrNull() ?: 1.0).coerceAtMost(garage.left(item)))
             }
-            trySimple()
+            choosePurchaseForm()
             loaded = true
         }
     }
@@ -290,6 +290,14 @@ class RecordEditViewModel(
     /** Покупка одной детали: цена в «Сумме», остальное в [buy]; в подробной форме — null и список [parts]. */
     var simple by mutableStateOf(false)
         private set
+    /** Покупка нескольких деталей (V40): магазин, дата и оплата общие, детали списком. */
+    var many by mutableStateOf(false)
+        private set
+    /** Название составляется из деталей; false — человек назвал покупку сам. */
+    var titleAuto by mutableStateOf(true)
+        private set
+    /** Открытое окно детали. Здесь, а не на экране: камера может пересоздать экран. */
+    var editPart by mutableStateOf<Part?>(null)
     var buy by mutableStateOf(BuyForm())
     private var buyPart: Part? = null
 
@@ -309,6 +317,51 @@ class RecordEditViewModel(
         simple = true
     }
 
+    /** Какой формой показать покупку: одна деталь, список или подробная (если иначе что-то потеряется). */
+    private fun choosePurchaseForm() {
+        trySimple()
+        if (simple || form.type != RecordType.PARTS || parts.isEmpty()) return
+        if (doneItems.isNotEmpty() || resolved.isNotEmpty() || codes.isNotEmpty() || (parseDouble(form.amount) ?: 0.0) > 0 || parts.any { it.stockId.isNotBlank() }) return
+        val shop = com.avtojournal.data.Purchase.commonShop(form.place, parts.map { it.shop }) ?: return
+        titleAuto = com.avtojournal.data.Purchase.isAuto(form.title, parts.map { it.name })
+        form = form.copy(place = shop, placeId = if (shop == form.place) form.placeId else "", amount = "")
+        many = true
+    }
+
+    /** «+ Ещё деталь»: форма одной детали становится списком. Прикреплённые фото остаются у первой детали. */
+    fun addMore() {
+        if (simple) {
+            val p = boughtPart()
+            if (photos.none { it.partId == p.id }) photos.indices.forEach { photos[it] = photos[it].copy(partId = p.id) }
+            parts.add(p)
+            simple = false; buyPart = null; buy = BuyForm()
+            form = form.copy(amount = "")
+            many = true; titleAuto = true
+        }
+        editPart = Part(recordId = id, name = "", quantity = 1.0)
+    }
+
+    /** Закрыли окно детали. Новую так и не добавили — её фото не нужны; осталась одна — снова простая форма. */
+    fun closePart() {
+        val p = editPart ?: return
+        editPart = null
+        if (parts.none { it.id == p.id }) photos.filter { it.partId == p.id }.forEach { removePhoto(it) }
+        if (many && titleAuto && parts.size <= 1) {
+            form = form.copy(title = parts.firstOrNull()?.name.orEmpty())
+            many = false
+            choosePurchaseForm()
+        }
+    }
+
+    /** Фото детали; "" — чек и общие. */
+    fun photosOf(partId: String): List<Photo> =
+        if (partId.isNotEmpty()) photos.filter { it.partId == partId } else photos.filter { p -> parts.none { it.id == p.partId } && p.partId != editPart?.id }
+
+    fun givePhoto(p: Photo, partId: String) {
+        val i = photos.indexOfFirst { it.id == p.id }
+        if (i >= 0) photos[i] = photos[i].copy(partId = partId)
+    }
+
     private fun boughtPart(): Part = (buyPart ?: Part(recordId = id, name = "")).copy(
         name = form.title.trim().ifBlank { RecordType.PARTS.title }, brand = buy.brand.trim(), partNumber = buy.number.trim(),
         shop = form.place.trim(), price = parseDouble(form.amount), quantity = parseDouble(buy.qty)?.takeIf { it > 0 } ?: 1.0,
@@ -322,9 +375,12 @@ class RecordEditViewModel(
             if (buyPart != null || buy != BuyForm()) { parts.add(boughtPart()); form = form.copy(amount = "") }
             simple = false; buyPart = null; buy = BuyForm()
         }
+        if (many) { form = form.copy(title = finalTitle()); many = false }
         form = form.copy(type = t)
-        trySimple()
+        choosePurchaseForm()
     }
+
+    private fun finalTitle() = if (many && titleAuto) com.avtojournal.data.Purchase.title(parts.map { it.name }) else form.title.trim()
 
     /** «Ещё не поставили?» — есть что убрать на склад: сохранённая покупка одной детали. */
     val canStock: Boolean get() = original?.type == RecordType.PARTS && form.type == RecordType.PARTS &&
@@ -342,17 +398,17 @@ class RecordEditViewModel(
     }
 
     /** Пробег для сохранения: в новой покупке поля «Пробег» нет, примерный за человека не пишем. */
-    private fun odometerToSave(): Int? = if (simple && isNew) null else parseInt(form.odometer)
+    private fun odometerToSave(): Int? = if ((simple || many) && isNew) null else parseInt(form.odometer)
 
     /** Пробег меньше последнего. Для записи задним числом это нормально. */
     fun odometerTooLow(odo: Int?): Boolean =
         isNew && odo != null && lastOdometer > 0 && odo < lastOdometer && form.date >= (odoInfo?.lastDate ?: 0L) - com.avtojournal.data.DAY_MS
 
     // ---------- фото ----------
-    fun addPhotos(uris: List<Uri>) = viewModelScope.launch {
+    fun addPhotos(uris: List<Uri>, partId: String = "") = viewModelScope.launch {
         importing += uris.size
         for (u in uris) {
-            photoStorage.importFromUri(u)?.let { photos.add(Photo(recordId = id, fileName = it)) }
+            photoStorage.importFromUri(u)?.let { photos.add(Photo(recordId = id, fileName = it, partId = partId)) }
             importing--
         }
     }
@@ -400,6 +456,12 @@ class RecordEditViewModel(
         }
         if (i >= 0) parts[i] = p else parts.add(p.copy(recordId = id))
         draftParts = draftParts - p.id
+    }
+
+    /** Удалить деталь вместе с её фото. */
+    fun deletePart(p: Part) {
+        photos.filter { it.partId == p.id }.forEach { removePhoto(it) }
+        removePart(p)
     }
 
     fun removePart(p: Part) {
@@ -559,7 +621,7 @@ class RecordEditViewModel(
 
     private suspend fun persist(): FillReport? {
         val f = form
-        val bought = if (simple) listOf(boughtPart()) else parts.toList()
+        val bought = if (simple) listOf(boughtPart()) else if (many) parts.map { it.copy(shop = f.place.trim()) } else parts.toList()
         // мастер: выбранный, новый или найденный по имени; «Я сейчас у него» — отмечаем, где он работает
         val placeKind = com.avtojournal.data.Places.kindFor(f.type)
         val placeId = when {
@@ -581,7 +643,7 @@ class RecordEditViewModel(
         val doneRegular = doneItems.filter { idd -> maintenanceItems.any { it.id == idd && !it.oneTime } }
         val record = base.copy(
             type = f.type,
-            title = f.title.trim().ifBlank { f.type.title },
+            title = finalTitle().ifBlank { f.type.title },
             date = f.date,
             odometer = odometerToSave(),
             cost = round2(totalOriginal * rate),
@@ -612,7 +674,9 @@ class RecordEditViewModel(
             val kit = (own + free).map { Kits.fromPart(it) }
             if (kit.isNotEmpty()) kits[itemId] = kit
         }
-        val addedPhotos = photos.filter { p -> originalPhotos.none { it.id == p.id } }
+        // новые и те, что отнесли к другой детали; детали нет — фото общее
+        val addedPhotos = photos.map { p -> if (p.partId.isNotEmpty() && savedParts.none { it.id == p.partId }) p.copy(partId = "") else p }
+            .filter { it !in originalPhotos }
         val removedPhotos = originalPhotos.filter { p -> photos.none { it.id == p.id } }
         val removedParts = originalParts.filter { p -> savedParts.none { it.id == p.id } }
         val removedAtt = originalAttachments.filter { a -> attachments.none { it.id == a.id } }

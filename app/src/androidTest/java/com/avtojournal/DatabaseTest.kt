@@ -201,6 +201,7 @@ class DatabaseTest {
             db.execSQL("INSERT INTO stock_outs (id,itemId,kind,quantity,amount,date,note,createdAt,updatedAt) VALUES ('so1','st1','SOLD',1,300,6000,'сосед',6000,6001)")
             db.execSQL("INSERT INTO garage_entries (id,kind,title,text,vehicleId,amount,date,createdAt,updatedAt) VALUES ('ge1','COST','Аренда','','',800,6000,6000,6001)")
         }
+        11 -> db.execSQL("UPDATE stock_items SET morePhotos='st2.jpg,st3.jpg', warrantyUntil=9500")
         else -> error("База версии $v: добавьте сюда данные её новых таблиц и полей")
     }
 
@@ -587,6 +588,33 @@ class DatabaseTest {
         assertEquals("BMW", b.garageDao().getOuts().single().note)
         assertEquals("", b.garageDao().getItems().single().vehicleIds)
         a.close(); b.close(); c.close()
+    }
+
+    /** V40: чьё фото — помнят и база, и копия; отнесли к другой детали — «Объединить» это переносит. */
+    @Test
+    fun partPhotos_ownerSurvivesBackupAndMerge() = runBlocking {
+        val files = AttachmentStorage(ctx, "files_part_test")
+        val pa = PhotoStorage(ctx, "photos_part_a"); val pb = PhotoStorage(ctx, "photos_part_b")
+        pa.deleteAllFiles(); pb.deleteAllFiles()
+        val a = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).build()
+        val b = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).build()
+        val repo = CarRepository(a, pa, files)
+        suspend fun copyTo(mode: ImportMode) {
+            val zip = ByteArrayOutputStream().also { BackupManager(ctx, a, pa, files).export(it) }.toByteArray()
+            BackupManager(ctx, b, pb, files).import(ByteArrayInputStream(zip), mode)
+        }
+        repo.saveVehicle(Vehicle(id = "veh", name = "BMW"))
+        val rec = CarRecord(id = "r", vehicleId = "veh", type = RecordType.PARTS, title = "Фильтр, свечи", date = 5000, cost = 1250.0, laborCost = 0.0)
+        val parts = listOf(com.avtojournal.data.Part(id = "f", recordId = "r", name = "Фильтр", price = 350.0), com.avtojournal.data.Part(id = "s", recordId = "r", name = "Свечи", price = 900.0))
+        val ph = listOf("f", "s", "").mapIndexed { i, o -> pa.file("q$i.jpg").writeBytes(byteArrayOf(i.toByte())); Photo(id = "q$i", recordId = "r", fileName = "q$i.jpg", createdAt = i.toLong(), partId = o) }
+        repo.saveRecord(rec, ph, emptyList(), parts, emptyList())
+        copyTo(ImportMode.REPLACE)
+        assertEquals(ph.toSet(), b.photoDao().getAll().toSet())
+        Thread.sleep(5)
+        repo.saveRecord(rec, listOf(ph[2].copy(partId = "s")), emptyList(), parts, emptyList())
+        copyTo(ImportMode.MERGE)
+        assertEquals(listOf("f", "s", "s"), b.photoDao().getAll().sortedBy { it.id }.map { it.partId })
+        a.close(); b.close()
     }
 
     /** V39: покупка → склад: все фото, гарантия, пробег; на втором телефоне после «Объединить» фото тоже целы. */

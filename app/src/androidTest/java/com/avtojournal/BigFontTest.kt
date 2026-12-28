@@ -264,6 +264,9 @@ class BigFontTest {
         // V39: простая покупка и «Ещё не поставили?» — меняем тип в этой же форме
         click("Тип записи"); click("Покупка", last = true)
         waitFor("Производитель"); checkScreen("форма_покупки")
+        rule.onNode(hasText("Что купили") and hasSetTextAction()).performTextInput("Фильтр масляный")
+        androidx.test.espresso.Espresso.closeSoftKeyboard(); Thread.sleep(800)
+        click("+ Ещё деталь"); waitFor("Готово и ещё одну"); check("окно_детали"); shot("окно_детали"); click("Отмена")
         val app = ctx.applicationContext as AvtoApp
         app.container.settings.setOnboardingDone(false)
         runBlocking { app.container.db.clearAllTables() }

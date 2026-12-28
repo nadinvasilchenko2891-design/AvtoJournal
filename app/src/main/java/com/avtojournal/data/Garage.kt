@@ -40,7 +40,13 @@ data class StockItem(
     val morePhotos: String = "",
     /** Гарантия на деталь: переходит в запись, когда деталь поставят на машину. */
     val warrantyUntil: Long? = null,
+    // ---- v12 ----
+    /** Чек и общие фото покупки (копии, через запятую) — отдельно от фото самой детали. */
+    val receiptPhotos: String = "",
 ) {
+    fun receiptFiles(): List<String> = receiptPhotos.split(',').filter { it.isNotBlank() }
+    /** Все файлы детали: для копии, удаления и уборки мусора. */
+    fun allFiles(): List<String> = (photoFiles() + receiptFiles()).distinct()
     fun photoFiles(): List<String> = (listOfNotNull(photoFile) + morePhotos.split(',')).filter { it.isNotBlank() }.distinct()
     fun withPhotos(names: List<String>): StockItem = copy(photoFile = names.firstOrNull(), morePhotos = names.drop(1).joinToString(","))
     fun vehicles(): Set<String> = vehicleIds.split(',').filter { it.isNotBlank() }.toSet()

@@ -31,5 +31,21 @@ object Purchase {
         }
     }
 
+    /** Название записи с несколькими деталями: «Фильтр масляный, масло 5W-30, свечи и ещё 2». */
+    fun title(names: List<String>): String {
+        val n = names.map { it.trim() }.filter { it.isNotEmpty() }
+        val head = n.take(3).mapIndexed { i, s -> if (i == 0 || s.getOrNull(1)?.isLowerCase() != true) s else s.replaceFirstChar { it.lowercaseChar() } }
+        return head.joinToString(", ") + if (n.size > 3) " и ещё ${n.size - 3}" else ""
+    }
+
+    /** Название составлено из деталей (или его нет) — меняется вместе с ними; своё название человека не трогаем. */
+    fun isAuto(title: String, names: List<String>): Boolean = title.trim().let { it.lowercase() in empty || it == title(names) }
+
+    /** Общий магазин покупки; null — магазины разные, нужна подробная форма. */
+    fun commonShop(place: String, shops: List<String>): String? {
+        val all = (listOf(place) + shops).map { it.trim() }.filter { it.isNotEmpty() }
+        return if (all.distinctBy { it.lowercase() }.size > 1) null else all.firstOrNull().orEmpty()
+    }
+
     private fun isBrand(s: String) = Regex("[A-Za-z][A-Za-z&.\\-]+").matches(s)
 }

@@ -76,6 +76,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -158,8 +159,11 @@ fun RecordEditScreen(
 
     var confirmDelete by remember { mutableStateOf(false) }
     var askStock by remember { mutableStateOf(false) }
-    var viewerIndex by remember { mutableStateOf<Int?>(null) }
-    var editPart by remember { mutableStateOf<Part?>(null) }
+    // открытые фото (id) и с какого начать
+    var viewer by remember { mutableStateOf<Pair<List<String>, Int>?>(null) }
+    fun view(list: List<com.avtojournal.data.Photo>, at: Int) { viewer = list.map { it.id } to at }
+    /** Для какой детали снимаем; "" — чек и общие. */
+    var photoFor by rememberSaveable { mutableStateOf("") }
     var editCode by remember { mutableStateOf<CodeDraft?>(null) }
     var editFile by remember { mutableStateOf<com.avtojournal.data.Attachment?>(null) }
     var removePhoto by remember { mutableStateOf<com.avtojournal.data.Photo?>(null) }
@@ -168,15 +172,26 @@ fun RecordEditScreen(
     var cameraUri by rememberSaveable { mutableStateOf<String?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val u = cameraUri
-        if (ok && u != null) vm.addPhotos(listOf(Uri.parse(u)))
+        if (ok && u != null) vm.addPhotos(listOf(Uri.parse(u)), photoFor)
     }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris ->
-        if (uris.isNotEmpty()) vm.addPhotos(uris)
+        if (uris.isNotEmpty()) vm.addPhotos(uris, photoFor)
     }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) vm.addFiles(uris)
     }
     LaunchedEffect(vm.justAdded) { vm.justAdded?.let { editFile = it; vm.justAdded = null } }
+
+    fun shoot(partId: String) {
+        photoFor = partId
+        val u = container.photos.newCameraUri()
+        cameraUri = u.toString()
+        camera.launch(u)
+    }
+    fun pickPhotos(partId: String) {
+        photoFor = partId
+        gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
 
     var issues by remember { mutableStateOf<List<com.avtojournal.data.CheckIssue>>(emptyList()) }
     var report by remember { mutableStateOf<com.avtojournal.data.FillReport?>(null) }
@@ -249,10 +264,10 @@ fun RecordEditScreen(
 
             Column(Modifier.padding(horizontal = 16.dp)) {
                 // ---------- Что сделано (у заправки не нужно — название подставится само) ----------
-                if (!isFuel) {
+                if (!isFuel && !(vm.many && vm.titleAuto)) {
                     OutlinedTextField(
                         value = f.title, onValueChange = { vm.form = vm.form.copy(title = it) },
-                        label = { Text(if (f.type == RecordType.PARTS) "Что купили" else "Название работ / покупки") }, placeholder = { Text(f.type.title) },
+                        label = { Text(if (vm.many) "Название покупки" else if (f.type == RecordType.PARTS) "Что купили" else "Название работ / покупки") }, placeholder = { Text(f.type.title) },
                         maxLines = 2, modifier = Modifier.fillMaxWidth(),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     )
@@ -281,24 +296,25 @@ fun RecordEditScreen(
                 }
 
                 // ---------- Сумма (+ литры у заправки; у остальных — сумма и пробег в одну строку) ----------
+                val currencyButton: @Composable () -> Unit = {
+                    Box {
+                        TextButton(
+                            onClick = { currencyMenu = true },
+                            modifier = Modifier.semantics { contentDescription = "Валюта" },
+                        ) { Text("$cur ▾") }
+                        DropdownMenu(expanded = currencyMenu, onDismissRequest = { currencyMenu = false }) {
+                            DropdownMenuItem(text = { Text("$main — основная") }, onClick = { vm.setCurrency(""); currencyMenu = false })
+                            foreignList.forEach { c ->
+                                DropdownMenuItem(text = { Text("${c.symbol} (${c.code})") }, onClick = { vm.setCurrency(c.code); currencyMenu = false })
+                            }
+                        }
+                    }
+                }
                 val sumField: @Composable (Modifier) -> Unit = { m ->
                     OutlinedTextField(
                         value = f.amount, onValueChange = { vm.form = vm.form.copy(amount = it.decimalInput()) },
                         label = { Text(if (vm.simple) "Цена за всё" else if (hasParts) "Работа" else "Сумма") },
-                        trailingIcon = {
-                            Box {
-                                TextButton(
-                                    onClick = { currencyMenu = true },
-                                    modifier = Modifier.semantics { contentDescription = "Валюта" },
-                                ) { Text("$cur ▾") }
-                                DropdownMenu(expanded = currencyMenu, onDismissRequest = { currencyMenu = false }) {
-                                    DropdownMenuItem(text = { Text("$main — основная") }, onClick = { vm.setCurrency(""); currencyMenu = false })
-                                    foreignList.forEach { c ->
-                                        DropdownMenuItem(text = { Text("${c.symbol} (${c.code})") }, onClick = { vm.setCurrency(c.code); currencyMenu = false })
-                                    }
-                                }
-                            }
-                        },
+                        trailingIcon = currencyButton,
                         singleLine = true, modifier = m,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     )
@@ -372,7 +388,7 @@ fun RecordEditScreen(
                         vm.buy, unit = com.avtojournal.data.PartUnits.of(f.title), brands = vm.brandSuggestions(),
                         warranty = vm.warrantyFor(f.title), price = sumField,
                     ) { vm.buy = it }
-                    else Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top, modifier = Modifier.padding(top = 6.dp)) {
+                    else if (!vm.many) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top, modifier = Modifier.padding(top = 6.dp)) {
                         sumField(Modifier.weight(1f))
                         odoField(Modifier.weight(1f))
                     }
@@ -483,7 +499,7 @@ fun RecordEditScreen(
                         }
                     }
                 }
-                if (vm.simple) PlaceField(
+                if (vm.simple || vm.many) PlaceField(
                     label = "Магазин", value = f.place, kind = kind, places = vm.places, usage = vm.placeUsage,
                     onChange = { vm.form = vm.form.copy(place = it, placeId = "", newPlace = false) },
                 )
@@ -498,7 +514,7 @@ fun RecordEditScreen(
                     }
                     f.workWarrantyUntil?.let { DateTimeRow(it, { d -> vm.form = vm.form.copy(workWarrantyUntil = d) }, showTime = false) }
                 }
-                if (!isFuel && !byMaster && !vm.simple) {
+                if (!isFuel && !byMaster && !vm.simple && !vm.many) {
                     FoldRow(
                         "Где и оплата",
                         listOf(f.place, f.paymentMethod).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "не указано" },
@@ -547,7 +563,7 @@ fun RecordEditScreen(
 
                 // ---------- Регламент: подсказка по названию + выбор из списка ----------
                 val itemsToShow = vm.maintenanceItems.filter { (it.enabled && !(it.oneTime && it.done)) || it.id in vm.doneItems }
-                if (f.type in serviceTypes && !vm.simple && itemsToShow.isNotEmpty()) {
+                if (f.type in serviceTypes && !vm.simple && !vm.many && itemsToShow.isNotEmpty()) {
                     var pick by remember { mutableStateOf(false) }
                     val matched = com.avtojournal.data.HomeLogic.matchItems(f.title, itemsToShow.filter { it.id !in vm.doneItems })
                     val chosen = itemsToShow.filter { it.id in vm.doneItems }
@@ -569,7 +585,7 @@ fun RecordEditScreen(
                 }
 
                 // ---------- Жалобы к мастеру: галочками ----------
-                if (f.type in serviceTypes && !vm.simple && vm.complaints.isNotEmpty()) {
+                if (f.type in serviceTypes && !vm.simple && !vm.many && vm.complaints.isNotEmpty()) {
                     SectionTitle("Решает жалобы")
                     vm.complaints.forEach { c ->
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { vm.toggleComplaint(c.id) }) {
@@ -580,13 +596,50 @@ fun RecordEditScreen(
                 }
 
                 // ---------- Запчасти и итог ----------
-                if (f.type in serviceTypes && !vm.simple) {
+                // ---------- Покупка: список деталей (V40) ----------
+                if (vm.simple) OutlinedButton(onClick = { vm.addMore() }, enabled = f.title.isNotBlank(), modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) { Text("+ Ещё деталь") }
+                if (vm.many) {
+                    Column(Modifier.padding(top = 12.dp).fillMaxWidth().softCard()) {
+                        vm.parts.forEach { p ->
+                            val mine = vm.photosOf(p.id)
+                            Row(Modifier.fillMaxWidth().clickable { vm.editPart = p }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                PartThumb(mine.map { vm.file(it) }, p.name, onOpen = { view(mine, 0) }, onCamera = { shoot(p.id) }, onGallery = { pickPhotos(p.id) })
+                                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                    Row {
+                                        Text(p.name, style = com.avtojournal.ui.nameStyle(), modifier = Modifier.weight(1f))
+                                        p.price?.let { Text(Fmt.money(it, cur), fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp)) }
+                                    }
+                                    val line = listOf(p.quantity?.let { "${Fmt.decimal(it)} ${com.avtojournal.data.PartUnits.of(p.name)}" }.orEmpty(), p.brand, p.partNumber).filter { it.isNotBlank() }.joinToString(" · ")
+                                    if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        }
+                        Text(
+                            "+ Ещё деталь", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.fillMaxWidth().clickable { vm.addMore() }.padding(horizontal = 14.dp, vertical = 14.dp),
+                        )
+                        Row(
+                            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(start = 14.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Итого", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Text(Fmt.money(vm.total, ""), fontWeight = FontWeight.Bold)
+                            currencyButton()
+                        }
+                    }
+                }
+
+                if (f.type in serviceTypes && !vm.simple && !vm.many) {
                     if (f.type != RecordType.PARTS) com.avtojournal.ui.garage.StockForRecord(
                         matching = vm.stockMatching(), all = vm.stockForCar(), left = { vm.stockLeft(it) }, onTake = { i, q -> vm.takeFromStock(i, q) },
                     )
                     SectionTitle("Запчасти")
-                    vm.parts.forEach { p -> PartRow(p, cur, p.id in vm.draftParts) { editPart = p } }
-                    OutlinedButton(onClick = { editPart = Part(recordId = vm.id, name = "") }) {
+                    vm.parts.forEach { p ->
+                        val mine = vm.photosOf(p.id)
+                        PartRow(p, cur, p.id in vm.draftParts, mine.map { vm.file(it) }, onPhoto = { view(mine, 0) }) { vm.editPart = p }
+                    }
+                    OutlinedButton(onClick = { vm.editPart = Part(recordId = vm.id, name = "") }) {
                         Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
                         Text("  Запчасть")
                     }
@@ -615,6 +668,12 @@ fun RecordEditScreen(
 
                 // ---------- Фото и файлы: одна кнопка ----------
                 var attachMenu by remember { mutableStateOf(false) }
+                val common = if (vm.simple) vm.photos.toList() else vm.photosOf("")
+                // детали со своими фото — внизу только чек и общее
+                if (vm.many || vm.parts.isNotEmpty()) {
+                    SectionTitle("Чек и общие фото")
+                    Text("Ко всей записи. Фото детали — нажмите на неё в списке.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 Box(Modifier.padding(top = 10.dp)) {
                     OutlinedButton(onClick = { attachMenu = true }) {
                         Icon(Icons.Filled.CameraAlt, null, Modifier.size(18.dp))
@@ -623,13 +682,11 @@ fun RecordEditScreen(
                     DropdownMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }) {
                         DropdownMenuItem(text = { Text("Камера") }, leadingIcon = { Icon(Icons.Filled.CameraAlt, null) }, onClick = {
                             attachMenu = false
-                            val u = container.photos.newCameraUri()
-                            cameraUri = u.toString()
-                            camera.launch(u)
+                            shoot("")
                         })
                         DropdownMenuItem(text = { Text("Галерея") }, leadingIcon = { Icon(Icons.Filled.PhotoLibrary, null) }, onClick = {
                             attachMenu = false
-                            gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            pickPhotos("")
                         })
                         DropdownMenuItem(text = { Text("Файл (заказ-наряд, лог сканера)") }, leadingIcon = { Icon(Icons.Filled.AttachFile, null) }, onClick = {
                             attachMenu = false
@@ -637,11 +694,11 @@ fun RecordEditScreen(
                         })
                     }
                 }
-                if (vm.photos.isNotEmpty() || vm.importing > 0) {
+                if (common.isNotEmpty() || vm.importing > 0) {
                     Spacer(Modifier.height(8.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        vm.photos.forEachIndexed { i, p ->
-                            PhotoThumb(vm.file(p), 100.dp, onClick = { viewerIndex = i }, onRemove = { removePhoto = p })
+                        common.forEachIndexed { i, p ->
+                            PhotoThumb(vm.file(p), 100.dp, label = "Открыть фото ${i + 1}", onClick = { view(common, i) }, onRemove = { removePhoto = p })
                         }
                         repeat(vm.importing) {
                             Box(Modifier.size(100.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -730,10 +787,10 @@ fun RecordEditScreen(
     removePhoto?.let { p ->
         ConfirmDialog(title = "Удалить фото?", text = "Фото будет убрано из записи.", onConfirm = { vm.removePhoto(p) }, onDismiss = { removePhoto = null })
     }
-    viewerIndex?.let { idx -> PhotoViewerDialog(vm.photos.map { vm.file(it) }, idx) { viewerIndex = null } }
-    editPart?.let { p ->
+    vm.editPart?.let { p ->
         val exists = vm.parts.any { it.id == p.id }
-        PartDialog(
+        val mine = vm.photosOf(p.id)
+        androidx.compose.runtime.key(p.id) { PartDialog(
             initial = p,
             currency = cur,
             places = vm.places,
@@ -742,10 +799,24 @@ fun RecordEditScreen(
             brandSuggestions = vm.brandSuggestions(),
             history = { vm.partPriceHistory(it) },
             warranty = { vm.warrantyFor(it) },
-            onSave = { vm.savePart(it); editPart = null },
-            onDelete = if (exists) ({ vm.removePart(p); editPart = null }) else null,
-            onDismiss = { editPart = null },
-        )
+            purchase = vm.many,
+            photos = {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    mine.forEachIndexed { i, ph -> PhotoThumb(vm.file(ph), 64.dp, onClick = { view(mine, i) }, onRemove = { removePhoto = ph }) }
+                    PhotoAdd("Фото детали", 64.dp, onCamera = { shoot(p.id) }, onGallery = { pickPhotos(p.id) })
+                }
+            },
+            onSave = { vm.savePart(it); vm.closePart() },
+            onMore = if (exists || !vm.many) null else ({ vm.savePart(it); vm.addMore() }),
+            onDelete = if (exists) ({ vm.deletePart(p); vm.closePart() }) else null,
+            onDismiss = { vm.closePart() },
+        ) }
+    }
+    // просмотр фото — после окна детали, чтобы открывался поверх него
+    viewer?.let { (ids, at) ->
+        val list = ids.mapNotNull { i -> vm.photos.firstOrNull { it.id == i } }
+        if (list.isEmpty()) viewer = null
+        else PhotoViewerDialog(list.map { vm.file(it) }, at, action = if (vm.parts.isEmpty()) null else ({ page -> list.getOrNull(page)?.let { ph -> PhotoOwner(ph, vm.parts + listOfNotNull(vm.editPart?.takeIf { e -> vm.parts.none { it.id == e.id } })) { vm.givePhoto(ph, it) } } })) { viewer = null }
     }
     editCode?.let { c ->
         CodeDialog(
@@ -1088,8 +1159,10 @@ private fun CodeDialog(
 }
 
 @Composable
-private fun PartRow(p: Part, currency: String, draft: Boolean, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp)) {
+private fun PartRow(p: Part, currency: String, draft: Boolean, photos: List<java.io.File>, onPhoto: () -> Unit, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    photos.firstOrNull()?.let { PhotoThumb(it, 46.dp, Modifier.padding(end = 10.dp), onClick = onPhoto) }
+    Column(Modifier.weight(1f)) {
         Row {
             Text(p.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             val price = p.price
@@ -1110,6 +1183,60 @@ private fun PartRow(p: Part, currency: String, draft: Boolean, onClick: () -> Un
             )
         }
     }
+    }
+}
+
+/** Камера или галерея: пунктирный квадрат с фотоаппаратом. */
+@Composable
+private fun PhotoAdd(label: String, size: androidx.compose.ui.unit.Dp, onCamera: () -> Unit, onGallery: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        val line = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+        Box(
+            Modifier.size(size).clip(RoundedCornerShape(12.dp)).clickable { menu = true }.semantics { contentDescription = label }
+                .drawBehind {
+                    drawRoundRect(
+                        line, cornerRadius = androidx.compose.ui.geometry.CornerRadius(12.dp.toPx()),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))),
+                    )
+                },
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Filled.CameraAlt, null, Modifier.size(size / 2.6f), tint = MaterialTheme.colorScheme.primary) }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text("Камера") }, leadingIcon = { Icon(Icons.Filled.CameraAlt, null) }, onClick = { menu = false; onCamera() })
+            DropdownMenuItem(text = { Text("Галерея") }, leadingIcon = { Icon(Icons.Filled.PhotoLibrary, null) }, onClick = { menu = false; onGallery() })
+        }
+    }
+}
+
+/** Слева в списке: первое фото детали и сколько их; нет фото — кнопка добавить. */
+@Composable
+private fun PartThumb(files: List<java.io.File>, name: String, onOpen: () -> Unit, onCamera: () -> Unit, onGallery: () -> Unit) {
+    if (files.isEmpty()) return PhotoAdd("Добавить фото: $name", 46.dp, onCamera, onGallery)
+    Box {
+        PhotoThumb(files.first(), 46.dp, onClick = onOpen, label = "Фото: $name")
+        if (files.size > 1) Text(
+            "${files.size}", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(2.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primary).padding(horizontal = 6.dp, vertical = 1.dp),
+        )
+    }
+}
+
+/** «Чьё это фото?» — под снимком: отнести к другой детали или к чеку. */
+@Composable
+private fun PhotoOwner(p: com.avtojournal.data.Photo, parts: List<Part>, onPick: (String) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    val owner = parts.firstOrNull { it.id == p.partId }?.name?.ifBlank { "эта деталь" } ?: "чек и общие"
+    Box {
+        Text(
+            "Чьё это фото: $owner ▾", color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(androidx.compose.ui.graphics.Color(0xCC1E293B)).clickable { menu = true }.padding(horizontal = 16.dp, vertical = 12.dp),
+        )
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            parts.filter { it.name.isNotBlank() }.forEach { q -> DropdownMenuItem(text = { Text(q.name) }, onClick = { menu = false; onPick(q.id) }) }
+            DropdownMenuItem(text = { Text("Чек и общие фото") }, onClick = { menu = false; onPick("") })
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1123,25 +1250,30 @@ private fun PartDialog(
     brandSuggestions: List<String>,
     history: (String) -> List<PartWithRecord>,
     warranty: (String) -> PartWithRecord?,
+    /** Покупка списком: магазин общий, в окне его нет. */
+    purchase: Boolean,
+    photos: @Composable () -> Unit,
     onSave: (Part) -> Unit,
+    /** «Готово и ещё одну»; null — кнопки нет. */
+    onMore: ((Part) -> Unit)?,
     onDelete: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
-    var name by remember { mutableStateOf(initial.name) }
-    var brand by remember { mutableStateOf(initial.brand) }
-    var number by remember { mutableStateOf(initial.partNumber) }
-    var shop by remember { mutableStateOf(initial.shop) }
-    var price by remember { mutableStateOf(initial.price?.asInput().orEmpty()) }
-    var qty by remember { mutableStateOf(initial.quantity?.asInput().orEmpty()) }
-    var hasWarranty by remember { mutableStateOf(initial.warrantyUntil != null) }
-    var warrantyDate by remember { mutableStateOf(initial.warrantyUntil ?: (now() + 365L * 24 * 3600 * 1000)) }
-    var notes by remember { mutableStateOf(initial.notes) }
+    var name by rememberSaveable { mutableStateOf(initial.name) }
+    var brand by rememberSaveable { mutableStateOf(initial.brand) }
+    var number by rememberSaveable { mutableStateOf(initial.partNumber) }
+    var shop by rememberSaveable { mutableStateOf(initial.shop) }
+    var price by rememberSaveable { mutableStateOf(initial.price?.asInput().orEmpty()) }
+    var qty by rememberSaveable { mutableStateOf(initial.quantity?.asInput().orEmpty()) }
+    var hasWarranty by rememberSaveable { mutableStateOf(initial.warrantyUntil != null) }
+    var warrantyDate by rememberSaveable { mutableStateOf(initial.warrantyUntil ?: (now() + 365L * 24 * 3600 * 1000)) }
+    var notes by rememberSaveable { mutableStateOf(initial.notes) }
     var askDelete by remember { mutableStateOf(false) }
     val dec = KeyboardOptions(keyboardType = KeyboardType.Decimal)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (onDelete == null) "Запчасть" else "Изменить запчасть") },
+        title = { Text(if (purchase) "Деталь" else if (onDelete == null) "Запчасть" else "Изменить запчасть") },
         text = {
             // отступ сверху — чтобы подпись первого поля не обрезалась
             Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1197,25 +1329,26 @@ private fun PartDialog(
                         )
                     }
                 }
+                val priceField: @Composable (Modifier) -> Unit = { m ->
+                    OutlinedTextField(price, { price = it.decimalInput() }, label = { Text("Цена за всё") }, suffix = { Text(currency) }, singleLine = true, keyboardOptions = dec, modifier = m)
+                }
+                val qtyField: @Composable (Modifier) -> Unit = { m ->
+                    OutlinedTextField(
+                        qty, { qty = it.decimalInput() }, label = { Text("Сколько") }, suffix = { Text(com.avtojournal.data.PartUnits.of(name)) },
+                        singleLine = true, keyboardOptions = dec, modifier = m,
+                    )
+                }
+                // крупный шрифт: подписи не помещаются рядом
+                if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f) { priceField(Modifier); qtyField(Modifier) }
+                else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { priceField(Modifier.weight(1.2f)); qtyField(Modifier.weight(1f)) }
                 OutlinedTextField(brand, { brand = it }, label = { Text("Производитель") }, singleLine = true)
                 SuggestionList(brand, brandSuggestions) { brand = it }
                 OutlinedTextField(number, { number = it }, label = { Text("Артикул") }, singleLine = true)
-                PlaceField(
+                if (!purchase) PlaceField(
                     label = "Магазин", value = shop, kind = PlaceKind.SHOP, places = places, usage = usage,
                     onChange = { shop = it },
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        price, { price = it.decimalInput() },
-                        label = { Text("Цена") }, suffix = { Text(currency) }, singleLine = true, keyboardOptions = dec,
-                        modifier = Modifier.weight(1f),
-                    )
-                    OutlinedTextField(
-                        qty, { qty = it.decimalInput() },
-                        label = { Text("Кол-во") }, singleLine = true, keyboardOptions = dec,
-                        modifier = Modifier.weight(0.6f),
-                    )
-                }
+                photos()
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { hasWarranty = !hasWarranty }) {
                     Checkbox(hasWarranty, { hasWarranty = it })
                     Text("Есть гарантия")
@@ -1231,20 +1364,18 @@ private fun PartDialog(
             }
         },
         confirmButton = {
-            TextButton(enabled = name.isNotBlank(), onClick = {
-                onSave(
-                    initial.copy(
+            val part = { initial.copy(
                         name = name.trim(), brand = brand.trim(), partNumber = number.trim(), shop = shop.trim(),
                         price = parseDouble(price), quantity = parseDouble(qty),
                         warrantyUntil = if (hasWarranty) warrantyDate else null,
                         notes = notes.trim(),
-                    )
-                )
-            }) { Text("Готово") }
+                    ) }
+            TextButton(enabled = name.isNotBlank(), onClick = { onSave(part()) }) { Text("Готово") }
+            if (onMore != null) TextButton(enabled = name.isNotBlank(), onClick = { onMore(part()) }) { Text("Готово и ещё одну") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
     )
     if (askDelete && onDelete != null) {
-        ConfirmDialog(title = "Удалить запчасть?", text = "«$name» будет убрана из записи.", onConfirm = onDelete, onDismiss = { askDelete = false })
+        ConfirmDialog(title = "Удалить запчасть?", text = "«$name» и её фото будут убраны из записи.", onConfirm = onDelete, onDismiss = { askDelete = false })
     }
 }

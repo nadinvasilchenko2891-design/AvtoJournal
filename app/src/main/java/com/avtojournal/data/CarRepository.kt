@@ -450,7 +450,7 @@ class CarRepository(
             ensurePlace(item.shop, PlaceKind.SHOP)
             if (boughtFrom != null) { garageDao.deleteEntry(boughtFrom); tomb(TombKind.GARAGE, listOf(boughtFrom)) }
         }
-        (old?.photoFiles().orEmpty() - item.photoFiles().toSet()).forEach(photos::delete)
+        (old?.allFiles().orEmpty() - item.allFiles().toSet()).forEach(photos::delete)
     }
 
     /**
@@ -497,7 +497,7 @@ class CarRepository(
             tomb(TombKind.STOCK_OUT, outs.map { it.id })
             tomb(TombKind.STOCK, listOf(id))
         }
-        item.photoFiles().forEach(photos::delete)
+        item.allFiles().forEach(photos::delete)
     }
 
     suspend fun saveStockOut(o: StockOut) = garageDao.upsertOuts(listOf(o.copy(updatedAt = now())))
@@ -594,7 +594,7 @@ class CarRepository(
         photoDao.getAll().forEach { used += it.fileName }
         documentPhotoDao.getAll().forEach { used += it.fileName }
         vehicleDao.getAll().forEach { v -> v.photoFile?.let { used += it } }
-        garageDao.getItems().forEach { i -> used += i.photoFiles() }
+        garageDao.getItems().forEach { i -> used += i.allFiles() }
         photos.allFileNames().filter { it !in used }.forEach(photos::delete)
         photos.clearCameraCache()
         files?.let { fs ->

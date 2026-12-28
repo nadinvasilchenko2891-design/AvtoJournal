@@ -157,6 +157,9 @@ data class Photo(
     /** Имя файла внутри папки фото приложения. */
     val fileName: String,
     val createdAt: Long = now(),
+    // ---- v12 ----
+    /** Чьё фото: id запчасти этой записи. Пусто (или запчасти уже нет) — чек и общие фото. */
+    val partId: String = "",
 )
 
 @Serializable

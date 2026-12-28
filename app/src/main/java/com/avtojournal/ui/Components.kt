@@ -77,11 +77,12 @@ fun PhotoThumb(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     onRemove: (() -> Unit)? = null,
+    label: String? = null,
 ) {
     Box(modifier.size(size)) {
         AsyncImage(
             model = file,
-            contentDescription = null,
+            contentDescription = label,
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxSize()
@@ -109,7 +110,7 @@ fun PhotoThumb(
 /** Полноэкранный просмотр фото: листание, двойной тап — увеличение, перетаскивание при увеличении. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun PhotoViewerDialog(files: List<File>, startIndex: Int, onDismiss: () -> Unit) {
+fun PhotoViewerDialog(files: List<File>, startIndex: Int, action: (@Composable (page: Int) -> Unit)? = null, onDismiss: () -> Unit) {
     if (files.isEmpty()) return
     Dialog(
         onDismissRequest = onDismiss,
@@ -163,6 +164,7 @@ fun PhotoViewerDialog(files: List<File>, startIndex: Int, onDismiss: () -> Unit)
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
+            if (action != null) Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp)) { action(pager.currentPage) }
         }
     }
 }
