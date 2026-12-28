@@ -498,6 +498,14 @@ fun StockItemScreen(
         if (pics.isNotEmpty()) FlowRow(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             pics.forEachIndexed { n, f -> PhotoThumb(c.photos.file(f), 100.dp, onClick = { photo = n }) }
         }
+        val bills = i.receiptFiles()
+        if (bills.isNotEmpty()) {
+            SectionTitle("Чек")
+            Text("Копия — пригодится для возврата или гарантии.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(Modifier.padding(top = 6.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                bills.forEachIndexed { n, f -> PhotoThumb(c.photos.file(f), 72.dp, onClick = { photo = pics.size + n }) }
+            }
+        }
         Group {
             val rows = listOf(
                 "Лежит" to if (left > 0) qtyText(left, i.unit) + (if (left < i.quantity) " из ${qtyText(i.quantity, i.unit)}" else "") else "ничего не осталось",
@@ -584,7 +592,7 @@ fun StockItemScreen(
         text = "«${i.name}» исчезнет со склада и из трат гаража." + if (g.usesOf(i.id).isNotEmpty()) " В записях машин запчасть останется." else " Если она просто не подошла — выберите «Возврата нет».",
         onConfirm = { askDelete = false; scope.launch { c.repository.deleteStock(i.id) } }, onDismiss = { askDelete = false },
     )
-    photo?.let { n -> com.avtojournal.ui.PhotoViewerDialog(i.photoFiles().map { c.photos.file(it) }, n) { photo = null } }
+    photo?.let { n -> com.avtojournal.ui.PhotoViewerDialog((i.photoFiles() + i.receiptFiles()).map { c.photos.file(it) }, n) { photo = null } }
 }
 
 /** На какую машину и сколько; дальше — обычная запись «Ремонт» с этой деталью, мастером и пробегом. */

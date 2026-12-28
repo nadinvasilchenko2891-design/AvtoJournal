@@ -1,5 +1,7 @@
 package com.avtojournal.ui.record
 
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Inventory2
 import com.avtojournal.ui.kit.softCard
@@ -81,6 +83,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -145,10 +148,11 @@ fun RecordEditScreen(
     onRepeat: (String) -> Unit,
     onTank: () -> Unit = {},
     onStock: (String) -> Unit = {},
+    toGarage: Boolean = false,
 ) {
     val container = LocalAppContainer.current
     val ctx = LocalContext.current
-    val vm = appViewModel { RecordEditViewModel(it.repository, it.photos, it.files, it.settings, vehicleId, recordId, copyFromId, initialType, fromStock) }
+    val vm = appViewModel { RecordEditViewModel(it.repository, it.photos, it.files, it.settings, vehicleId, recordId, copyFromId, initialType, fromStock, toGarage) }
     val buzz = com.avtojournal.ui.kit.rememberSavedBuzz()
     val f = vm.form
     val main = container.settings.currency.value
@@ -196,12 +200,17 @@ fun RecordEditScreen(
     var issues by remember { mutableStateOf<List<com.avtojournal.data.CheckIssue>>(emptyList()) }
     var report by remember { mutableStateOf<com.avtojournal.data.FillReport?>(null) }
 
+    var sentToGarage by remember { mutableStateOf(0) }
     fun finish(r: com.avtojournal.data.FillReport?) {
         buzz()
+        if (sentToGarage > 0) android.widget.Toast.makeText(ctx, "Лежит на складе гаража", android.widget.Toast.LENGTH_SHORT).show()
         if (r != null) report = r else onDone()
     }
 
     fun trySave() {
+        // уходит всё, а файл хранить на складе негде — объясняем, а не теряем молча
+        if (vm.toGarage > 0 && vm.toCar == 0 && vm.attachments.isNotEmpty()) { askStock = true; return }
+        sentToGarage = vm.toGarage
         val found = vm.checks()
         if (found.isEmpty()) vm.save(::finish) else issues = found
     }
@@ -227,7 +236,10 @@ fun RecordEditScreen(
                 },
             )
         },
-        bottomBar = { com.avtojournal.ui.SaveBar("Сохранить запись", vm.canSave) { trySave() } },
+        bottomBar = { com.avtojournal.ui.SaveBar(
+            when { vm.toGarage == 0 -> "Сохранить запись"; vm.toCar == 0 -> "Сохранить в гараж"; else -> "Сохранить: машина ${vm.toCar}, гараж ${vm.toGarage}" },
+            vm.canSave,
+        ) { trySave() } },
     ) { padding ->
         if (!vm.loaded) return@Scaffold
         val isFuel = f.type == RecordType.FUEL
@@ -596,6 +608,24 @@ fun RecordEditScreen(
                 }
 
                 // ---------- Запчасти и итог ----------
+                // ---------- Куда детали (V40) ----------
+                if (vm.many || (vm.simple && vm.isNew && vm.startInGarage)) {
+                    DestPicker(vm.dest, if (vm.many) Dest.entries else listOf(Dest.CAR, Dest.GARAGE)) { vm.chooseDest(it) }
+                    if (vm.toGarage > 0) {
+                        OutlinedTextField(vm.stockPlace, { vm.stockPlace = it }, label = { Text("Где лежит") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+                        Row(Modifier.fillMaxWidth().clickable { vm.returnUntil = if (vm.returnUntil == null) f.date + 14 * com.avtojournal.data.DAY_MS else null }, verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(vm.returnUntil != null, { on -> vm.returnUntil = if (on) f.date + 14 * com.avtojournal.data.DAY_MS else null })
+                            Text("Можно вернуть в магазин")
+                        }
+                        vm.returnUntil?.let { DateTimeRow(it, { d -> vm.returnUntil = d }, showTime = false) }
+                        if (!vm.isNew) Text(
+                            if (vm.toCar == 0) "Покупка уйдёт из Журнала: ${Fmt.money(vm.garageSum, cur)} станут тратой гаража. Общая сумма не изменится."
+                            else "В гараж уйдёт ${Fmt.money(vm.garageSum, cur)}, в записи останется ${Fmt.money(vm.total - vm.garageSum, cur)}. Общая сумма не изменится.",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 14.dp, vertical = 11.dp),
+                        )
+                    }
+                }
                 // ---------- Покупка: список деталей (V40) ----------
                 if (vm.simple) OutlinedButton(onClick = { vm.addMore() }, enabled = f.title.isNotBlank(), modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) { Text("+ Ещё деталь") }
                 if (vm.many) {
@@ -611,6 +641,7 @@ fun RecordEditScreen(
                                     }
                                     val line = listOf(p.quantity?.let { "${Fmt.decimal(it)} ${com.avtojournal.data.PartUnits.of(p.name)}" }.orEmpty(), p.brand, p.partNumber).filter { it.isNotBlank() }.joinToString(" · ")
                                     if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (vm.dest == Dest.MIX) PlaceChip(p.name, vm.inGarage(p.id)) { vm.togglePart(p.id) }
                                 }
                             }
                             androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -756,12 +787,13 @@ fun RecordEditScreen(
     report?.let { r -> FillReportDialog(r, main, unit) { report = null; onDone() } }
     if (askStock) {
         val files = vm.attachments.isNotEmpty()
+        val byButton = vm.toGarage > 0
         AlertDialog(
             onDismissRequest = { askStock = false },
             title = { Text(if (files) "Сначала уберите файл" else "Убрать «${f.title.ifBlank { "деталь" }}» на склад?") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (files) Text("К покупке прикреплён файл, а на складе хранятся только фото. Уберите файл из записи или оставьте покупку в Журнале.")
+                    if (files) Text("К покупке прикреплён файл, а на складе хранятся только фото. Уберите файл из записи или оставьте ${if (byButton) "хотя бы одну деталь на машине" else "покупку в Журнале"}.")
                     else {
                         val pics = when (vm.photos.size) { 0 -> ""; 1 -> " и фото"; else -> " и все ${vm.photos.size} фото" }
                         StockPoint("Деталь, цена, магазин, дата$pics переедут в гараж.")
@@ -1183,6 +1215,49 @@ private fun PartRow(p: Part, currency: String, draft: Boolean, photos: List<java
             )
         }
     }
+    }
+}
+
+/** Переключатель «Куда детали»; при крупном шрифте три кнопки в ряд не помещаются — обычными чипами. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DestPicker(value: Dest, options: List<Dest>, onPick: (Dest) -> Unit) {
+    Text(
+        if (options.size > 2) "Куда детали" else "Куда деталь", style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 6.dp),
+    )
+    if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        options.forEach { d -> FilterChip(selected = d == value, onClick = { onPick(d) }, label = { Text(d.title) }) }
+    } else Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(4.dp)) {
+        options.forEach { d ->
+            val on = d == value
+            Box(
+                Modifier.weight(1f).clip(RoundedCornerShape(11.dp)).background(if (on) MaterialTheme.colorScheme.surfaceContainer else androidx.compose.ui.graphics.Color.Transparent)
+                    .clickable { onPick(d) }.semantics { selected = on }.padding(vertical = 11.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    d.title, maxLines = 1, style = MaterialTheme.typography.bodyMedium, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                    color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/** У детали в списке: «На машину» / «В гараж», нажатие меняет одно на другое. */
+@Composable
+private fun PlaceChip(name: String, garage: Boolean, onClick: () -> Unit) {
+    val bg = if (garage) com.avtojournal.ui.StatusColors.bg(com.avtojournal.data.Health.SOON) else MaterialTheme.colorScheme.primaryContainer
+    val fg = if (garage) com.avtojournal.ui.StatusColors.fg(com.avtojournal.data.Health.SOON) else MaterialTheme.colorScheme.onPrimaryContainer
+    Row(
+        Modifier.padding(top = 6.dp).clip(RoundedCornerShape(12.dp)).background(bg).clickable(onClick = onClick)
+            .semantics { contentDescription = "Куда: $name" }.padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(if (garage) Icons.Filled.Inventory2 else Icons.Filled.DirectionsCar, null, Modifier.size(17.dp), tint = fg)
+        Text(if (garage) "В гараж" else "На машину", color = fg, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 6.dp))
+        Icon(Icons.Filled.SwapHoriz, null, Modifier.size(17.dp), tint = fg)
     }
 }
 

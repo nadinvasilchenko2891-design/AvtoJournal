@@ -802,9 +802,11 @@ class UiFlowTest {
             waitDb("покупка на машину") { records().any { it.type == com.avtojournal.data.RecordType.PARTS && it.cost == 640.0 } }
             // 4) в гараж, на склад — и обратно к машине
             openAdd("на машину, в гараж или общий расход"); click("В гараж, на склад")
-            type("Что купили *", "Фильтр салона"); type("Цена за всё", "380")
-            click("Положить на склад")
-            waitDb("деталь на складе") { snap().items.singleOrNull()?.price == 380.0 }
+            waitFor("Куда деталь")
+            type("Что купили", "Фильтр салона"); type("Цена за всё", "380"); type("Где лежит", "Полка 2")
+            screen("purchase_garage")
+            click("Сохранить в гараж")
+            waitDb("деталь на складе") { snap().items.singleOrNull()?.let { it.price == 380.0 && it.location == "Полка 2" } == true && records().none { it.title == "Фильтр салона" } }
             waitFor("Новая запись")
             // 5) общий расход
             openAdd("на машину, в гараж или общий расход"); click("Общий расход")
@@ -858,7 +860,7 @@ class UiFlowTest {
             type("Название *", "Свечи зажигания"); type("Цена за всё", "900"); type("Сколько", "4")
             clickDesc("Фото детали"); click("Галерея"); idle(1500)
             screen("purchase_list_dialog")
-            click("Готово"); waitFor("Итого"); waitFor("2 750", substring = true)
+            click("Готово"); waitFor("Итого"); waitFor(com.avtojournal.ui.Fmt.money(2750.0, "").trim(), substring = true)
             // чек — ко всей покупке
             click("Фото или файл", substring = true); click("Галерея"); idle(1500)
             screen("purchase_list")
@@ -872,20 +874,33 @@ class UiFlowTest {
         org.junit.Assert.assertEquals("Фильтр масляный, масло 5W-30, свечи зажигания", r.title)
         org.junit.Assert.assertEquals(2750.0, r.cost, 0.01)
         org.junit.Assert.assertEquals(listOf(1, 0, 1, 1), listOf(photosOf(parts["Фильтр масляный"]!!.id), photosOf(parts["Масло 5W-30"]!!.id), photosOf(parts["Свечи зажигания"]!!.id), photosOf("")))
-        // открыли снова — тот же список; фото чека отнесли к маслу
+        // открыли снова — тот же список
         tab("Журнал"); click(r.title); waitFor("Итого"); waitFor("Чек и общие фото")
         rule.onAllNodes(hasText("Работа")).assertCountEquals(0)
+        // «По-разному»: свечи — в гараж, остальное на машине
+        fun snap() = bg { repo.observeGarage().first() }
+        click("По-разному"); clickDesc("Куда: Свечи зажигания"); waitFor("В гараж уйдёт", substring = true)
+        screen("purchase_mix")
+        click("Сохранить: машина 2, гараж 1")
+        waitFor("Фильтр масляный, масло 5W-30")
+        val candles = snap().items.single()
+        org.junit.Assert.assertEquals("Свечи зажигания", candles.name)
+        org.junit.Assert.assertEquals("своё фото и чек", listOf(1, 1), listOf(candles.photoFiles().size, candles.receiptFiles().size))
+        org.junit.Assert.assertEquals(listOf(1850.0, 900.0), listOf(rec()!!.cost, snap().spent(0)))
+        click("Фильтр масляный, масло 5W-30"); waitFor("Итого")
+        // фото чека отнесли к маслу, масло удалили — фото ушло вместе с ним; деталь одна — снова простая форма
         clickDesc("Открыть фото 1")
         click("Чьё это фото: чек и общие ▾"); idle(500)
         // «Масло» есть и в списке под снимком — нужен пункт меню, он выше всех
         (hasText("Масло 5W-30") and hasClickAction()).let { m -> rule.onAllNodes(m)[rule.onAllNodes(m).fetchSemanticsNodes().size - 1].performClick() }; waitFor("Чьё это фото: Масло 5W-30 ▾")
         clickDesc("Закрыть")
-        // удалили деталь — и её фото; сумма и название пересчитались
-        click("Свечи зажигания"); click("Удалить запчасть"); waitFor("Удалить запчасть?"); rule.onNode(hasText("Удалить") and hasClickAction()).performClick()
-        waitFor("1 850", substring = true)
-        save(); waitFor("Фильтр масляный, масло 5W-30")
-        org.junit.Assert.assertEquals(1850.0, rec()!!.cost, 0.01)
-        org.junit.Assert.assertEquals(listOf(1, 1, 0), listOf(photosOf(parts["Фильтр масляный"]!!.id), photosOf(parts["Масло 5W-30"]!!.id), photosOf("")))
+        click("Масло 5W-30"); click("Удалить запчасть"); waitFor("Удалить запчасть?"); rule.onNode(hasText("Удалить") and hasClickAction()).performClick()
+        waitFor("Производитель"); waitFor("Ещё не поставили?")
+        save(); waitFor("Фильтр масляный")
+        val t = System.currentTimeMillis() + 15_000
+        while (rec()!!.cost != 350.0) { check(System.currentTimeMillis() < t) { "Сумма ${rec()!!.cost}" }; rule.waitForIdle(); Thread.sleep(200) }
+        org.junit.Assert.assertEquals("Фильтр масляный", rec()!!.title)
+        org.junit.Assert.assertEquals(listOf(1, 0), listOf(photosOf(parts["Фильтр масляный"]!!.id), photosOf("")))
     }
 
     /** V39: купленная, но не поставленная деталь — из Журнала на склад гаража; фото, цена и пробег целы, сумма та же. */

@@ -72,6 +72,9 @@ data class RecordForm(
 /** Простая покупка (V39): всё о детали, кроме названия, цены и магазина — они в [RecordForm]. */
 data class BuyForm(val qty: String = "1", val brand: String = "", val number: String = "", val warrantyUntil: Long? = null)
 
+/** Куда детали покупки (V40). */
+enum class Dest(val title: String) { CAR("На машину"), GARAGE("В гараж"), MIX("По-разному") }
+
 class RecordEditViewModel(
     private val repo: CarRepository,
     private val photoStorage: PhotoStorage,
@@ -83,6 +86,8 @@ class RecordEditViewModel(
     private val initialType: String? = null,
     /** Поставить со склада: «id:сколько». */
     private val fromStock: String? = null,
+    /** «＋» → Покупка → «В гараж, на склад». */
+    val startInGarage: Boolean = false,
 ) : ViewModel() {
     var form by mutableStateOf(RecordForm())
     var loaded by mutableStateOf(false)
@@ -350,6 +355,8 @@ class RecordEditViewModel(
             form = form.copy(title = parts.firstOrNull()?.name.orEmpty())
             many = false
             choosePurchaseForm()
+            // в простой форме переключателя может не быть — невидимого «в гараж» не оставляем
+            if (simple && dest != Dest.CAR) dest = if (startInGarage && isNew) Dest.GARAGE else Dest.CAR
         }
     }
 
@@ -382,8 +389,28 @@ class RecordEditViewModel(
 
     private fun finalTitle() = if (many && titleAuto) com.avtojournal.data.Purchase.title(parts.map { it.name }) else form.title.trim()
 
+    // ---------- куда детали: на машину, в гараж или по-разному (V40) ----------
+    var dest by mutableStateOf(if (startInGarage) Dest.GARAGE else Dest.CAR)
+        private set
+    private var mixed by mutableStateOf<Set<String>>(emptySet())
+    /** «Где лежит» и «можно вернуть» — для всех деталей, что уходят в гараж. */
+    var stockPlace by mutableStateOf("")
+    var returnUntil by mutableStateOf<Long?>(null)
+
+    fun chooseDest(d: Dest) {
+        if (d == Dest.MIX && dest != Dest.MIX) mixed = if (dest == Dest.GARAGE) parts.map { it.id }.toSet() else emptySet()
+        dest = d
+    }
+    fun togglePart(id: String) { mixed = if (id in mixed) mixed - id else mixed + id }
+    fun inGarage(partId: String): Boolean = many && (dest == Dest.GARAGE || dest == Dest.MIX && partId in mixed)
+
+    /** Сколько деталей уйдёт в гараж при сохранении. */
+    val toGarage: Int get() = if (many) parts.count { inGarage(it.id) } else if (simple && dest == Dest.GARAGE) 1 else 0
+    val toCar: Int get() = (if (simple) 1 else parts.size) - toGarage
+    val garageSum: Double get() = if (simple) total else parts.filter { inGarage(it.id) }.sumOf { it.price ?: 0.0 }
+
     /** «Ещё не поставили?» — есть что убрать на склад: сохранённая покупка одной детали. */
-    val canStock: Boolean get() = original?.type == RecordType.PARTS && form.type == RecordType.PARTS &&
+    val canStock: Boolean get() = original?.type == RecordType.PARTS && form.type == RecordType.PARTS && !many &&
         (simple || (parts.size == 1 && parts[0].stockId.isBlank() && doneItems.isEmpty() && (parseDouble(form.amount) ?: 0.0) == 0.0))
 
     /** Сохранить, что вписано, и убрать деталь на склад; [onDone] — id детали. */
@@ -616,7 +643,12 @@ class RecordEditViewModel(
     fun save(onDone: (FillReport?) -> Unit) = viewModelScope.launch {
         if (saving) return@launch
         saving = true
-        onDone(persist())
+        val away = toGarage > 0
+        val picked = parts.filter { inGarage(it.id) }.map { it.id }.toSet()
+        val report = persist()
+        if (away) repo.partsToStock(id, if (picked.isEmpty()) repo.getParts(id).map { it.id }.toSet() else picked, stockPlace, returnUntil)
+        // переход между экранами — только в главном потоке (CLAUDE.md)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) { onDone(report) }
     }
 
     private suspend fun persist(): FillReport? {

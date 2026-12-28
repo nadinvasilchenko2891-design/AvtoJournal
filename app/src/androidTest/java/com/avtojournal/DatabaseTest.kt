@@ -665,6 +665,49 @@ class DatabaseTest {
         a.close(); b.close()
     }
 
+    /** V40: часть деталей в гараж — свои фото и копия чека едут с деталью, сумма и название записи пересчитаны. */
+    @Test
+    fun partsToStock_partly() = runBlocking {
+        val files = AttachmentStorage(ctx, "files_parts_test")
+        val ph = PhotoStorage(ctx, "photos_parts_test"); ph.deleteAllFiles()
+        val a = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).build()
+        val repo = CarRepository(a, ph, files)
+        fun part(id: String, name: String, price: Double) = com.avtojournal.data.Part(id = id, recordId = "r", name = name, price = price, quantity = 1.0, shop = "АТЛ")
+        suspend fun total() = repo.getRecords("veh").sumOf { it.cost } + repo.observeGarage().first().spent(0)
+        repo.saveVehicle(Vehicle(id = "veh", name = "BMW"))
+        val names = listOf("Фильтр", "Масло", "Свечи")
+        val rec = CarRecord(id = "r", vehicleId = "veh", type = RecordType.PARTS, title = com.avtojournal.data.Purchase.title(names), date = 5000, odometer = 1000, cost = 2750.0, laborCost = 0.0, place = "АТЛ")
+        val pics = listOf("f", "s", "").mapIndexed { i, o -> ph.file("w$i.jpg").writeBytes(byteArrayOf(i.toByte())); Photo(id = "w$i", recordId = "r", fileName = "w$i.jpg", createdAt = i.toLong(), partId = o) }
+        repo.saveRecord(rec, pics, emptyList(), listOf(part("f", "Фильтр", 350.0), part("o", "Масло", 1500.0), part("s", "Свечи", 900.0)), emptyList())
+
+        val s = repo.partsToStock("r", setOf("s"), "Полка 2", 99L).single()
+        assertEquals(listOf<Any?>("Свечи", 900.0, "АТЛ", "Полка 2", 99L), listOf(s.name, s.price, s.shop, s.location, s.returnUntil))
+        assertEquals(listOf(1), s.photoFiles().map { ph.file(it).readBytes()[0].toInt() })
+        assertEquals("копия чека", listOf(2), s.receiptFiles().map { ph.file(it).readBytes()[0].toInt() })
+        val left = repo.getRecord("r")!!
+        assertEquals("Фильтр, масло", left.title)
+        assertEquals(1850.0, left.cost, 0.0)
+        assertEquals(setOf("w0", "w2"), repo.getPhotos("r").map { it.id }.toSet())
+        assertEquals("файлы: фильтр, чек, свечи и копия чека", 4, ph.allFileNames().size)
+        assertEquals(2750.0, total(), 0.0)
+        repo.cleanupOrphanPhotos()
+        assertEquals("копия чека — не мусор", 4, ph.allFileNames().size)
+
+        // остальное — тоже в гараж: запись уходит, пробег остаётся
+        assertEquals(2, repo.partsToStock("r", setOf("f", "o")).size)
+        assertNull(repo.getRecord("r"))
+        assertEquals(1000, repo.getReadings("veh").single().odometer)
+        assertEquals(2750.0, total(), 0.0)
+        // копия и обратно: чек на месте
+        val zip = ByteArrayOutputStream().also { BackupManager(ctx, a, ph, files).export(it) }.toByteArray()
+        val pb = PhotoStorage(ctx, "photos_parts_b"); pb.deleteAllFiles()
+        val b = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).build()
+        BackupManager(ctx, b, pb, files).import(ByteArrayInputStream(zip), ImportMode.REPLACE)
+        assertEquals(a.garageDao().getItems().toSet(), b.garageDao().getItems().toSet())
+        b.garageDao().getItems().flatMap { it.allFiles() }.forEach { assertTrue(it, pb.file(it).exists()) }
+        a.close(); b.close()
+    }
+
     // ===================== PDF и CSV =====================
 
     @Test
