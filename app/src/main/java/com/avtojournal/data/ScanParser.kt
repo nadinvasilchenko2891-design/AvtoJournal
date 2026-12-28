@@ -25,11 +25,13 @@ object ScanParser {
     private val thousands = Regex("""(?<![\d.,])\d{1,3}(?: \d{3})+(?!\d)""")
     private val brokenDecimal = Regex("""(?<=\d)(?: ([.,])|([.,]) )(?=\d{2}(?![\d.,]))""")
     private val number = Regex("""\d+(?:[.,]\d{1,3})?(?!\d)""")
+    /** «ЛІТР» кассовым шрифтом: первая буква читается как угодно — «NITP», «/IITP», «JITP». */
+    private val litersWord = Regex("""^\s{0,3}[^\s\d]{0,3}[IІИH1l][TТ][PРR]""", RegexOption.IGNORE_CASE)
     private val litersMark = Regex("""^\s{0,2}(?:л|n|l|п|лит\p{L}*|літ\p{L}*|lit\p{L}*|ltr)(?![\p{L}\d])""", RegexOption.IGNORE_CASE)
     private val priceMark = Regex("""^\s{0,2}[\p{L}₴]{1,4}\.?\s?/\s?\p{L}{1,2}(?!\p{L})""")
     /** «СУМА», «РАЗОМ», «ВСЬОГО», «ИТОГО», «TOTAL» — и число сразу за словом. */
     private val total = Regex(
-        """(?:[СC][УYV][МM]{1,2}[АA]|[РP][АA][3З][ОO0][МM]|[ВB][СC][ЬbЕE][ОO0]?[ГIr][ОO0]|[ИN][ТT][ОO0][ГIr][ОO0]|TOTAL|SUM)[\s:=.]{0,6}(\d+(?:[.,]\d{1,2})?)(?!\d)""",
+        """(?:[СC][УYVUЧ94][МM]{1,2}[АA]|[РP][АA][3З][ОO0][МM]|[ВB][СC][ЬbЕE][ОO0]?[ГIr][ОO0]|[ИN][ТT][ОO0][ГIr][ОO0]|TOTAL|SUM)[\s:=.]{0,6}(\d+(?:[.,]\d{1,2})?)(?!\d)""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -46,7 +48,7 @@ object ScanParser {
         if (whole.length > 6 || (!decimal && whole.length > 1 && whole[0] == '0')) return@mapNotNull null
         val v = raw.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
         val tail = t.substring(m.range.last + 1, minOf(t.length, m.range.last + 14))
-        Num(v, decimal, litersMark.containsMatchIn(tail), priceMark.containsMatchIn(tail))
+        Num(v, decimal, litersMark.containsMatchIn(tail) || litersWord.containsMatchIn(tail), priceMark.containsMatchIn(tail))
     }.toList()
 
     /** Пробег: целое 3–7 цифр; если знаем последний пробег — ближайшее к нему (не меньше). */
@@ -78,9 +80,12 @@ object ScanParser {
         fun litersPenalty(x: Num) = (if (x.litersMark) -1.0 else 0.0) + (if (x.priceMark) 1.0 else 0.0) + (if (tank != null && tank > 0 && x.v > tank * 1.05) 0.7 else 0.0)
         fun pricePenalty(x: Num) = (if (x.priceMark) -1.0 else 0.0) + (if (x.litersMark && !x.priceMark) 1.0 else 0.0) + (if (last != null) abs(x.v - last) / last else 0.0)
 
+        // старый чек: цена далека от последней, но числа подписаны — верим
+        fun fits(c: Num, b: Num) = c.v in prices || (c.v in 0.8..150.0 && (b.litersMark || c.priceMark))
+
         var best: Triple<Num, Num, Num>? = null
         var bestScore = Double.MAX_VALUE
-        for (c in n) if (c.v in prices) for (b in n) if (b !== c && b.v in 0.5..maxLiters) for (a in n) {
+        for (c in n) for (b in n) if (b !== c && b.v in 0.5..maxLiters && fits(c, b)) for (a in n) {
             if (a === b || a === c || a.v <= c.v) continue
             val err = abs(a.v - b.v * c.v) / a.v
             if (err >= 0.015) continue
@@ -92,8 +97,13 @@ object ScanParser {
             if (score < bestScore) { bestScore = score; best = Triple(a, b, c) }
         }
         best?.let { (a, b, c) ->
-            // скидка: заплачено меньше, чем литры × цена, — верим строке «СУМА»
-            val paid = labelled.filter { it < a.v && it >= a.v * 0.7 }.minOrNull()
+            // скидка: заплачено меньше, чем литры × цена, — верим строке «СУМА» или вычитанию «1676,17 − 35,17 = 1641,00»
+            val paid = labelled.filter { it < a.v && it >= a.v * 0.7 }.minOrNull() ?: afterDiscount(a.v, n)
+            // подписей нет, обе стороны похожи на цену, а от прошлой далеки обе — где литры, не угадываем
+            val marked = b.litersMark || b.priceMark || c.litersMark || c.priceMark
+            if (!marked && last != null && abs(c.v - last) / last > 0.25 && b.v in prices && c.v in 0.5..maxLiters &&
+                litersPenalty(c) + pricePenalty(b) - litersPenalty(b) - pricePenalty(c) < 0.5
+            ) return FuelScan(null, paid ?: a.v, null)
             return FuelScan(b.v, paid ?: a.v, c.v)
         }
 
@@ -114,21 +124,28 @@ object ScanParser {
         return FuelScan(null, null, null)
     }
 
+    /** Сумма минус скидка есть на чеке отдельным числом. Сумма без НДС получается так же — её пропускаем. */
+    private fun afterDiscount(sum: Double, n: List<Num>): Double? = n.filter { x ->
+        x.decimal && x.v < sum && x.v >= sum * 0.7 &&
+            listOf(1.2, 1.19, 1.21, 1.09, 1.07, 1.05).none { abs(sum / x.v - it) < 0.0005 } &&
+            n.any { it.decimal && abs(sum - it.v - x.v) < 0.011 }
+    }.singleOrNull()?.v
+
     /**
      * Когда выдан чек: «27.12.2026 14:36:27». Время не прочиталось — полдень того дня.
-     * Будущее, старше трёх лет или несколько разных дат без времени — null: не уверены.
+     * Будущее, дата без времени старше трёх лет (может быть опечаткой чтения) или несколько разных дат без времени — null: не уверены.
      */
     fun receiptDate(text: String, now: Long = now(), zone: ZoneId = ZoneId.systemDefault()): Long? {
-        fun at(m: MatchResult, h: Int, min: Int): Long? {
+        fun at(m: MatchResult, h: Int, min: Int, years: Int = 3): Long? {
             val (d, mo, y) = m.destructured
             val year = y.toInt().let { if (it < 100) 2000 + it else it }
             val ms = runCatching { LocalDateTime.of(year, mo.toInt(), d.toInt(), h, min) }.getOrNull()?.atZone(zone)?.toInstant()?.toEpochMilli()
-            return ms?.takeIf { it <= now + 5 * 60_000L && it > now - 3 * 366 * DAY_MS }
+            return ms?.takeIf { it <= now + 5 * 60_000L && it > now - years * 366 * DAY_MS }
         }
         val dates = date.findAll(text).toList()
         val exact = dates.mapNotNull { m ->
             val tail = text.substring(m.range.last + 1, minOf(text.length, m.range.last + 16))
-            time.find(tail)?.let { at(m, it.groupValues[1].toInt(), it.groupValues[2].toInt()) }
+            time.find(tail)?.let { at(m, it.groupValues[1].toInt(), it.groupValues[2].toInt(), years = 20) }
         }
         if (exact.isNotEmpty()) return exact.max()
         // время могло уйти в другой столбец; если оно на чеке одно — берём его

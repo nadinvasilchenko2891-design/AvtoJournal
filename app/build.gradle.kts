@@ -14,8 +14,8 @@ android {
         applicationId = "com.avtojournal.app"
         minSdk = 26
         targetSdk = 36 // Google Play с 31.08.2026 берёт только 36+; ставится по-прежнему с Android 8 (minSdk)
-        versionCode = 58
-        versionName = "4.44.1"
+        versionCode = 59
+        versionName = "4.44.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

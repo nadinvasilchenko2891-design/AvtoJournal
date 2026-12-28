@@ -43,6 +43,22 @@ class ScanParserTest {
         assertEquals(4775.0, ScanParser.fuel("50.00 л x 95.50 грн/л 4 775.00\nСУМА без ПДВ 3 979.17\nПДВ 795.83", 90.0).sum!!, 0.001)
     }
 
+    /** Чек 2018 года: «цена × литры», скидка, кассовый шрифт, дата через «/». Номера выдуманы. */
+    @Test
+    fun oldReceipt_priceFirstWithDiscount() {
+        val top = "AЗC 3 MATA3HHOM\nПОЛТАВА, 2 A\nФH 3000111222\nIA 41000111\nПH 410001112223\n4EK N 45729\n6034 TPH3. ПPK 01-04\nKOA YKT3EA:2710194300\nMUSTANG AП-Л-EBP05-B0\n"
+        val low = "ПAB *A 20.00%\nKAPTKA: 777777*****0458\nHAPAXOBAHO: 0 ГPH.\nMAП: +10 010 БOHYCIB\n45729 06/11/18 12:59 ФH:3000111222\n"
+        val amounts = "1676.17-A\n-35.17-A\n273.50\n"
+        for (row in listOf("33.49*   50.05 ЛIТP =", "33,49* 50,05 NITP =", "33.49*\n50.05 /IITP =", "33.49* 50.05 JITP"))
+            for (sum in listOf("СУМА 1641,00 ГРН", "CYMA 1641.00 rPH", "C9MA 1641,00 TPH", "??? 1641,00"))
+                for (t in listOf("$top$row $amounts$sum\n$low", "$top$row\n$sum\n$low$amounts"))
+                    for (last in listOf(null, 33.0, 70.0, 95.5))
+                        assertEquals("last=$last\n$t", FuelScan(50.05, 1641.0, 33.49), ScanParser.fuel(t, last, 50.0))
+        assertEquals(at(2018, 11, 6, 12, 59), ScanParser.receiptDate(low, now, zone))
+        // подписи не прочитались, а прошлая цена далека от обоих чисел: литры не угадываем
+        assertEquals(FuelScan(null, 1641.0, null), ScanParser.fuel("33.49x 50.05\n1676.17\n-35.17\nCYMA 1641,00", 70.0, 50.0))
+    }
+
     @Test
     fun notSure_leavesEmpty() {
         val none = FuelScan(null, null, null)
@@ -68,7 +84,7 @@ class ScanParserTest {
         assertEquals(now, ScanParser.receiptDate("28.12.2026", now, zone))
         // карта лояльности «до 2027» и акции не мешают
         assertEquals(at(2026, 12, 27, 14, 36), ScanParser.receiptDate("дiє до 31.12.2027\n27.12.2026 14:36", now, zone))
-        listOf("", "50.00 л", "45.13.2026 10:00", "31.12.2027 10:00", "01.02.2019 10:00", "01.12.2026 - 15.12.2026")
+        listOf("", "50.00 л", "45.13.2026 10:00", "31.12.2027 10:00", "01.02.2019", "01.02.1999 10:00", "01.12.2026 - 15.12.2026")
             .forEach { assertNull(it, ScanParser.receiptDate(it, now, zone)) }
     }
 }
