@@ -198,57 +198,6 @@ object VoiceParser {
     }
 }
 
-// ======================= Распознавание фото =======================
-
-data class FuelScan(val liters: Double?, val sum: Double?, val price: Double?)
-
-/** Разбор текста, распознанного с фото (одометр, табло колонки, чек заправки). */
-object ScanParser {
-    fun numbers(text: String): List<Double> {
-        val t = text.replace(Regex("""(?<=\d)[ ](?=\d{3}\b)"""), "")
-        return Regex("""\d+(?:[.,]\d{1,3})?""").findAll(t)
-            .mapNotNull { it.value.replace(',', '.').toDoubleOrNull() }.toList()
-    }
-
-    /** Пробег: целое 3–7 цифр; если знаем последний пробег — ближайшее к нему (не меньше). */
-    fun odometer(text: String, last: Int = 0): Int? {
-        val t = text.replace(Regex("""(?<=\d)[ .](?=\d{3}\b)"""), "")
-        val ints = Regex("""\d{3,7}""").findAll(t).map { it.value.toInt() }.toList()
-        if (ints.isEmpty()) return null
-        if (last > 0) {
-            ints.filter { it >= last - 100 && it <= last + 30_000 }.minByOrNull { abs(it - last) }?.let { return it }
-        }
-        return ints.filter { it >= 1000 }.maxOrNull() ?: ints.max()
-    }
-
-    /**
-     * Колонка или чек: ищем три числа, где сумма ≈ литры × цена. Так находится правильная тройка,
-     * даже если подписи («ЛІТРИ», «СУМА», «ГРН») распознались с ошибками.
-     */
-    fun fuel(text: String, lastPrice: Double? = null): FuelScan {
-        val n = numbers(text).filter { it > 0 }.distinct().take(16)
-        val pr = if (lastPrice != null && lastPrice > 0) (lastPrice * 0.6)..(lastPrice * 1.6) else 0.8..150.0
-        // кандидаты «сумма = литры × цена»; если цена прошлой заправки известна — ближайшая к ней,
-        // иначе считаем ценой большее из двух чисел
-        var best: Triple<Double, Double, Double>? = null
-        var bestScore = Double.MAX_VALUE
-        for (a in n) for (b in n) for (c in n) {
-            if (a == b || a == c || b == c) continue
-            if (c !in pr || b !in 0.5..200.0 || a <= c) continue
-            val err = abs(a - b * c) / a
-            if (err >= 0.015) continue
-            val score = err + if (lastPrice != null && lastPrice > 0) abs(c - lastPrice) / lastPrice else (if (c >= b) 0.0 else 0.5)
-            if (score < bestScore) { bestScore = score; best = Triple(a, b, c) }
-        }
-        best?.let { (sum, liters, price) -> return FuelScan(liters, sum, price) }
-        // запасной вариант: число перед «л / l / литр»
-        val litersRe = Regex("""(\d+(?:[.,]\d+)?)\s*(л|l|литр|lit)""", RegexOption.IGNORE_CASE)
-        val liters = litersRe.find(text)?.groupValues?.get(1)?.replace(',', '.')?.toDoubleOrNull()
-        val sum = n.filter { it != liters }.maxOrNull()
-        return FuelScan(liters, sum, null)
-    }
-}
-
 // ======================= Поиск запчасти по артикулу =======================
 
 data class PartStore(val name: String, val template: String) {

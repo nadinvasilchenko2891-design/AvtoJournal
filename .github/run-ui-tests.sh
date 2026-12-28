@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 # Запуск тестов на эмуляторе и сбор скриншотов. Вызывается из .github/workflows/build.yml
 set -u
+# Две части — на двух эмуляторах одновременно (28.12.2026). Часть 1: база и расчёты, PART1, крупный шрифт.
+# Часть 2: ВСЕ остальные сценарии (новые попадают сюда сами) и сжатая сборка. Без PART — всё подряд.
+PART=${PART:-all}
+PART1=" onboardingCreatesPlan ownCarHints fullUserJourney "
+mine() { case "$PART" in 1) [[ "$PART1" == *" $1 "* ]];; 2) [[ "$PART1" != *" $1 "* ]];; *) true;; esac; }
+for m in $PART1; do grep -q "fun $m() = dumpOnFailure" app/src/androidTest/java/com/avtojournal/UiFlowTest.kt || { echo "::error::В PART1 нет сценария $m — поправьте run-ui-tests.sh"; exit 1; }; done
 APP=app/build/outputs/apk/debug/app-debug.apk
 TEST=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 
@@ -24,10 +30,13 @@ RUNNER=com.avtojournal.app.test/androidx.test.runner.AndroidJUnitRunner
 run_main() {
   : > instrument.txt
   local ok=1
-  adb shell am instrument -w -e notClass com.avtojournal.BigFontTest,com.avtojournal.UiFlowTest $RUNNER > part.txt
-  cat part.txt | tee -a instrument.txt
-  grep -q "^OK (" part.txt || ok=0
+  if [ "$PART" != 2 ]; then
+    adb shell am instrument -w -e notClass com.avtojournal.BigFontTest,com.avtojournal.UiFlowTest $RUNNER > part.txt
+    cat part.txt | tee -a instrument.txt
+    grep -q "^OK (" part.txt || ok=0
+  fi
   for m in $(grep -oE "fun [a-zA-Z0-9_]+\(\) = dumpOnFailure" app/src/androidTest/java/com/avtojournal/UiFlowTest.kt | awk '{print $2}' | tr -d '()'); do
+    mine "$m" || continue
     echo "--- UiFlowTest#$m" | tee -a instrument.txt
     adb shell am instrument -w -e class "com.avtojournal.UiFlowTest#$m" $RUNNER > part.txt
     cat part.txt | tee -a instrument.txt
@@ -63,6 +72,7 @@ if [ "${ANDROID:-}" = 16 ] && git log -1 --format=%B | grep -qF '[shots]'; then
   pull_shots() { for k in 1 2 3; do adb exec-out run-as com.avtojournal.app tar cf - files/test-output > "$1"; tar tf "$1" >/dev/null 2>&1 && return 0; echo "обрезан $1, попытка $k"; sleep 5; done; return 0; }
   pip install -q pillow >/dev/null 2>&1 || pip install -q --break-system-packages pillow >/dev/null 2>&1 || true
   pull_shots light.tar
+  if [ "$PART" = 2 ]; then python3 tools/ci/shots_to_log.py light.tar; else
   adb shell cmd uimode night yes; sleep 3
   adb shell pm clear com.avtojournal.app >/dev/null; adb shell pm grant com.avtojournal.app android.permission.POST_NOTIFICATIONS
   adb shell am instrument -w -e class "com.avtojournal.UiFlowTest#fullUserJourney,com.avtojournal.UiFlowTest#myMasters" $RUNNER | tail -5
@@ -75,13 +85,16 @@ if [ "${ANDROID:-}" = 16 ] && git log -1 --format=%B | grep -qF '[shots]'; then
   adb shell am instrument -w -e class "com.avtojournal.BigFontTest" $RUNNER | head -40
   pull_shots year.tar
   python3 tools/ci/shots_to_log.py light.tar dark.tar year.tar
+  fi
 fi
 
 # --- крупный шрифт (как на телефонах с увеличенным текстом): отдельный прогон BigFontTest ---
+if [ "$PART" != 2 ]; then
 adb shell settings put system font_scale 1.3
 sleep 2
 adb shell am instrument -w -e class com.avtojournal.BigFontTest com.avtojournal.app.test/androidx.test.runner.AndroidJUnitRunner | tee instrument-bigfont.txt
 adb shell settings put system font_scale 1.0
+fi
 
 mkdir -p test-output
 # скриншоты лежат во внутренней папке приложения — забираем через run-as (debug-сборка)
@@ -104,7 +117,8 @@ fi
 # --- проверка сжатой (релизной) сборки: запуск + случайные нажатия, без падений ---
 REL=$(ls app/build/outputs/apk/release/*.apk 2>/dev/null | head -1)
 REL_OK=1
-if [ -n "$REL" ]; then
+if [ "$PART" != 1 ] && [ -z "$REL" ]; then echo "::error::Нет сжатой сборки для проверки"; REL_OK=0; fi
+if [ "$PART" != 1 ] && [ -n "$REL" ]; then
   adb uninstall com.avtojournal.app >/dev/null 2>&1 || true
   adb install -g "$REL"
   adb logcat -c || true
@@ -123,7 +137,7 @@ if [ -n "$REL" ]; then
 fi
 [ "$REL_OK" = 1 ] || exit 1
 
-if grep -q "FAILURES!!!" instrument-bigfont.txt || ! grep -q "^OK (" instrument-bigfont.txt; then
+if [ "$PART" != 2 ] && { grep -q "FAILURES!!!" instrument-bigfont.txt || ! grep -q "^OK (" instrument-bigfont.txt; }; then
   echo "::error::Проверка крупного шрифта не прошла — см. BIG FONT REPORT выше и instrument-bigfont.txt"
   cat instrument-bigfont.txt | head -60
   exit 1

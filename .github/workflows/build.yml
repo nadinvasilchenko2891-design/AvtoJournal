@@ -5,6 +5,20 @@ on:
   workflow_dispatch:
 
 jobs:
+  # Этот же код уже проходил робота (обычно в v4 перед выпуском)? Тогда второй раз не гоняем: собираем только APK.
+  gate:
+    name: Нужен ли робот
+    runs-on: ubuntu-latest
+    permissions: { contents: read, actions: read }
+    outputs:
+      tested: ${{ steps.check.outputs.tested }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/already-tested.sh
+
   build:
     name: Сборка APK и тесты расчётов
     runs-on: ubuntu-latest
@@ -40,13 +54,38 @@ jobs:
           name: unit-test-report
           path: app/build/reports/tests/
 
+  # Без ключа подписи: файл уходит в артефакты публичного репозитория, отладочную сборку настоящим ключом не подписываем
+  robot-apk:
+    name: Сборка для робота
+    needs: gate
+    if: needs.gate.outputs.tested != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x gradlew && ./gradlew assembleDebug assembleDebugAndroidTest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: robot-apk
+          path: app/build/outputs/apk/**/*.apk
+          retention-days: 1
+
   ui-tests:
-    name: Робот-тестировщик (Android ${{ matrix.android }})
+    name: Робот-тестировщик (Android ${{ matrix.android }}, часть ${{ matrix.part }})
+    needs: [gate, build, robot-apk]
+    if: needs.gate.outputs.tested != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
+        # что в какой части — .github/run-ui-tests.sh; каждая часть — свой эмулятор
+        part: [1, 2]
+        android: [11, 16]
         include:
           - { android: 11, api: 30 }
           - { android: 16, api: 36 }
@@ -56,29 +95,25 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: robot-apk
+          path: app/build/outputs/apk
+      # тот самый файл, который получит человек
+      - uses: actions/download-artifact@v4
+        with:
+          name: AvtoJournal-apk
+          path: app/build/outputs/apk/release
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Ключ подписи (для робота не обязателен)
-        env:
-          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
-        run: |
-          if [ -n "$SIGNING_PASSWORD" ]; then
-            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in app/signing/release.p12.enc -out app/signing/release.p12 -pass env:SIGNING_PASSWORD
-          else
-            echo "::warning::Нет секрета SIGNING_PASSWORD — робот проверяет сборку с отладочным ключом"
-          fi
-      - name: Build test APKs
-        env:
-          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
-        run: chmod +x gradlew && ./gradlew assembleDebug assembleDebugAndroidTest assembleRelease
       - name: Run tests on emulator
         uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID: ${{ matrix.android }}
+          PART: ${{ matrix.part }}
         with:
           api-level: ${{ matrix.api }}
           arch: x86_64
@@ -90,5 +125,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: test-screenshots-android${{ matrix.android }}
+          name: test-screenshots-android${{ matrix.android }}-${{ matrix.part }}
           path: test-output/

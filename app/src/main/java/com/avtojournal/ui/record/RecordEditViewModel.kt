@@ -69,6 +69,9 @@ data class RecordForm(
     val workWarrantyUntil: Long? = null,
 )
 
+/** Откуда взята дата записи: из снимка, с напечатанного чека, неизвестна (на фото её нет). */
+enum class DateSource { PHOTO, RECEIPT, UNKNOWN }
+
 class RecordEditViewModel(
     private val repo: CarRepository,
     private val photoStorage: PhotoStorage,
@@ -313,9 +316,9 @@ class RecordEditViewModel(
 
     /** Дата, которую поставило само приложение. Человек поменял её — больше не трогаем. */
     private var autoDate by mutableStateOf(0L)
-    private var dateFromPhoto by mutableStateOf<Boolean?>(null)
-    /** Откуда дата в «Когда»: true — со снимка, false — на снимке её нет, null — фото из галереи не было. */
-    val photoDateNote: Boolean? get() = dateFromPhoto.takeIf { form.date == autoDate }
+    private var dateSource by mutableStateOf<DateSource?>(null)
+    /** Откуда дата в «Когда»; null — поставлена как обычно или человек поменял её сам. */
+    val dateNote: DateSource? get() = dateSource.takeIf { form.date == autoDate }
     /** Фото старое — пробег на тот день знает только человек. */
     var askOdometer by mutableStateOf(false)
         private set
@@ -324,11 +327,11 @@ class RecordEditViewModel(
     fun odometerTooLow(odo: Int?): Boolean =
         isNew && odo != null && lastOdometer > 0 && odo < lastOdometer && form.date >= (odoInfo?.lastDate ?: 0L) - com.avtojournal.data.DAY_MS
 
-    private fun applyPhotoDate(taken: Long?) {
+    private fun applyPhotoDate(taken: Long?, source: DateSource = DateSource.PHOTO) {
         if (!isNew || form.date != autoDate) return
-        if (taken == null) { if (dateFromPhoto == null) dateFromPhoto = false; return }
+        if (taken == null) { if (dateSource == null) dateSource = DateSource.UNKNOWN; return }
         autoDate = taken
-        dateFromPhoto = true
+        dateSource = source
         form = form.copy(date = taken)
         if (com.avtojournal.data.PhotoDate.isElsewhere(taken)) { stationOff = true; dropStation() }
         if (com.avtojournal.data.PhotoDate.isOld(taken)) {
@@ -359,7 +362,11 @@ class RecordEditViewModel(
                 onMessage("Пробег с фото: ${Fmt.number(odo)} — проверьте")
             } else onMessage("Пробег на фото не найден — впишите вручную")
         } else {
-            val r = com.avtojournal.data.ScanParser.fuel(text, lastFuelPrice())
+            val r = com.avtojournal.data.ScanParser.fuel(text, lastFuelPrice(), vehicle?.tankVolume)
+            // на чеке напечатано, когда заправились, — это точнее даты снимка; только что купленное не трогаем
+            com.avtojournal.data.ScanParser.receiptDate(text)?.let {
+                if (dateSource != null || com.avtojournal.data.PhotoDate.isElsewhere(it)) applyPhotoDate(it, DateSource.RECEIPT)
+            }
             var f = form
             val keys = HashSet<String>()
             r.liters?.let { f = f.copy(liters = it.asInput()); keys += "liters" }

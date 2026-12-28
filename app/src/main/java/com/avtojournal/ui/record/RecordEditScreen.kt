@@ -548,10 +548,11 @@ fun RecordEditScreen(
                     }
                 }
                 FoldRow(
-                    "Когда", Fmt.dateTime(f.date), filled = vm.photoDateNote == true,
-                    note = when (vm.photoDateNote) {
-                        true -> "Дата с фото — проверьте"
-                        false -> "На фото нет даты, стоит сегодняшняя — проверьте"
+                    "Когда", Fmt.dateTime(f.date), filled = vm.dateNote == DateSource.PHOTO || vm.dateNote == DateSource.RECEIPT,
+                    note = when (vm.dateNote) {
+                        DateSource.PHOTO -> "Дата с фото — проверьте"
+                        DateSource.RECEIPT -> "Дата с чека — проверьте"
+                        DateSource.UNKNOWN -> "На фото нет даты, стоит сегодняшняя — проверьте"
                         null -> null
                     },
                 ) { DateTimeRow(f.date, { vm.form = vm.form.copy(date = it) }) }
