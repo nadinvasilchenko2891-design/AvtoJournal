@@ -222,14 +222,14 @@ private fun MasterSuggestions(
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun MasterField(
-    value: String, chosen: Boolean, where: String, highlight: Boolean,
+    value: String, chosen: Boolean, where: String,
     places: List<Place>, points: List<MyPoint>, usage: Map<String, Int>, records: List<CarRecord>,
     onText: (String) -> Unit, onPick: (Place) -> Unit, onNew: (String) -> Unit, onPoint: (MyPoint) -> Unit,
 ) {
     val focus = LocalFocusManager.current
     var focused by remember { mutableStateOf(false) }
     val here = rememberHere(points, value.trim(), onPoint)
-    // дописали имя целиком (или сказали голосом), и такой мастер один — это он
+    // дописали имя целиком, и такой мастер один — это он
     androidx.compose.runtime.LaunchedEffect(focused, value) {
         if (!focused && !chosen && value.isNotBlank())
             places.filter { it.kind == PlaceKind.SERVICE && it.name.trim().equals(value.trim(), ignoreCase = true) }.singleOrNull()?.let(onPick)
@@ -247,7 +247,6 @@ fun MasterField(
             value = value, onValueChange = onText, label = { Text("Кто делал") }, placeholder = { Text("Мастер или СТО") },
             singleLine = true, modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-            colors = if (highlight) com.avtojournal.ui.kit.filledByAppColors() else androidx.compose.material3.OutlinedTextFieldDefaults.colors(),
         )
         if (open) MasterSuggestions(
             value, places, points, usage, records,

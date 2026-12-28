@@ -69,9 +69,6 @@ data class RecordForm(
     val workWarrantyUntil: Long? = null,
 )
 
-/** Откуда взята дата записи: из снимка, с напечатанного чека, неизвестна (на фото её нет). */
-enum class DateSource { PHOTO, RECEIPT, UNKNOWN }
-
 class RecordEditViewModel(
     private val repo: CarRepository,
     private val photoStorage: PhotoStorage,
@@ -81,7 +78,6 @@ class RecordEditViewModel(
     private val recordId: String?,
     private val copyFromId: String?,
     private val initialType: String? = null,
-    private val voiceText: String? = null,
     /** Поставить со склада: «id:сколько». */
     private val fromStock: String? = null,
 ) : ViewModel() {
@@ -282,103 +278,13 @@ class RecordEditViewModel(
                 form = form.copy(title = item.name)
                 takeFromStock(item, (s.substringAfter(':').toDoubleOrNull() ?: 1.0).coerceAtMost(garage.left(item)))
             }
-            autoDate = form.date
             loaded = true
-            voiceText?.let { applyVoice(it) }
         }
     }
-
-    // ---------- голос и фото ----------
-    /** Поля, заполненные из речи или с фото — подсвечиваются. */
-    var filled by mutableStateOf<Set<String>>(emptySet())
-        private set
-    var heard by mutableStateOf<String?>(null)
-        private set
-
-    fun applyVoice(text: String) {
-        val r = com.avtojournal.data.VoiceParser.parse(text, places.map { it.name }, vehicle?.isBiFuel == true, lastOdometer)
-        heard = text
-        val keys = HashSet<String>()
-        var f = form
-        r.type?.let { f = f.copy(type = it) }
-        r.amount?.let { f = f.copy(amount = it.asInput()); keys += "amount" }
-        r.odometer?.let { f = f.copy(odometer = it.toString()); keys += "odometer" }
-        r.liters?.let { f = f.copy(liters = it.asInput()); keys += "liters" }
-        r.place?.let { f = f.copy(place = it, placeId = "", newPlace = false); keys += "place" }
-        r.fuelKind?.let { f = f.copy(fuelKind = it) }
-        r.fullTank?.let { f = f.copy(fullTank = it) }
-        r.title?.let { f = f.copy(title = it); keys += "title" }
-        form = f
-        r.currency?.let { if (it.isNotBlank()) setCurrency(it) else if (form.currency.isNotBlank()) setCurrency("") }
-        filled = keys
-        if (r.odometer != null) prefilledOdometer = null
-    }
-
-    /** Дата, которую поставило само приложение. Человек поменял её — больше не трогаем. */
-    private var autoDate by mutableStateOf(0L)
-    private var dateSource by mutableStateOf<DateSource?>(null)
-    /** Откуда дата в «Когда»; null — поставлена как обычно или человек поменял её сам. */
-    val dateNote: DateSource? get() = dateSource.takeIf { form.date == autoDate }
-    /** Фото старое — пробег на тот день знает только человек. */
-    var askOdometer by mutableStateOf(false)
-        private set
 
     /** Пробег меньше последнего. Для записи задним числом это нормально. */
     fun odometerTooLow(odo: Int?): Boolean =
         isNew && odo != null && lastOdometer > 0 && odo < lastOdometer && form.date >= (odoInfo?.lastDate ?: 0L) - com.avtojournal.data.DAY_MS
-
-    private fun applyPhotoDate(taken: Long?, source: DateSource = DateSource.PHOTO) {
-        if (!isNew || form.date != autoDate) return
-        if (taken == null) { if (dateSource == null) dateSource = DateSource.UNKNOWN; return }
-        autoDate = taken
-        dateSource = source
-        form = form.copy(date = taken)
-        if (com.avtojournal.data.PhotoDate.isElsewhere(taken)) { stationOff = true; dropStation() }
-        if (com.avtojournal.data.PhotoDate.isOld(taken)) {
-            askOdometer = true
-            if (prefilledOdometer != null && form.odometer == prefilledOdometer) form = form.copy(odometer = "")
-            prefilledOdometer = null
-        }
-    }
-
-    /** Фото одометра / колонки / чека (камера или галерея): распознать цифры, подставить и приложить фото к записи. */
-    fun applyScan(uri: Uri, kind: String, ctx: android.content.Context, fromGallery: Boolean = false, onMessage: (String) -> Unit) = viewModelScope.launch {
-        // Android мог закрыть приложение, пока открыта камера или галерея: ждём, пока форма загрузится заново
-        androidx.compose.runtime.snapshotFlow { loaded }.first { it }
-        if (kind != "odometer") form = form.copy(type = RecordType.FUEL)
-        if (fromGallery) applyPhotoDate(photoStorage.takenAt(uri))
-        val text = com.avtojournal.input.Ocr.read(ctx, uri)
-        photoStorage.importFromUri(uri)?.let { photos.add(Photo(recordId = id, fileName = it)) }
-        if (text.isNullOrBlank()) {
-            onMessage(if (fromGallery) "Цифры не распознаны — впишите вручную. Фото приложено к записи." else "Не удалось распознать. Проверьте, что установлены сервисы Google Play, и снимите ближе.")
-            return@launch
-        }
-        if (kind == "odometer") {
-            val odo = com.avtojournal.data.ScanParser.odometer(
-                text, if (form.date < (odoInfo?.lastDate ?: 0L)) com.avtojournal.data.PhotoDate.odometerBefore(history, form.date) else lastOdometer,
-            )
-            if (odo != null) {
-                form = form.copy(odometer = odo.toString()); filled = filled + "odometer"; prefilledOdometer = null
-                onMessage("Пробег с фото: ${Fmt.number(odo)} — проверьте")
-            } else onMessage("Пробег на фото не найден — впишите вручную")
-        } else {
-            val r = com.avtojournal.data.ScanParser.fuel(text, lastFuelPrice(), vehicle?.tankVolume)
-            // на чеке напечатано, когда заправились, — это точнее даты снимка; только что купленное не трогаем
-            com.avtojournal.data.ScanParser.receiptDate(text)?.let {
-                if (dateSource != null || com.avtojournal.data.PhotoDate.isElsewhere(it)) applyPhotoDate(it, DateSource.RECEIPT)
-            }
-            var f = form
-            val keys = HashSet<String>()
-            r.liters?.let { f = f.copy(liters = it.asInput()); keys += "liters" }
-            r.sum?.let { f = f.copy(amount = it.asInput()); keys += "amount" }
-            form = f
-            filled = filled + keys
-            onMessage(
-                if (keys.isEmpty()) "Цифры не распознаны — впишите вручную. Фото приложено к записи."
-                else "С фото: " + listOfNotNull(r.liters?.let { "${Fmt.decimal(it)} л" }, r.sum?.let { Fmt.decimal(it) }).joinToString(", ") + " — проверьте"
-            )
-        }
-    }
 
     // ---------- фото ----------
     fun addPhotos(uris: List<Uri>) = viewModelScope.launch {
@@ -478,13 +384,10 @@ class RecordEditViewModel(
     // ---------- АЗС по геолокации ----------
     var nearStation by mutableStateOf<Pair<com.avtojournal.data.MapPlace, Int>?>(null)
     private var stationChecked = false
-    /** Фото снято раньше и в другом месте: АЗС рядом с телефоном не подставляем. */
-    var stationOff by mutableStateOf(false)
-        private set
 
     /** Новая заправка: ближайшая АЗС до 300 м подставляется сама и связывается с картой (там появится ваша цена). */
     fun detectStation(lat: Double, lon: Double) {
-        if (stationOff || stationChecked || !isNew || form.type != RecordType.FUEL) return
+        if (stationChecked || !isNew || form.type != RecordType.FUEL) return
         stationChecked = true
         viewModelScope.launch {
             val found = runCatching {
@@ -494,7 +397,6 @@ class RecordEditViewModel(
             }.getOrNull().orEmpty()
             val best = found.map { it to com.avtojournal.data.MapLogic.distanceM(lat, lon, it.lat, it.lon).toInt() }
                 .filter { it.second <= 300 }.minByOrNull { it.second } ?: return@launch
-            if (stationOff) return@launch
             nearStation = best
             if (form.place.isBlank()) useStation(best.first)
         }
@@ -506,7 +408,6 @@ class RecordEditViewModel(
                 ?: places.firstOrNull { it.name.equals(com.avtojournal.data.MapLogic.title(mp), ignoreCase = true) }
             val p = if (existing?.mapId == mp.id) existing else repo.linkMapPlace(mp, existing)
             places = places.filter { it.id != p.id } + p
-            if (stationOff) return@launch
             form = form.copy(place = p.name, placeId = p.id)
         }
     }

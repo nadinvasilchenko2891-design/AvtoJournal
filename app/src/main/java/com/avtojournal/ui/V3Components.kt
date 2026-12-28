@@ -132,7 +132,6 @@ fun PlaceField(
     usage: Map<String, Int>,
     onChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    highlight: Boolean = false,
 ) {
     var open by remember { mutableStateOf(false) }
     Box(modifier.fillMaxWidth()) {
@@ -143,7 +142,6 @@ fun PlaceField(
             placeholder = { Text("Выбрать из списка") },
             trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null) },
             modifier = Modifier.fillMaxWidth(),
-            colors = if (highlight) com.avtojournal.ui.kit.filledByAppColors() else androidx.compose.material3.OutlinedTextFieldDefaults.colors(),
         )
         Box(
             Modifier

@@ -35,16 +35,6 @@ class PhotoStorage(private val context: Context, dirName: String = "photos") {
         File(context.cacheDir, "camera").listFiles()?.forEach { it.delete() }
     }
 
-    /** Когда снято фото (из самого снимка). Мессенджеры дату часто вырезают — тогда null. */
-    suspend fun takenAt(uri: Uri): Long? = withContext(Dispatchers.IO) {
-        runCatching {
-            context.contentResolver.openInputStream(uri)?.use {
-                val e = ExifInterface(it)
-                PhotoDate.parse(e.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL) ?: e.getAttribute(ExifInterface.TAG_DATETIME_DIGITIZED))
-            }
-        }.getOrNull()
-    }
-
     /** Копирует картинку из Uri (галерея/камера) в хранилище. Возвращает имя файла. */
     suspend fun importFromUri(uri: Uri): String? = withContext(Dispatchers.IO) {
         runCatching {

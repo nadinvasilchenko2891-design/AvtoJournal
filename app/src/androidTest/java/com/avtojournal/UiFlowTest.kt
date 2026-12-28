@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
@@ -736,78 +737,86 @@ class UiFlowTest {
         shot("stock_gone")
     }
 
-    /** V37: фото из галереи — цифры, дата со снимка, пустой пробег у старого фото, «ДТП». */
+    /** V38: в «＋» только ручной ввод; «Покупка» — на машину, на склад, в общие расходы; к записи — несколько фото из галереи. */
     @Test
-    fun photoFromGallery() = dumpOnFailure {
+    fun purchaseAndPhotos() = dumpOnFailure {
         val app = ctx.applicationContext as AvtoApp
-        // «колонка» с крупными цифрами; taken — когда снято (null — дату вырезал мессенджер)
-        fun photo(taken: Long?): android.net.Uri {
+        val repo = app.container.repository
+        fun <T> bg(b: suspend () -> T): T = runBlocking { b() }
+        fun snap() = bg { repo.observeGarage().first() }
+        fun records() = bg { repo.getRecords("p-a") }
+        fun total() = bg { repo.observeAllRecords().first() }.sumOf { it.cost } + snap().let { it.spent(0) - it.counted(0) }
+        fun waitDb(what: String, ok: () -> Boolean) {
+            val end = System.currentTimeMillis() + 15_000
+            while (!ok()) { check(System.currentTimeMillis() < end) { "Не дождался: $what" }; rule.waitForIdle(); Thread.sleep(200) }
+        }
+        fun photo(color: Int): android.net.Uri {
             val uri = app.container.photos.newCameraUri()
-            val f = File(File(ctx.cacheDir, "camera"), uri.lastPathSegment!!)
-            val bmp = Bitmap.createBitmap(900, 700, Bitmap.Config.ARGB_8888)
-            val c = android.graphics.Canvas(bmp); c.drawColor(android.graphics.Color.WHITE)
-            val p = android.graphics.Paint().apply { color = android.graphics.Color.BLACK; textSize = 130f; isAntiAlias = true }
-            listOf("2096.00", "40.00", "52.40").forEachIndexed { i, t -> c.drawText(t, 120f, 190f + i * 200f, p) }
-            FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.JPEG, 95, it) }
-            if (taken != null) androidx.exifinterface.media.ExifInterface(f).apply {
-                setAttribute(
-                    androidx.exifinterface.media.ExifInterface.TAG_DATETIME_ORIGINAL,
-                    java.text.SimpleDateFormat("yyyy:MM:dd HH:mm:ss", java.util.Locale.US).format(java.util.Date(taken)),
-                ); saveAttributes()
-            }
+            val bmp = Bitmap.createBitmap(600, 400, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+            FileOutputStream(File(File(ctx.cacheDir, "camera"), uri.lastPathSegment!!)).use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
             return uri
         }
-        var next: android.net.Uri? = null
+        bg {
+            repo.saveVehicle(com.avtojournal.data.Vehicle(id = "p-a", name = "BMW синяя", initialOdometer = 180000))
+            repo.saveVehicle(com.avtojournal.data.Vehicle(id = "p-b", name = "Octavia белая", initialOdometer = 120000))
+        }
+        click("BMW синяя")
         androidx.test.espresso.intent.Intents.init()
         try {
-            // вместо системной галереи сразу «выбираем» наше фото
+            // вместо системной галереи сразу «выбираем» два снимка
+            val two = listOf(photo(android.graphics.Color.RED), photo(android.graphics.Color.BLUE))
             androidx.test.espresso.intent.Intents.intending(org.hamcrest.Matchers.not(androidx.test.espresso.intent.matcher.IntentMatchers.isInternal()))
                 .respondWithFunction {
+                    val clip = android.content.ClipData.newRawUri("", two[0]).apply { addItem(android.content.ClipData.Item(two[1])) }
                     android.app.Instrumentation.ActivityResult(
                         android.app.Activity.RESULT_OK,
-                        android.content.Intent().setData(next).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                        android.content.Intent().apply { clipData = clip; addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) },
                     )
                 }
-            openTestCar()
-            // 1) окно «+» → «Колонка, чек» → галерея; фото снято 6 дней назад
-            val taken = (System.currentTimeMillis() - 6 * 86_400_000L) / 60_000 * 60_000
-            next = photo(taken)
-            click("Новая запись"); waitFor("Что записать?"); screen("photo_sheet")
-            click("Колонка, чек: галерея")
-            waitFor("Дата с фото — проверьте")
-            waitFor(com.avtojournal.ui.Fmt.dateTime(taken))
-            waitFor("Впишите, сколько было на приборке " + com.avtojournal.ui.Fmt.date(taken).take(5))
-            idle(2500)
-            // цифры зависят от сервисов Google Play на эмуляторе — только в лог
-            android.util.Log.w("UiFlowTest", "ФОТО: распознано=" + rule.onAllNodesWithText("2096").fetchSemanticsNodes().isNotEmpty())
-            screen("photo_date")
+            // 1) окно «＋»: голоса и чтения по фото нет
+            click("Новая запись"); waitFor("Что записать?")
+            listOf("Сказать голосом", "Одометр", "Колонка, чек").forEach { rule.onAllNodes(hasText(it)).assertCountEquals(0) }
+            screen("add_sheet_v38")
+            click("Покупка"); waitFor("Куда покупку?"); screen("purchase_where")
+            click("Назад к выбору"); waitFor("Что записать?")
+            // 2) заправка вручную и два фото
+            click("литры, сумма, пробег")
+            waitFor("Литры")
+            listOf("Сказать голосом", "Пробег по фото").forEach { rule.onAllNodes(hasContentDescription(it)).assertCountEquals(0) }
             type("Сумма", "2096"); type("Литры", "40")
+            click("Фото или файл", substring = true); click("Галерея")
+            idle(1500)
+            shot("fuel_photos")
             save()
-            val end = System.currentTimeMillis() + 15_000
-            fun saved() = runBlocking { app.container.repository.observeAllRecords().first() }.firstOrNull { it.date == taken }
-            while (saved() == null && System.currentTimeMillis() < end) Thread.sleep(200)
-            org.junit.Assert.assertNotNull("заправка встала не на день фото", saved())
-            org.junit.Assert.assertNull("пробег «на сегодня» попал в старую заправку", saved()!!.odometer)
-            org.junit.Assert.assertEquals(1, runBlocking { app.container.repository.getPhotos(saved()!!.id) }.size)
-            waitFor("Заправка сохранена"); click("Понятно")
-            // 2) меню у кнопки в самой записи; на фото нет даты
-            next = photo(null)
-            openAdd("литры, сумма, пробег")
-            click("Колонка или чек", substring = true)
-            waitFor("Камера"); screen("photo_menu")
-            click("Галерея")
-            waitFor("На фото нет даты, стоит сегодняшняя — проверьте")
-            // 3) пробег: то же меню, старое фото меняет дату
-            next = photo(taken)
-            click("Пробег по фото"); click("Галерея")
-            waitFor("Дата с фото — проверьте")
-            clickDesc("Назад")
-            // 4) «ДТП»: фото из галереи
+            waitDb("заправка") { records().size == 1 }
+            org.junit.Assert.assertEquals("оба снимка у записи", 2, bg { repo.getPhotos(records().single().id) }.size)
+            idle(1000)
+            if (rule.onAllNodes(hasText("Понятно")).fetchSemanticsNodes().isNotEmpty()) click("Понятно")
+            // 3) покупка на эту машину
+            openAdd("на машину, в гараж или общий расход"); click("На эту машину")
+            type("Что купили", "Щётки стеклоочистителя"); type("Сумма", "640")
+            shot("purchase_car")
+            save()
+            waitDb("покупка на машину") { records().any { it.type == com.avtojournal.data.RecordType.PARTS && it.cost == 640.0 } }
+            // 4) в гараж, на склад — и обратно к машине
+            openAdd("на машину, в гараж или общий расход"); click("В гараж, на склад")
+            type("Что купили *", "Фильтр салона"); type("Цена за всё", "380")
+            click("Положить на склад")
+            waitDb("деталь на складе") { snap().items.singleOrNull()?.price == 380.0 }
+            waitFor("Новая запись")
+            // 5) общий расход
+            openAdd("на машину, в гараж или общий расход"); click("Общий расход")
+            type("На что *", "Перчатки"); type("Сумма *", "150")
+            screen("purchase_cost")
+            click("Готово")
+            waitDb("общий расход") { snap().costs.singleOrNull()?.amount == 150.0 }
+            org.junit.Assert.assertEquals("на машину попало только её", 2736.0, records().sumOf { it.cost }, 0.01)
+            org.junit.Assert.assertEquals("каждая сумма один раз", 3266.0, total(), 0.01)
+            // 6) «ДТП»: сразу несколько фото из галереи
             fromMenu("На дороге"); click("ДТП")
             waitFor("Фото с места")
             click("Галерея", substring = true)
-            waitFor("Добавлено фото: 1")
-            shot("accident_gallery")
+            waitFor("Добавлено фото: 2")
         } finally { androidx.test.espresso.intent.Intents.release() }
     }
 
@@ -992,8 +1001,7 @@ class UiFlowTest {
         tab("Журнал")
         click("Новая запись")
         waitFor("Что записать?")
-        waitFor("Сказать голосом")
-        waitFor("Колонка, чек")
+        waitFor("Покупка")
         shot("add_sheet")
         click("работа, запчасти, коды ошибок")
         type("Сумма", "1500")

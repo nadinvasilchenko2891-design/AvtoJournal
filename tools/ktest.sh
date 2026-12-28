@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Быстрая проверка чистой логики БЕЗ Android и сети (секунды вместо CI): компилятор Kotlin и JUnit — из поставки Gradle.
 # Подходит для файлов без Android/Compose/Room.  Пример:
-#   tools/ktest.sh ScanParserTest data/ScanParser.kt
+#   tools/ktest.sh ИмяТеста data/Файл.kt
 set -eu
 cd "$(dirname "$0")/.."
 G=$(ls -d /opt/gradle*/lib | head -1); T=$1; shift; O=$(mktemp -d)

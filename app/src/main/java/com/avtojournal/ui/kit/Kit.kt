@@ -231,16 +231,6 @@ fun FilterChip(
 @Composable
 private fun fieldLine(): Color = if (isDark()) Color(0xFF41526D) else Color(0xFFBFCCE0)
 
-/** Фон поля, которое приложение заполнило само (по фото или голосом). */
-@Composable
-fun filledByAppColor(): Color = if (isDark()) Color(0xFF3A3214) else Color(0xFFFFF6D6)
-
-@Composable
-fun filledByAppColors(): TextFieldColors {
-    val c = filledByAppColor()
-    return OutlinedTextFieldDefaults.colors(unfocusedContainerColor = c, focusedContainerColor = c)
-}
-
 /** Поле ввода: белая плашка с рамкой, название — внутри сверху, введённое — крупнее и плотнее. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

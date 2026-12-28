@@ -14,8 +14,8 @@ android {
         applicationId = "com.avtojournal.app"
         minSdk = 26
         targetSdk = 36 // Google Play с 31.08.2026 берёт только 36+; ставится по-прежнему с Android 8 (minSdk)
-        versionCode = 59
-        versionName = "4.44.2"
+        versionCode = 60
+        versionName = "4.45.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -95,8 +95,6 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("androidx.fragment:fragment-ktx:1.8.5")
-    // Распознавание текста на фото (одометр, колонка, чек) — на телефоне, через сервисы Google Play
-    implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
     // карта: MapLibre (OpenGL ES) + бесплатные тайлы OpenFreeMap
     implementation("org.maplibre.gl:android-sdk-opengl:13.7.1")
     // тот же OkHttp, которым пользуется MapLibre: скачанные города отдаём карте из телефона (data/OfflineMaps.kt)

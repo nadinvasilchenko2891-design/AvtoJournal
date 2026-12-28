@@ -713,6 +713,19 @@ private fun CostDialog(e: GarageEntry, exists: Boolean, onDismiss: () -> Unit, o
     }
 }
 
+/** «＋» у машины → Покупка → Общий расход. */
+@Composable
+fun NewCostDialog(onClose: () -> Unit) {
+    val c = LocalAppContainer.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    CostDialog(GarageEntry(kind = EntryKind.COST, title = ""), exists = false, onDismiss = onClose, onSave = {
+        // окно сразу закроется вместе со своей корутиной — сохраняем в общей
+        c.appScope.launch { c.repository.saveEntry(it) }
+        android.widget.Toast.makeText(ctx, "Записано в общие расходы гаража", android.widget.Toast.LENGTH_SHORT).show()
+        onClose()
+    })
+}
+
 @Composable
 fun GarageCostsScreen(onBack: () -> Unit) {
     val c = LocalAppContainer.current

@@ -252,6 +252,9 @@ class BigFontTest {
 
         // ---- форма заправки и первый запуск (25.12: «Электро» ломалось по буквам на первом экране) ----
         click("Новая запись"); waitFor("Заправка"); check("окно_плюс"); shot("окно_плюс")
+        rule.onAllNodes(hasText("Покупка") and hasClickAction())[0].performClick()
+        waitFor("Куда покупку?"); check("куда_покупку"); shot("куда_покупку")
+        rule.onNode(hasContentDescription("Назад к выбору")).performClick(); waitFor("Что записать?")
         rule.onAllNodes(hasText("литры, сумма, пробег") and hasClickAction())[0].performClick()
         waitFor("Сохранить запись"); checkScreen("форма_заправки")
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }

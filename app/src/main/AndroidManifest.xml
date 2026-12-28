@@ -67,11 +67,6 @@
                 android:resource="@xml/widget_info" />
         </receiver>
 
-        <!-- Модель распознавания текста скачивается заранее (для фото одометра и чека) -->
-        <meta-data
-            android:name="com.google.mlkit.vision.DEPENDENCIES"
-            android:value="ocr" />
-
         <receiver
             android:name=".notify.OdometerReceiver"
             android:exported="false" />

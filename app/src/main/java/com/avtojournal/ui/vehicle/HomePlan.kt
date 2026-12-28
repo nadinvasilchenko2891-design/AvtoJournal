@@ -1,6 +1,8 @@
 package com.avtojournal.ui.vehicle
 
-import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.ShoppingCart
 import com.avtojournal.ui.kit.softCard
 import com.avtojournal.ui.kit.isDark
 import com.avtojournal.ui.kit.glow
@@ -32,15 +34,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.OilBarrel
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.AlertDialog
 import com.avtojournal.ui.kit.Button
 import androidx.compose.material3.ButtonDefaults
@@ -472,26 +472,33 @@ private fun HomeTitle(text: String) {
 @Composable
 fun AddSheet(
     onRecord: (RecordType) -> Unit,
-    onVoice: () -> Unit,
-    onPhoto: (String) -> Unit,
+    /** Покупка в гараж: на склад или общий расход. */
+    onStock: () -> Unit,
+    onCost: () -> Unit,
+    carName: String,
     onComplaint: () -> Unit,
     onOil: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var purchase by remember { mutableStateOf(false) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        Column(Modifier.padding(bottom = 24.dp)) {
+        if (purchase) Column(Modifier.padding(bottom = 24.dp)) {
+            Row(Modifier.padding(start = 8.dp, end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { purchase = false }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад к выбору") }
+                Text("Куда покупку?", style = MaterialTheme.typography.titleMedium)
+            }
+            SheetRow(Icons.Filled.DirectionsCar, Color(0xFF0F766E), "На эту машину", "$carName · расход пойдёт на неё") { onRecord(RecordType.PARTS) }
+            SheetRow(Icons.Filled.Inventory2, com.avtojournal.ui.Palette.service, "В гараж, на склад", "поставлю потом", onStock)
+            SheetRow(Icons.Filled.AccountBalanceWallet, Color(0xFF0369A1), "Общий расход", "не деталь: инструмент, перчатки", onCost)
+        } else Column(Modifier.padding(bottom = 24.dp)) {
             Text("Что записать?", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
             SheetRow(Icons.Filled.LocalGasStation, com.avtojournal.ui.Palette.fuel, "Заправка", "литры, сумма, пробег") { onRecord(RecordType.FUEL) }
-            SheetRow(Icons.Filled.Build, com.avtojournal.ui.Palette.service, "ТО, ремонт, покупка", "работа, запчасти, коды ошибок") { onRecord(RecordType.SERVICE) }
-            HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
-            SheetRow(Icons.Filled.Mic, Color(0xFF7C3AED), "Сказать голосом", "«Заправил 40 литров дизеля на 2 200»", onClick = onVoice)
-            HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
-            PhotoRow(Icons.Filled.Speed, com.avtojournal.ui.Palette.diag, "Одометр", "пробег по фото") { onPhoto("odometer$it") }
-            PhotoRow(Icons.Filled.LocalGasStation, com.avtojournal.ui.Palette.fuel, "Колонка, чек", "литры и сумма по фото") { onPhoto("fuel$it") }
+            SheetRow(Icons.Filled.Build, com.avtojournal.ui.Palette.service, "ТО, ремонт", "работа, запчасти, коды ошибок") { onRecord(RecordType.SERVICE) }
+            SheetRow(Icons.Filled.ShoppingCart, Color(0xFF7C3AED), "Покупка", "на машину, в гараж или общий расход") { purchase = true }
             HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
             Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SheetTile(Icons.Filled.ChatBubbleOutline, com.avtojournal.ui.Palette.repair, "Жалоба", "стучит, тянет…", Modifier.weight(1f), onComplaint)
@@ -501,39 +508,19 @@ fun AddSheet(
     }
 }
 
-/** Строка с двумя кружками: снять или взять из галереи. Нажатие на саму строку — тоже камера. */
-@Composable
-private fun PhotoRow(icon: ImageVector, tint: Color, title: String, sub: String, onPick: (String) -> Unit) {
-    SheetRow(icon, tint, title, sub, trailing = {
-        RoundPhotoButton(Icons.Filled.CameraAlt, "$title: снять") { onPick("") }
-        Spacer(Modifier.width(8.dp))
-        RoundPhotoButton(Icons.Filled.PhotoLibrary, "$title: галерея") { onPick("_gallery") }
-    }) { onPick("") }
-}
-
-@Composable
-private fun RoundPhotoButton(icon: ImageVector, desc: String, onClick: () -> Unit) {
-    Box(
-        Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).background(MaterialTheme.colorScheme.primaryContainer).clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) { Icon(icon, desc, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary) }
-}
-
 @Composable
 private fun SheetRow(
-    icon: ImageVector, tint: Color, title: String, sub: String,
-    trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit,
+    icon: ImageVector, tint: Color, title: String, sub: String, onClick: () -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         com.avtojournal.ui.IconTile(icon, tint, 40.dp)
-        Column(Modifier.weight(1f).padding(start = 14.dp, end = 8.dp)) {
+        Column(Modifier.padding(start = 14.dp)) {
             Text(title, fontWeight = FontWeight.SemiBold)
             Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        trailing?.invoke()
     }
 }
 

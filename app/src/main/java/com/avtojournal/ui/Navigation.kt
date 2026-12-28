@@ -26,7 +26,7 @@ object Routes {
     const val DIRECTORIES = "directories"
     const val VEHICLE = "vehicle/{id}"
     const val VEHICLE_EDIT = "vehicle_edit?id={id}&focus={focus}"
-    const val RECORD_EDIT = "record_edit/{vehicleId}?id={id}&copy={copy}&type={type}&voice={voice}&scan={scan}&stock={stock}"
+    const val RECORD_EDIT = "record_edit/{vehicleId}?id={id}&copy={copy}&type={type}&stock={stock}"
     const val DOCUMENT_EDIT = "document_edit/{vehicleId}?id={id}"
     const val PARTS_ASK = "parts_ask/{vehicleId}?what={what}"
     const val PARTS_REQUEST = "parts_request/{vehicleId}/{rid}"
@@ -61,9 +61,9 @@ object Routes {
     fun vehicle(id: String) = "vehicle/$id"
     fun vehicleEdit(id: String? = null, focus: String? = null) =
         if (id == null) "vehicle_edit" else "vehicle_edit?id=$id" + (focus?.let { "&focus=$it" } ?: "")
-    fun recordEdit(vehicleId: String, id: String? = null, copyFrom: String? = null, type: String? = null, voice: String? = null, scan: String? = null, stock: String? = null) = buildString {
+    fun recordEdit(vehicleId: String, id: String? = null, copyFrom: String? = null, type: String? = null, stock: String? = null) = buildString {
         append("record_edit/$vehicleId")
-        val params = listOfNotNull(id?.let { "id=$it" }, copyFrom?.let { "copy=$it" }, type?.let { "type=$it" }, voice?.let { "voice=" + android.net.Uri.encode(it) }, scan?.let { "scan=$it" }, stock?.let { "stock=" + android.net.Uri.encode(it) })
+        val params = listOfNotNull(id?.let { "id=$it" }, copyFrom?.let { "copy=$it" }, type?.let { "type=$it" }, stock?.let { "stock=" + android.net.Uri.encode(it) })
         if (params.isNotEmpty()) append("?" + params.joinToString("&"))
     }
     fun documentEdit(vehicleId: String, id: String? = null) =
@@ -203,7 +203,8 @@ fun AppNavHost(
                 vehicleId = id,
                 onBack = { nav.popBackStack() },
                 onEdit = { f -> nav.navigate(Routes.vehicleEdit(id, f)) },
-                onAddRecord = { t, voice, scan -> nav.navigate(Routes.recordEdit(id, type = t, voice = voice, scan = scan)) },
+                onAddRecord = { t -> nav.navigate(Routes.recordEdit(id, type = t)) },
+                onAddStock = { nav.navigate(Routes.stockEdit()) },
                 onOpenRecord = { nav.navigate(Routes.recordEdit(id, it)) },
                 onOpenDocument = { nav.navigate(Routes.documentEdit(id, it)) },
                 onNavSettings = { nav.navigate(Routes.NAV_SETTINGS) },
@@ -241,10 +242,15 @@ fun AppNavHost(
         }
         composable(Routes.STOCK_EDIT, arguments = listOf(optional("id"), optional("title"), optional("vehicle"), optional("buy"), optional("install"))) { entry ->
             val a = entry.arguments
+            val ctx = androidx.compose.ui.platform.LocalContext.current
             com.avtojournal.ui.garage.StockEditScreen(
                 itemId = a?.getString("id"), title0 = a?.getString("title").orEmpty(), vehicle0 = a?.getString("vehicle"), buyId = a?.getString("buy"),
                 onBack = { nav.popBackStack() },
-                onSaved = { id -> nav.popBackStack(); if (a?.getString("install") == "1") nav.navigate(Routes.stockItem(id, install = true)) },
+                onSaved = { id ->
+                    // положили из окна «＋» машины: склада на экране нет — говорим, что деталь там
+                    if (nav.previousBackStackEntry?.destination?.route == Routes.VEHICLE) android.widget.Toast.makeText(ctx, "Лежит на складе гаража", android.widget.Toast.LENGTH_SHORT).show()
+                    nav.popBackStack(); if (a?.getString("install") == "1") nav.navigate(Routes.stockItem(id, install = true))
+                },
             )
         }
         composable(Routes.TO_BUY) {
@@ -305,15 +311,13 @@ fun AppNavHost(
                 onOpenRecord = { nav.navigate(Routes.recordEdit(vid, it)) },
             )
         }
-        composable(Routes.RECORD_EDIT, arguments = listOf(optional("id"), optional("copy"), optional("type"), optional("voice"), optional("scan"), optional("stock"))) { entry ->
+        composable(Routes.RECORD_EDIT, arguments = listOf(optional("id"), optional("copy"), optional("type"), optional("stock"))) { entry ->
             val vehicleId = entry.arguments?.getString("vehicleId")!!
             RecordEditScreen(
                 vehicleId = vehicleId,
                 recordId = entry.arguments?.getString("id"),
                 copyFromId = entry.arguments?.getString("copy"),
                 initialType = entry.arguments?.getString("type"),
-                voiceText = entry.arguments?.getString("voice"),
-                initialScan = entry.arguments?.getString("scan"),
                 fromStock = entry.arguments?.getString("stock"),
                 onDone = { nav.popBackStack() },
                 onRepeat = { fromId ->

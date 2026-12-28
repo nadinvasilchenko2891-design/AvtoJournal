@@ -30,6 +30,6 @@ for i, (f, (t, _)) in enumerate(B.items()): c['boards'][f] = {'x': i * 550, 'y':
 c['notes']['v38t'] = {'kind': 'title1', 'maxW': 2120, 'text': 'V38: записываем вручную, «Покупка» в окне «＋»', 'x': 0, 'y': -260, 'page': 'v38'}
 for p in c['pages']:
     if p['id'] == 'v37': p['name'] = 'V37 · Фото из галереи (чтение по фото убираем)'
-c['pages'] = [{'id': 'v38', 'name': 'V38 · Окно «＋»: вручную и Покупка'}] + [p for p in c['pages'] if p['id'] != 'v38']
+c['pages'] = [{'id': 'v38', 'name': 'V38 · Окно «＋»: вручную и Покупка (сделано, 4.45.0)'}] + [p for p in c['pages'] if p['id'] != 'v38']
 c['launch'] = {'view': 'canvas', 'page': 'v38'}
 json.dump(c, open(OUT + 'canvas.json', 'w'), ensure_ascii=False, indent=1)
