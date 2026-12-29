@@ -24,7 +24,9 @@ class AppContainer(context: Context) {
     val settings = AppSettings(context)
     val lock = AppLock({ settings.pinEnabled.value }, android.os.SystemClock::elapsedRealtime)
     val files = AttachmentStorage(context)
-    val repository = CarRepository(db, photos, files)
+    /** Незаконченные записи (V41). */
+    val drafts = com.avtojournal.data.DraftStore(java.io.File(context.filesDir, "drafts"))
+    val repository = CarRepository(db, photos, files, drafts)
     val backup = BackupManager(context, db, photos, files) { settings.backupPassword() }
     /** Карты городов в телефоне; загрузка идёт, даже если ушли с экрана карты. */
     val offlineMaps = com.avtojournal.data.OfflineMaps(context, CoroutineScope(SupervisorJob() + Dispatchers.IO))
@@ -48,7 +50,7 @@ class AvtoApp : Application() {
         Notifier.createChannels(this)
         runCatching { DailyWorker.schedule(this, container.settings.notificationHour.value) }
         appScope.launch {
-            runCatching { container.repository.cleanupOrphanPhotos() }
+            runCatching { container.repository.cleanupOrphanPhotos(olderThanMs = 60 * 60 * 1000L) }
             runCatching { container.repository.collectPlacesFromHistory() }
             runCatching { removeOldDemoCar() }
             runCatching { container.repository.mergeOilItems() }

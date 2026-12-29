@@ -119,8 +119,24 @@ class DocumentEditViewModel(
                 originalAttachments = repo.getAttachments(documentId)
                 attachments.addAll(originalAttachments)
             }
+            initial = snapshot()
             loaded = true
         }
+    }
+
+    /** Меняли ли что-то с открытия (V41): новое поле — добавить сюда. */
+    private fun snapshot(): List<Any?> = listOf(
+        type, title, number, hasIssue, if (hasIssue) issueDate else 0, hasExpiry, if (hasExpiry) expiryDate else 0, notifyDays, notes, photos.toList(), attachments.toList(),
+    )
+    private var initial by mutableStateOf<List<Any?>>(snapshot())
+    private var finished by mutableStateOf(false)
+    val dirty: Boolean get() = loaded && !finished && (importing > 0 || snapshot() != initial)
+
+    /** «Не сохранять»: только что снятое не нужно. */
+    fun discard() {
+        finished = true
+        photos.filter { p -> originalPhotos.none { it.id == p.id } }.forEach { photoStorage.delete(it.fileName) }
+        attachments.filter { a -> originalAttachments.none { it.id == a.id } }.forEach { files.delete(it.fileName) }
     }
 
     fun addPhotos(uris: List<Uri>) = viewModelScope.launch {
@@ -176,6 +192,7 @@ class DocumentEditViewModel(
         val removed = originalPhotos.filter { p -> photos.none { it.id == p.id } }
         val removedAtt = originalAttachments.filter { a -> attachments.none { it.id == a.id } }
         repo.saveDocument(doc, added, removed, attachments.toList(), removedAtt)
+        finished = true
         onDone()
     }
 
@@ -210,11 +227,22 @@ fun DocumentEditScreen(vehicleId: String, documentId: String?, onDone: () -> Uni
         if (uris.isNotEmpty()) vm.addPhotos(uris)
     }
 
+    var askLeave by remember { mutableStateOf(false) }
+    val dirty by remember(vm) { androidx.compose.runtime.derivedStateOf { vm.dirty } }
+    androidx.activity.compose.BackHandler(enabled = dirty) { askLeave = true }
+    if (askLeave) com.avtojournal.ui.LeaveDialog(
+        title = if (documentId == null) "Сохранить документ?" else "Сохранить изменения?",
+        what = listOfNotNull(vm.title.ifBlank { vm.type }, vm.photos.size.takeIf { it > 0 }?.let { "$it фото" }).joinToString(" · "),
+        canSave = vm.loaded && vm.importing == 0,
+        onSave = { askLeave = false; vm.save { buzz(); onDone() } }, onStay = { askLeave = false },
+        onDiscard = { askLeave = false; vm.discard(); onDone() },
+    )
+
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(if (documentId == null) "Новый документ" else "Документ") },
-                navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
+                navigationIcon = { IconButton(onClick = { if (vm.dirty) askLeave = true else onDone() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
                 actions = {
                     if (documentId != null) {
                         IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, "Удалить") }

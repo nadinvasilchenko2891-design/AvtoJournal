@@ -270,6 +270,16 @@ class BigFontTest {
         rule.onNode(hasText("Название *") and hasSetTextAction()).performTextInput("Свечи зажигания")
         androidx.test.espresso.Espresso.closeSoftKeyboard(); Thread.sleep(800)
         click("Готово"); waitFor("Итого"); click("По-разному"); checkScreen("покупка_списком")
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        waitFor("Не сохранять"); check("вопрос_назад"); shot("вопрос_назад"); click("Не сохранять"); waitFor("Обновить")
+        // V41: незаконченная запись на Главной и в «＋»
+        run {
+            val c = (ctx.applicationContext as AvtoApp).container
+            val car = runBlocking { c.repository.observeVehicles().first() }.first()
+            c.drafts.save(com.avtojournal.data.Draft("big-d", car.id, type = "PARTS", title = "Покупка: фильтр масляный, масло 5W-30, свечи зажигания и ещё 2", amount = 12750.0, photos = 3))
+            waitFor("Незаконченная запись"); checkScreen("черновик_главная")
+            c.drafts.clear()
+        }
         val app = ctx.applicationContext as AvtoApp
         app.container.settings.setOnboardingDone(false)
         runBlocking { app.container.db.clearAllTables() }

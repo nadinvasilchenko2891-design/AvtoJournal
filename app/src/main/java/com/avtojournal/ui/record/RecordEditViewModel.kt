@@ -37,12 +37,14 @@ import com.avtojournal.ui.Fmt
 import com.avtojournal.ui.asInput
 import com.avtojournal.ui.parseDouble
 import com.avtojournal.ui.parseInt
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Где бывает гарантия на работу мастера. */
 val warrantyTypes = setOf(RecordType.REPAIR, RecordType.SERVICE, RecordType.TIRES, RecordType.DIAG, RecordType.OTHER)
 
+@kotlinx.serialization.Serializable
 data class RecordForm(
     val type: RecordType = RecordType.SERVICE,
     val title: String = "",
@@ -70,7 +72,37 @@ data class RecordForm(
 )
 
 /** Простая покупка (V39): всё о детали, кроме названия, цены и магазина — они в [RecordForm]. */
+@kotlinx.serialization.Serializable
 data class BuyForm(val qty: String = "1", val brand: String = "", val number: String = "", val warrantyUntil: Long? = null)
+
+/** Всё, что вписано в форму (V41): сравнить «меняли ли что-то» и сохранить черновик. Новое поле формы — добавить сюда. */
+@kotlinx.serialization.Serializable
+data class RecordState(
+    val form: RecordForm = RecordForm(),
+    val doneItems: Set<String> = emptySet(),
+    val resolved: Set<String> = emptySet(),
+    val photos: List<Photo> = emptyList(),
+    val parts: List<Part> = emptyList(),
+    val draftParts: Set<String> = emptySet(),
+    val partOrigin: Map<String, String> = emptyMap(),
+    val attachments: List<Attachment> = emptyList(),
+    val codes: List<CodeDraft> = emptyList(),
+    val simple: Boolean = false,
+    val many: Boolean = false,
+    val titleAuto: Boolean = true,
+    val buy: BuyForm = BuyForm(),
+    val buyPart: Part? = null,
+    val dest: Dest = Dest.CAR,
+    val mixed: Set<String> = emptySet(),
+    val stockPlace: String = "",
+    val returnUntil: Long? = null,
+    val here: com.avtojournal.data.MyPoint? = null,
+    val startInGarage: Boolean = false,
+    /** Деталь в открытом окне, ещё не добавленная кнопкой «Готово». */
+    val typed: Part? = null,
+)
+
+private val stateJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
 /** Куда детали покупки (V40). */
 enum class Dest(val title: String) { CAR("На машину"), GARAGE("В гараж"), MIX("По-разному") }
@@ -87,8 +119,13 @@ class RecordEditViewModel(
     /** Поставить со склада: «id:сколько». */
     private val fromStock: String? = null,
     /** «＋» → Покупка → «В гараж, на склад». */
-    val startInGarage: Boolean = false,
+    garageFirst: Boolean = false,
+    /** id новой записи: экран помнит его, даже если Android закрыл приложение, пока открыта камера. */
+    formId: String = newId(),
+    private val drafts: com.avtojournal.data.DraftStore? = null,
 ) : ViewModel() {
+    var startInGarage by mutableStateOf(garageFirst)
+        private set
     var form by mutableStateOf(RecordForm())
     var loaded by mutableStateOf(false)
         private set
@@ -193,7 +230,7 @@ class RecordEditViewModel(
     private var allBrands: List<String> = emptyList()
 
     private var original: CarRecord? = null
-    val id = recordId ?: newId()
+    val id = recordId ?: formId
     val isNew get() = original == null
 
     init {
@@ -287,9 +324,96 @@ class RecordEditViewModel(
                 takeFromStock(item, (s.substringAfter(':').toDoubleOrNull() ?: 1.0).coerceAtMost(garage.left(item)))
             }
             choosePurchaseForm()
+            initial = snapshot()
+            drafts?.get(id)?.takeIf { it.vehicleId == vehicleId }?.let { d ->
+                runCatching { stateJson.decodeFromString(RecordState.serializer(), d.state) }.getOrNull()?.let { restore(it); resumed = true }
+            }
             loaded = true
+            // запоминаем набранное, пока человек пишет
+            androidx.compose.runtime.snapshotFlow { snapshot() }.collectLatest { kotlinx.coroutines.delay(400); keepDraft() }
         }
     }
+
+    // ---------- набранное не теряется (V41) ----------
+    /** Форма, какой её открыли. */
+    private var initial by mutableStateOf<RecordState?>(null)
+    /** Сохранили или отказались — черновик больше не нужен. */
+    private var finished by mutableStateOf(false)
+    /** Форма открыта из черновика. */
+    var resumed by mutableStateOf(false)
+        private set
+    /** Что сейчас вписано в окне детали и с чего оно началось. */
+    private var typedPart by mutableStateOf<Part?>(null)
+    private var typedStart: Part? = null
+
+    /** Окно детали сообщает, что в нём вписано; первое сообщение — исходное состояние. */
+    fun typing(p: Part) {
+        if (typedStart?.id != p.id) typedStart = p
+        typedPart = p
+    }
+    private fun typedNow(): Part? = typedPart?.takeIf { editPart?.id == it.id && it != typedStart }
+
+    private fun snapshot() = RecordState(
+        form, doneItems, resolved, photos.toList(), parts.toList(), draftParts, partOrigin.toMap(), attachments.toList(), codes.toList(),
+        simple, many, titleAuto, buy, buyPart, dest, mixed, stockPlace, returnUntil, herePoint, startInGarage, typedNow(),
+    )
+
+    private fun restore(s: RecordState) {
+        form = s.form; doneItems = s.doneItems; resolved = s.resolved
+        photos.clear(); photos.addAll(s.photos.filter { photoStorage.file(it.fileName).exists() })
+        parts.clear(); parts.addAll(s.parts); draftParts = s.draftParts
+        partOrigin.clear(); partOrigin.putAll(s.partOrigin)
+        attachments.clear(); attachments.addAll(s.attachments.filter { files.file(it.fileName).exists() })
+        codes.clear(); codes.addAll(s.codes)
+        simple = s.simple; many = s.many; titleAuto = s.titleAuto; buy = s.buy; buyPart = s.buyPart
+        dest = s.dest; mixed = s.mixed; stockPlace = s.stockPlace; returnUntil = s.returnUntil
+        herePoint = s.here; startInGarage = s.startInGarage
+        s.typed?.let { t ->
+            // окно детали откроется снова с вписанным; «не изменено» для него — то, что было до набора
+            typedStart = parts.firstOrNull { it.id == t.id } ?: Part(id = t.id, recordId = id, name = "")
+            typedPart = t; editPart = t
+        }
+    }
+
+    /** Есть что терять. */
+    val dirty: Boolean get() = loaded && !finished && (importing > 0 || snapshot() != initial)
+
+    private fun newPhotoFiles() = photos.filter { p -> originalPhotos.none { it.id == p.id } }.map { it.fileName }
+    private fun newFileNames() = attachments.filter { a -> originalAttachments.none { it.id == a.id } }.map { it.fileName }
+
+    /** «Покупка: фильтр масляный, масло 5W-30» — для вопроса и карточки на Главной. */
+    fun headline(): String = finalTitle().let { t ->
+        if (t.isBlank() || t.equals(form.type.title, ignoreCase = true)) form.type.title
+        else "${form.type.title}: " + if (t.getOrNull(1)?.isLowerCase() == true) t.replaceFirstChar { it.lowercaseChar() } else t
+    }
+
+    /** Запомнить набранное сейчас же (экран уходит с глаз). Файл маленький — пишем сразу, без очереди: черновик не вернётся после «Сохранить». */
+    fun keepDraft() {
+        if (!loaded || finished) return
+        val store = drafts ?: return
+        val s = snapshot()
+        if (s == initial) { store.remove(id); return }
+        runCatching {
+            store.save(
+                com.avtojournal.data.Draft(
+                    id = id, vehicleId = vehicleId, recordId = original?.id, savedAt = now(), type = form.type.name, title = headline(),
+                    amount = total, currency = form.currency, photos = photos.size, newPhotos = newPhotoFiles(), newFiles = newFileNames(),
+                    state = stateJson.encodeToString(RecordState.serializer(), s),
+                )
+            )
+        }
+    }
+
+    private fun closeDraft() { finished = true; drafts?.remove(id) }
+
+    /** «Не сохранять»: только что снятое не нужно, готовая запись остаётся прежней. */
+    fun discard() {
+        val p = newPhotoFiles(); val f = newFileNames()
+        closeDraft()
+        p.forEach(photoStorage::delete); f.forEach(files::delete)
+    }
+
+    override fun onCleared() { keepDraft() }
 
     // ---------- простая покупка (V39) ----------
     /** Покупка одной детали: цена в «Сумме», остальное в [buy]; в подробной форме — null и список [parts]. */
@@ -343,13 +467,14 @@ class RecordEditViewModel(
             form = form.copy(amount = "")
             many = true; titleAuto = true
         }
+        typedPart = null; typedStart = null
         editPart = Part(recordId = id, name = "", quantity = 1.0)
     }
 
     /** Закрыли окно детали. Новую так и не добавили — её фото не нужны; осталась одна — снова простая форма. */
     fun closePart() {
         val p = editPart ?: return
-        editPart = null
+        editPart = null; typedPart = null; typedStart = null
         if (parts.none { it.id == p.id }) photos.filter { it.partId == p.id }.forEach { removePhoto(it) }
         if (many && titleAuto && parts.size <= 1) {
             form = form.copy(title = parts.firstOrNull()?.name.orEmpty())
@@ -418,6 +543,7 @@ class RecordEditViewModel(
         if (saving || !canStock) return@launch
         saving = true
         persist()
+        closeDraft()
         val item = repo.recordToStock(id)
         saving = false
         // переход между экранами — только в главном потоке (CLAUDE.md)
@@ -434,6 +560,8 @@ class RecordEditViewModel(
     // ---------- фото ----------
     fun addPhotos(uris: List<Uri>, partId: String = "") = viewModelScope.launch {
         importing += uris.size
+        // камера вернулась раньше, чем форма прочитала базу
+        androidx.compose.runtime.snapshotFlow { loaded }.first { it }
         for (u in uris) {
             photoStorage.importFromUri(u)?.let { photos.add(Photo(recordId = id, fileName = it, partId = partId)) }
             importing--
@@ -450,6 +578,7 @@ class RecordEditViewModel(
     // ---------- файлы ----------
     fun addFiles(uris: List<Uri>) = viewModelScope.launch {
         importing += uris.size
+        androidx.compose.runtime.snapshotFlow { loaded }.first { it }
         var last: Attachment? = null
         for (u in uris) {
             files.importFromUri(u, id)?.let { attachments.add(it); last = it }
@@ -549,17 +678,20 @@ class RecordEditViewModel(
             val best = found.map { it to com.avtojournal.data.MapLogic.distanceM(lat, lon, it.lat, it.lon).toInt() }
                 .filter { it.second <= 300 }.minByOrNull { it.second } ?: return@launch
             nearStation = best
-            if (form.place.isBlank()) useStation(best.first)
+            if (form.place.isBlank()) useStation(best.first, auto = true)
         }
     }
 
-    fun useStation(mp: com.avtojournal.data.MapPlace) {
+    fun useStation(mp: com.avtojournal.data.MapPlace, auto: Boolean = false) {
         viewModelScope.launch {
             val existing = com.avtojournal.data.MapLogic.linkedPlace(mp, places)
                 ?: places.firstOrNull { it.name.equals(com.avtojournal.data.MapLogic.title(mp), ignoreCase = true) }
             val p = if (existing?.mapId == mp.id) existing else repo.linkMapPlace(mp, existing)
             places = places.filter { it.id != p.id } + p
+            val clean = !dirty
             form = form.copy(place = p.name, placeId = p.id)
+            // АЗС подставилась сама, человек ещё ничего не вписал — спрашивать «сохранить?» не о чем
+            if (auto && clean) initial = snapshot()
         }
     }
 
@@ -646,6 +778,7 @@ class RecordEditViewModel(
         val away = toGarage > 0
         val picked = parts.filter { inGarage(it.id) }.map { it.id }.toSet()
         val report = persist()
+        closeDraft()
         if (away) repo.partsToStock(id, if (picked.isEmpty()) repo.getParts(id).map { it.id }.toSet() else picked, stockPlace, returnUntil)
         // переход между экранами — только в главном потоке (CLAUDE.md)
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) { onDone(report) }
@@ -726,6 +859,7 @@ class RecordEditViewModel(
     private fun round2(v: Double) = Math.round(v * 100) / 100.0
 
     fun delete(onDone: () -> Unit) = viewModelScope.launch {
+        finished = true
         if (recordId != null) repo.deleteRecord(recordId)
         onDone()
     }

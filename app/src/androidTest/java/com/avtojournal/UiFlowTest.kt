@@ -62,6 +62,7 @@ class UiFlowTest {
     fun clean() {
         val app = ctx.applicationContext as AvtoApp
         runBlocking { app.container.db.clearAllTables() }
+        app.container.drafts.clear()
         app.container.settings.setMapOfferClosed() // «Скачать карту?» — в своём сценарии
         app.container.settings.setOnboardingDone(true) // основной сценарий — с пустого гаража
         app.container.settings.clearGuideDone()
@@ -822,6 +823,95 @@ class UiFlowTest {
             click("Галерея", substring = true)
             waitFor("Добавлено фото: 2")
         } finally { androidx.test.espresso.intent.Intents.release() }
+    }
+
+    /** V41: «Назад» спрашивает, только если есть что терять; приложение закрыли — черновик ждёт на Главной и в «＋», вместе с фото. */
+    @Test
+    fun nothingTypedIsLost() = dumpOnFailure {
+        val app = ctx.applicationContext as AvtoApp
+        val repo = app.container.repository
+        val drafts = app.container.drafts
+        fun <T> bg(b: suspend () -> T): T = runBlocking { b() }
+        fun records() = bg { repo.getRecords("d-a") }
+        fun until(what: String, ok: () -> Boolean) {
+            val end = System.currentTimeMillis() + 15_000
+            while (!ok()) { check(System.currentTimeMillis() < end) { "Не дождались: $what" }; rule.waitForIdle(); Thread.sleep(200) }
+        }
+        fun systemBack() = rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        bg { repo.saveVehicle(com.avtojournal.data.Vehicle(id = "d-a", name = "Octavia белая", initialOdometer = 200000)) }
+        click("Octavia белая")
+        // ничего не вписали — выходим без вопросов
+        openAdd("на машину, в гараж или общий расход"); click("На эту машину"); waitFor("Производитель"); idle(600)
+        clickDesc("Назад"); waitFor("Обновить")
+        // вписали — спрашивает и системная «Назад», и стрелка вверху
+        openAdd("на машину, в гараж или общий расход"); click("На эту машину"); waitFor("Производитель")
+        type("Что купили", "Фильтр масляный"); type("Цена за всё", "350")
+        androidx.test.espresso.Espresso.closeSoftKeyboard(); idle(600)
+        systemBack(); waitFor("Сохранить запись?"); waitFor("Покупка: фильтр масляный", substring = true)
+        screen("leave_ask")
+        click("Продолжить ввод"); waitFor("Фильтр масляный")
+        clickDesc("Назад"); waitFor("Сохранить запись?"); click("Не сохранять"); waitFor("Обновить"); idle(600)
+        org.junit.Assert.assertTrue("не сохранили — ни записи, ни черновика", records().isEmpty() && drafts.all.value.isEmpty())
+        // «Сохранить» прямо из вопроса
+        openAdd("на машину, в гараж или общий расход"); click("На эту машину"); waitFor("Производитель")
+        type("Что купили", "Щётки"); type("Цена за всё", "640")
+        clickDesc("Назад"); waitFor("Сохранить запись?"); click("Сохранить")
+        until("запись сохранена") { records().singleOrNull()?.cost == 640.0 }
+        waitFor("Обновить")
+
+        // две детали и фото; приложение закрыли на середине третьей
+        androidx.test.espresso.intent.Intents.init()
+        try {
+            androidx.test.espresso.intent.Intents.intending(org.hamcrest.Matchers.not(androidx.test.espresso.intent.matcher.IntentMatchers.isInternal()))
+                .respondWithFunction {
+                    val uri = app.container.photos.newCameraUri()
+                    val bmp = Bitmap.createBitmap(600, 400, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(100, 116, 139)) }
+                    FileOutputStream(File(File(ctx.cacheDir, "camera"), uri.lastPathSegment!!)).use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+                    android.app.Instrumentation.ActivityResult(
+                        android.app.Activity.RESULT_OK,
+                        android.content.Intent().apply { clipData = android.content.ClipData.newRawUri("", uri); addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) },
+                    )
+                }
+            openAdd("на машину, в гараж или общий расход"); click("На эту машину")
+            type("Что купили", "Фильтр масляный"); type("Цена за всё", "350")
+            click("Фото или файл", substring = true); click("Галерея"); idle(1500)
+        } finally { androidx.test.espresso.intent.Intents.release() }
+        click("+ Ещё деталь"); waitFor("Готово и ещё одну")
+        type("Название *", "Масло 5W-30"); type("Цена за всё", "1500"); click("Готово и ещё одну"); idle(800)
+        type("Название *", "Свечи"); type("Цена за всё", "900")
+        until("черновик записан") { drafts.all.value.singleOrNull()?.state?.contains("Свечи") == true }
+        val old = rule.activity
+        rule.runOnUiThread { old.finish() }
+        until("приложение закрыто") { old.isDestroyed }
+        val again = androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java)
+        try {
+            waitFor("Незаконченная запись"); waitFor("Покупка: фильтр масляный, масло 5W-30", substring = true)
+            org.junit.Assert.assertEquals("в Журнал и суммы не попало", listOf(640.0), records().map { it.cost })
+            // уборка мусора при запуске не стирает снимок черновика, и с диска он читается
+            bg { repo.cleanupOrphanPhotos() }
+            val d = com.avtojournal.data.DraftStore(File(ctx.filesDir, "drafts")).all.value.single()
+            org.junit.Assert.assertTrue(d.newPhotos.single().let { app.container.photos.file(it).length() > 0 })
+            screen("draft_home")
+            clickDesc("Новая запись"); waitFor("Продолжить незаконченную")
+            screen("draft_plus")
+            click("Продолжить незаконченную", substring = true)
+            // окно третьей детали открылось снова, вписанное на месте
+            waitFor("Готово и ещё одну"); waitFor("Свечи"); click("Готово")
+            waitFor("Продолжаем с того места, где остановились"); waitFor("Итого")
+            waitFor(com.avtojournal.ui.Fmt.money(2750.0, "").trim(), substring = true)
+            screen("draft_again")
+            save()
+            until("покупка сохранена") { records().any { it.cost == 2750.0 } }
+            val r = records().first { it.cost == 2750.0 }
+            org.junit.Assert.assertEquals(1, bg { repo.getPhotos(r.id) }.count { app.container.photos.file(it.fileName).exists() })
+            until("черновика больше нет") { drafts.all.value.isEmpty() }
+            waitFor("Обновить"); idle(500)
+            rule.onAllNodes(hasText("Незаконченная запись")).assertCountEquals(0)
+            // готовая запись: передумали — остаётся прежней
+            tab("Журнал"); click("Щётки"); waitFor("Производитель"); type("Производитель", "Bosch")
+            clickDesc("Назад"); waitFor("Сохранить изменения?"); click("Не сохранять"); idle(600)
+            org.junit.Assert.assertEquals("", bg { repo.getParts(records().first { it.title == "Щётки" }.id) }.single().brand)
+        } finally { again.close() }
     }
 
     /** V40: несколько деталей одной покупкой: общий магазин и сумма, у каждой детали свои фото, чек отдельно. */

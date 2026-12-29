@@ -120,6 +120,7 @@ fun VehicleDetailScreen(
     onEdit: (focus: String?) -> Unit,
     onAddRecord: (type: String) -> Unit,
     onAddStock: () -> Unit = {},
+    onDraft: (com.avtojournal.data.Draft) -> Unit = {},
     onOpenRecord: (String) -> Unit,
     onOpenDocument: (String?) -> Unit,
     onNavSettings: () -> Unit,
@@ -140,6 +141,11 @@ fun VehicleDetailScreen(
     var guideDone by remember { mutableStateOf(container.settings.guideDone) }
     val vm = appViewModel { VehicleDetailViewModel(it.repository, vehicleId) }
     val vehicle by vm.vehicle.collectAsStateWithLifecycle()
+    // незаконченные записи (V41): своей машины — первыми, чужие — с названием машины
+    val allDrafts by container.drafts.all.collectAsStateWithLifecycle()
+    val carNames by androidx.compose.runtime.remember { container.repository.observeVehicles() }.collectAsStateWithLifecycle(emptyList())
+    val drafts = allDrafts.filter { d -> carNames.any { it.id == d.vehicleId } }.sortedByDescending { it.vehicleId == vehicleId }
+    var dropDraft by androidx.compose.runtime.remember { mutableStateOf<com.avtojournal.data.Draft?>(null) }
     val records by vm.records.collectAsStateWithLifecycle()
     val photoCounts by vm.photoCounts.collectAsStateWithLifecycle()
     val maintenance by vm.maintenance.collectAsStateWithLifecycle()
@@ -360,6 +366,8 @@ fun VehicleDetailScreen(
                         com.avtojournal.data.Signals.build(v, records, parts, odo, range, unit, { Fmt.decimal(it) })
                     }
                     HomeTab(
+                        drafts = drafts, draftCar = { d -> if (d.vehicleId == vehicleId) null else carNames.firstOrNull { it.id == d.vehicleId }?.name },
+                        onDraft = onDraft, onDropDraft = { dropDraft = it },
                         vehicle = v, odo = odo, estimated = estimated, range = range, signals = signals,
                         soon = soonItems(maintenance, documents, estimated, unit),
                         openComplaints = complaints.count { !it.resolved },
@@ -535,11 +543,19 @@ fun VehicleDetailScreen(
         }
     }
 
+    dropDraft?.let { d ->
+        com.avtojournal.ui.ConfirmDialog(
+            title = "Удалить незаконченную?", text = if (d.recordId == null) "«${d.title}» — набранное и снятые фото пропадут." else "Правки пропадут, сама запись «${d.title}» останется прежней.",
+            onConfirm = { container.repository.dropDraft(d); dropDraft = null }, onDismiss = { dropDraft = null },
+        )
+    }
+
     // ---------- окно «+» ----------
     if (addSheet) {
         AddSheet(
             onRecord = { t -> addSheet = false; onAddRecord(t.name) },
             onStock = { addSheet = false; onAddStock() },
+            draft = drafts.firstOrNull { it.vehicleId == vehicleId && it.recordId == null }, onDraft = { addSheet = false; onDraft(it) },
             onCost = { addSheet = false; costDialog = true },
             carName = v?.name.orEmpty(),
             onComplaint = { addSheet = false; editComplaint = com.avtojournal.data.Complaint(vehicleId = vehicleId, text = "", odometer = estimated.takeIf { it > 0 }) },

@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 /** Код ошибки в форме записи: код, статус, описание и заметка. */
+@kotlinx.serialization.Serializable
 data class CodeDraft(
     val code: String,
     val status: String = CodeStatus.ACTIVE,
@@ -19,6 +20,7 @@ class CarRepository(
     private val db: AppDatabase,
     private val photos: PhotoStorage,
     private val files: AttachmentStorage? = null,
+    private val drafts: DraftStore? = null,
 ) {
     private val vehicleDao = db.vehicleDao()
     private val recordDao = db.recordDao()
@@ -214,6 +216,14 @@ class CarRepository(
         }
         photoFiles.forEach(photos::delete)
         att.forEach { files?.delete(it.fileName) }
+        drafts?.get(id)?.let(::dropDraft)
+    }
+
+    /** Удалить черновик вместе с тем, что для него сняли. Фото готовой записи не трогаем. */
+    fun dropDraft(d: Draft) {
+        drafts?.remove(d.id)
+        d.newPhotos.forEach(photos::delete)
+        d.newFiles.forEach { files?.delete(it) }
     }
 
     /** Импорт записей из CSV в машину. Возвращает (добавлено, пропущено повторов). */
@@ -625,17 +635,25 @@ class CarRepository(
 
     // ---------- Обслуживание ----------
     /** Удаляет файлы, на которые больше нет ссылок (например, если форму закрыли без сохранения). */
-    suspend fun cleanupOrphanPhotos() {
+    suspend fun cleanupOrphanPhotos(olderThanMs: Long = 0) {
         val used = HashSet<String>()
+        // машины больше нет — и её черновик не нужен
+        drafts?.all?.value?.filter { vehicleDao.get(it.vehicleId) == null }?.forEach(::dropDraft)
+        val kept = drafts?.all?.value.orEmpty()
+        kept.forEach { used += it.newPhotos }
+        // при запуске: камера могла только что вернуть снимок в ещё не сохранённую форму — свежее не трогаем
+        val edge = now() - olderThanMs
+        fun old(f: java.io.File) = olderThanMs == 0L || f.lastModified() < edge
         photoDao.getAll().forEach { used += it.fileName }
         documentPhotoDao.getAll().forEach { used += it.fileName }
         vehicleDao.getAll().forEach { v -> v.photoFile?.let { used += it } }
         garageDao.getItems().forEach { i -> used += i.allFiles() }
-        photos.allFileNames().filter { it !in used }.forEach(photos::delete)
-        photos.clearCameraCache()
+        photos.allFileNames().filter { it !in used && old(photos.file(it)) }.forEach(photos::delete)
+        photos.clearCameraCache(olderThanMs)
         files?.let { fs ->
             val usedFiles = attachmentDao.getAll().map { it.fileName }.toHashSet()
-            fs.allFileNames().filter { it !in usedFiles }.forEach(fs::delete)
+            kept.forEach { usedFiles += it.newFiles }
+            fs.allFileNames().filter { it !in usedFiles && old(fs.file(it)) }.forEach(fs::delete)
         }
     }
 }

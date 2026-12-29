@@ -64,6 +64,8 @@ object Fmt {
 
     fun dateTime(t: Long): String = dateTime.format(Date(t))
     fun date(t: Long): String = date.format(Date(t))
+    /** «сегодня, 14:20» / «28.12.2026, 14:20». */
+    fun recent(t: Long): String = (if (date(t) == date(System.currentTimeMillis())) "сегодня" else date(t)) + ", " + time(t)
     fun time(t: Long): String = time.format(Date(t))
     fun month(t: Long): String = month.format(Date(t)).replaceFirstChar { it.titlecase(ru) }
     fun fileStamp(t: Long): String = fileStamp.format(Date(t))

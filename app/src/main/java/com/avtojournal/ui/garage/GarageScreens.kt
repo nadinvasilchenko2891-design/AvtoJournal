@@ -268,9 +268,13 @@ private fun Field(label: String, value: String, number: Boolean = false, suffix:
 
 @Composable
 private fun FormDialog(
-    title: String, ok: Boolean, onDismiss: () -> Unit, onSave: () -> Unit, onDelete: (() -> Unit)? = null, save: String = "Готово", content: @Composable ColumnScope.() -> Unit,
-) = AlertDialog(
-    onDismissRequest = onDismiss, title = { Text(title) },
+    title: String, ok: Boolean, onDismiss: () -> Unit, onSave: () -> Unit, onDelete: (() -> Unit)? = null, save: String = "Готово",
+    /** Что вписали; не пусто — мимо окна и «Назад» спрашивают, а не теряют. */
+    typed: String = "", content: @Composable ColumnScope.() -> Unit,
+) {
+    var askLeave by remember { mutableStateOf(false) }
+    AlertDialog(
+    onDismissRequest = { if (typed.isNotEmpty()) askLeave = true else onDismiss() }, title = { Text(title) },
     text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             content()
@@ -279,7 +283,12 @@ private fun FormDialog(
     },
     confirmButton = { TextButton(enabled = ok, onClick = onSave) { Text(save) } },
     dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
-)
+    )
+    if (askLeave) com.avtojournal.ui.LeaveDialog(
+        title = "Сохранить?", what = typed, canSave = ok,
+        onSave = { askLeave = false; onSave() }, onStay = { askLeave = false }, onDiscard = { askLeave = false; onDismiss() },
+    )
+}
 
 // ======================= Склад =======================
 
@@ -390,22 +399,37 @@ fun StockEditScreen(itemId: String?, title0: String, vehicle0: String?, buyId: S
     val taken = if (old == null) 0.0 else GarageSnapshot.round3(old.quantity - g.left(old))
     val okQty = amount > 0 && amount >= taken
 
+    val canSave = name.isNotBlank() && okQty && !saving
+    fun save() {
+        saving = true
+        scope.launch {
+            c.repository.saveStock(
+                base.copy(
+                    name = name.trim(), brand = brand.trim(), partNumber = number.trim(), price = parseDouble(price) ?: 0.0, quantity = amount, unit = unit,
+                    shop = shop.trim(), location = place.trim(), vehicleIds = fits, boughtAt = date, returnUntil = back.takeIf { it > 0 }, warrantyUntil = warranty.takeIf { it > 0 }, notes = notes.trim(),
+                ).withPhotos(picList), boughtFrom = buyId,
+            )
+            // переход между экранами — только в главном потоке (CLAUDE.md)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) { buzz(); onSaved(base.id) }
+        }
+    }
+    // ---------- «Назад» с несохранённым (V41); новое поле — добавить сюда ----------
+    val typed = listOf(name, brand, number, price, qty, unitPicked, shop, place, fits, date, back, pics, warranty, notes).toString()
+    val start = rememberSaveable { typed }
+    val dirty = typed != start && !saving
+    var askLeave by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = dirty) { askLeave = true }
+    if (askLeave) com.avtojournal.ui.LeaveDialog(
+        title = if (old == null) "Положить на склад?" else "Сохранить изменения?",
+        what = listOfNotNull(name.trim().ifBlank { "Название не вписано" }, parseDouble(price)?.let { Fmt.money(it, currency) }).joinToString(" · "), canSave = canSave,
+        onSave = { askLeave = false; save() }, onStay = { askLeave = false },
+        onDiscard = { askLeave = false; (picList - base.allFiles().toSet()).forEach(c.photos::delete); onBack() },
+    )
+
     Page(
-        if (old == null) "На склад" else "Изменить деталь", onBack = onBack,
+        if (old == null) "На склад" else "Изменить деталь", onBack = { if (dirty) askLeave = true else onBack() },
         bottom = {
-            SaveBar(if (old == null) "Положить на склад" else "Сохранить", name.isNotBlank() && okQty && !saving) {
-                saving = true
-                scope.launch {
-                    c.repository.saveStock(
-                        base.copy(
-                            name = name.trim(), brand = brand.trim(), partNumber = number.trim(), price = parseDouble(price) ?: 0.0, quantity = amount, unit = unit,
-                            shop = shop.trim(), location = place.trim(), vehicleIds = fits, boughtAt = date, returnUntil = back.takeIf { it > 0 }, warrantyUntil = warranty.takeIf { it > 0 }, notes = notes.trim(),
-                        ).withPhotos(picList), boughtFrom = buyId,
-                    )
-                    // переход между экранами — только в главном потоке (CLAUDE.md)
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) { buzz(); onSaved(base.id) }
-                }
-            }
+            SaveBar(if (old == null) "Положить на склад" else "Сохранить", canSave, ::save)
         },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -733,6 +757,7 @@ private fun CostDialog(e: GarageEntry, exists: Boolean, onDismiss: () -> Unit, o
     FormDialog(
         if (exists) "Расход" else "Новый расход", ok = title.isNotBlank() && (parseDouble(amount) ?: 0.0) > 0, onDismiss = onDismiss,
         onSave = { onSave(e.copy(title = title, amount = parseDouble(amount) ?: 0.0, date = date, text = text.trim())) }, onDelete = if (exists) onDelete else null,
+        typed = if (title == e.title && (parseDouble(amount) ?: 0.0) == e.amount && text == e.text) "" else listOf(title, amount.ifBlank { "" }.let { if (it.isBlank()) "" else "$it $currency" }).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Расход" },
     ) {
         Field("На что *", title) { title = it }
         Field("Сумма *", amount, number = true, suffix = currency) { amount = it }

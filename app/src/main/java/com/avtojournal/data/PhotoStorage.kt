@@ -31,8 +31,9 @@ class PhotoStorage(private val context: Context, dirName: String = "photos") {
         return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
     }
 
-    fun clearCameraCache() {
-        File(context.cacheDir, "camera").listFiles()?.forEach { it.delete() }
+    fun clearCameraCache(olderThanMs: Long = 0) {
+        val edge = System.currentTimeMillis() - olderThanMs
+        File(context.cacheDir, "camera").listFiles()?.filter { olderThanMs == 0L || it.lastModified() < edge }?.forEach { it.delete() }
     }
 
     /** Копирует картинку из Uri (галерея/камера) в хранилище. Возвращает имя файла. */

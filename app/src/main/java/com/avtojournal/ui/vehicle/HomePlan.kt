@@ -152,6 +152,11 @@ fun HomeTab(
     firstSteps: com.avtojournal.data.FirstSteps? = null,
     onFirstStep: (com.avtojournal.data.FirstStep) -> Unit = {},
     onHideFirstSteps: () -> Unit = {},
+    drafts: List<com.avtojournal.data.Draft> = emptyList(),
+    /** Название машины, если черновик от другой. */
+    draftCar: (com.avtojournal.data.Draft) -> String? = { null },
+    onDraft: (com.avtojournal.data.Draft) -> Unit = {},
+    onDropDraft: (com.avtojournal.data.Draft) -> Unit = {},
 ) {
     val container = LocalAppContainer.current
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
@@ -203,6 +208,11 @@ fun HomeTab(
                     colors = ButtonDefaults.buttonColors(containerColor = if (isDark()) Color(0xFFDCE8FF) else Color.White, contentColor = Color(0xFF1A56BE)),
                 ) { Text("Обновить", fontWeight = FontWeight.Bold) }
             }
+        }
+
+        // ---------- незаконченные записи (V41) ----------
+        items(drafts, key = { "draft_" + it.id }) { d ->
+            DraftCard(d, draftCar(d), if (d.currency.isBlank()) currency else symbolOf(d.currency), onOpen = { onDraft(d) }, onDrop = { onDropDraft(d) })
         }
 
         // ---------- вывод + что требует внимания: ОДНА карточка (V26) ----------
@@ -479,6 +489,8 @@ fun AddSheet(
     onComplaint: () -> Unit,
     onOil: () -> Unit,
     onDismiss: () -> Unit,
+    draft: com.avtojournal.data.Draft? = null,
+    onDraft: (com.avtojournal.data.Draft) -> Unit = {},
 ) {
     var purchase by remember { mutableStateOf(false) }
     ModalBottomSheet(
@@ -496,6 +508,21 @@ fun AddSheet(
             SheetRow(Icons.Filled.AccountBalanceWallet, Color(0xFF0369A1), "Общий расход", "не деталь: инструмент, перчатки", onCost)
         } else Column(Modifier.padding(bottom = 24.dp)) {
             Text("Что записать?", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+            // пока есть незаконченная — первой строкой, чтобы не набирать то же второй раз
+            draft?.let { d ->
+                val type = d.recordType()
+                Row(
+                    Modifier.padding(horizontal = 14.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                        .background(com.avtojournal.ui.StatusColors.bg(com.avtojournal.data.Health.SOON)).clickable { onDraft(d) }.padding(horizontal = 8.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    com.avtojournal.ui.IconTile(type.icon, type.color, 38.dp)
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text("Продолжить незаконченную", fontWeight = FontWeight.Bold)
+                        Text("${type.title} · ${Fmt.recent(d.savedAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
             SheetRow(Icons.Filled.LocalGasStation, com.avtojournal.ui.Palette.fuel, "Заправка", "литры, сумма, пробег") { onRecord(RecordType.FUEL) }
             SheetRow(Icons.Filled.Build, com.avtojournal.ui.Palette.service, "ТО, ремонт", "работа, запчасти, коды ошибок") { onRecord(RecordType.SERVICE) }
             SheetRow(Icons.Filled.ShoppingCart, Color(0xFF7C3AED), "Покупка", "на машину, в гараж или общий расход") { purchase = true }
@@ -504,6 +531,34 @@ fun AddSheet(
                 SheetTile(Icons.Filled.ChatBubbleOutline, com.avtojournal.ui.Palette.repair, "Жалоба", "стучит, тянет…", Modifier.weight(1f), onComplaint)
                 SheetTile(Icons.Filled.WaterDrop, com.avtojournal.ui.Palette.oil, "Долив масла", "сколько литров", Modifier.weight(1f), onOil)
             }
+        }
+    }
+}
+
+private fun com.avtojournal.data.Draft.recordType() = RecordType.entries.firstOrNull { it.name == type } ?: RecordType.OTHER
+
+/** «Незаконченная запись» на Главной: приложение закрыли на середине (V41). */
+@Composable
+private fun DraftCard(d: com.avtojournal.data.Draft, car: String?, currency: String, onOpen: () -> Unit, onDrop: () -> Unit) {
+    val type = d.recordType()
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().softCard().padding(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            com.avtojournal.ui.IconTile(type.icon, type.color, 40.dp)
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(
+                    if (d.recordId == null) "Незаконченная запись" else "Незаконченные правки", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold,
+                    color = com.avtojournal.ui.StatusColors.fg(com.avtojournal.data.Health.SOON),
+                )
+                Text(d.title, style = com.avtojournal.ui.nameStyle(), maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(
+                    listOfNotNull(car, d.amount.takeIf { it > 0 }?.let { Fmt.moneyShort(it, currency) }, d.photos.takeIf { it > 0 }?.let { "$it фото" }, Fmt.recent(d.savedAt)).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onOpen, modifier = Modifier.weight(1f)) { Text("Продолжить", fontWeight = FontWeight.Bold) }
+            com.avtojournal.ui.kit.OutlinedButton(onClick = onDrop) { Text("Удалить") }
         }
     }
 }

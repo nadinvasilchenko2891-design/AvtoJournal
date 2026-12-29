@@ -149,10 +149,13 @@ fun RecordEditScreen(
     onTank: () -> Unit = {},
     onStock: (String) -> Unit = {},
     toGarage: Boolean = false,
+    /** Продолжаем черновик. */
+    draftId: String? = null,
 ) {
     val container = LocalAppContainer.current
     val ctx = LocalContext.current
-    val vm = appViewModel { RecordEditViewModel(it.repository, it.photos, it.files, it.settings, vehicleId, recordId, copyFromId, initialType, fromStock, toGarage) }
+    val formId = rememberSaveable { recordId ?: draftId ?: com.avtojournal.data.newId() }
+    val vm = appViewModel { RecordEditViewModel(it.repository, it.photos, it.files, it.settings, vehicleId, recordId, copyFromId, initialType, fromStock, toGarage, formId, it.drafts) }
     val buzz = com.avtojournal.ui.kit.rememberSavedBuzz()
     val f = vm.form
     val main = container.settings.currency.value
@@ -215,6 +218,14 @@ fun RecordEditScreen(
         if (found.isEmpty()) vm.save(::finish) else issues = found
     }
 
+    // ---------- «Назад» с несохранённым (V41) ----------
+    var askLeave by remember { mutableStateOf(false) }
+    val dirty by remember(vm) { androidx.compose.runtime.derivedStateOf { vm.dirty } }
+    fun leave() { if (vm.dirty) askLeave = true else onDone() }
+    androidx.activity.compose.BackHandler(enabled = dirty) { askLeave = true }
+    // свернули приложение или открыли камеру — Android может его закрыть
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) { vm.keepDraft() }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -227,7 +238,7 @@ fun RecordEditScreen(
                         }
                     )
                 },
-                navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
+                navigationIcon = { IconButton(onClick = ::leave) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
                 actions = {
                     if (recordId != null) {
                         IconButton(onClick = { onRepeat(recordId) }) { Icon(Icons.Filled.ContentCopy, "Повторить") }
@@ -251,6 +262,12 @@ fun RecordEditScreen(
                 .imePadding()
                 .verticalScroll(rememberScrollState()),
         ) {
+            if (vm.resumed) Text(
+                "Продолжаем с того места, где остановились",
+                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = com.avtojournal.ui.StatusColors.fg(com.avtojournal.data.Health.SOON),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                    .background(com.avtojournal.ui.StatusColors.bg(com.avtojournal.data.Health.SOON)).padding(horizontal = 14.dp, vertical = 10.dp),
+            )
             // ---------- Тип: одна строка «Заправка ▾» (выбран в меню «+», менять нужно редко) ----------
             val (typeBg, typeFg) = com.avtojournal.ui.softColors(f.type.color)
             var typeMenu by remember { mutableStateOf(false) }
@@ -785,6 +802,16 @@ fun RecordEditScreen(
             dismissButton = { TextButton(onClick = { issues = emptyList() }) { Text("Исправить") } },
         )
     }
+    if (askLeave) com.avtojournal.ui.LeaveDialog(
+        title = if (recordId == null) "Сохранить запись?" else "Сохранить изменения?",
+        what = listOfNotNull(
+            vm.headline(), vm.total.takeIf { it > 0 }?.let { Fmt.money(it, cur) }, vm.photos.size.takeIf { it > 0 }?.let { "$it фото" },
+        ).joinToString(" · "),
+        canSave = vm.canSave,
+        onSave = { askLeave = false; trySave() },
+        onStay = { askLeave = false },
+        onDiscard = { askLeave = false; vm.discard(); onDone() },
+    )
     report?.let { r -> FillReportDialog(r, main, unit) { report = null; onDone() } }
     if (askStock) {
         val files = vm.attachments.isNotEmpty()
@@ -842,6 +869,7 @@ fun RecordEditScreen(
             onSave = { vm.savePart(it); vm.closePart() },
             onMore = if (exists || !vm.many) null else ({ vm.savePart(it); vm.addMore() }),
             onDelete = if (exists) ({ vm.deletePart(p); vm.closePart() }) else null,
+            onTyping = { vm.typing(it) },
             onDismiss = { vm.closePart() },
         ) }
     }
@@ -1333,6 +1361,8 @@ private fun PartDialog(
     /** «Готово и ещё одну»; null — кнопки нет. */
     onMore: ((Part) -> Unit)?,
     onDelete: (() -> Unit)?,
+    /** Что сейчас вписано — в черновик. */
+    onTyping: (Part) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var name by rememberSaveable { mutableStateOf(initial.name) }
@@ -1346,9 +1376,21 @@ private fun PartDialog(
     var notes by rememberSaveable { mutableStateOf(initial.notes) }
     var askDelete by remember { mutableStateOf(false) }
     val dec = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+    val part = {
+        initial.copy(
+            name = name.trim(), brand = brand.trim(), partNumber = number.trim(), shop = shop.trim(),
+            price = parseDouble(price), quantity = parseDouble(qty),
+            warrantyUntil = if (hasWarranty) warrantyDate else null,
+            notes = notes.trim(),
+        )
+    }
+    val start = rememberSaveable { part().toString() }
+    var askLeave by remember { mutableStateOf(false) }
+    LaunchedEffect(part()) { onTyping(part()) }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        // мимо окна или «Назад» с вписанным — спрашиваем; кнопка «Отмена» закрывает сразу
+        onDismissRequest = { if (part().toString() != start && name.isNotBlank()) askLeave = true else onDismiss() },
         title = { Text(if (purchase) "Деталь" else if (onDelete == null) "Запчасть" else "Изменить запчасть") },
         text = {
             // отступ сверху — чтобы подпись первого поля не обрезалась
@@ -1440,16 +1482,15 @@ private fun PartDialog(
             }
         },
         confirmButton = {
-            val part = { initial.copy(
-                        name = name.trim(), brand = brand.trim(), partNumber = number.trim(), shop = shop.trim(),
-                        price = parseDouble(price), quantity = parseDouble(qty),
-                        warrantyUntil = if (hasWarranty) warrantyDate else null,
-                        notes = notes.trim(),
-                    ) }
             TextButton(enabled = name.isNotBlank(), onClick = { onSave(part()) }) { Text("Готово") }
             if (onMore != null) TextButton(enabled = name.isNotBlank(), onClick = { onMore(part()) }) { Text("Готово и ещё одну") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
+    )
+    if (askLeave) com.avtojournal.ui.LeaveDialog(
+        title = if (onDelete == null) "Добавить деталь?" else "Сохранить изменения?",
+        what = listOfNotNull(name.trim(), parseDouble(price)?.let { Fmt.money(it, currency) }).joinToString(" · "), canSave = true,
+        onSave = { askLeave = false; onSave(part()) }, onStay = { askLeave = false }, onDiscard = { askLeave = false; onDismiss() },
     )
     if (askDelete && onDelete != null) {
         ConfirmDialog(title = "Удалить запчасть?", text = "«$name» и её фото будут убраны из записи.", onConfirm = onDelete, onDismiss = { askDelete = false })

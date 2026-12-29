@@ -331,3 +331,20 @@ fun SaveBar(text: String, enabled: Boolean, onClick: () -> Unit) {
         }
     }
 }
+
+/** «Назад» с несохранённым (V41). Нажатие мимо окна = «Продолжить ввод»: случайно ничего не теряется. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LeaveDialog(title: String, what: String, canSave: Boolean, onSave: () -> Unit, onStay: () -> Unit, onDiscard: () -> Unit) {
+    androidx.compose.material3.BasicAlertDialog(onDismissRequest = onStay) {
+        Surface(shape = RoundedCornerShape(26.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            androidx.compose.foundation.layout.Column(Modifier.padding(horizontal = 22.dp, vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                if (what.isNotBlank()) Text(what, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Button(onClick = onSave, enabled = canSave, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Text("Сохранить", fontWeight = FontWeight.Bold) }
+                OutlinedButton(onClick = onStay, modifier = Modifier.fillMaxWidth()) { Text("Продолжить ввод") }
+                TextButton(onClick = onDiscard, modifier = Modifier.fillMaxWidth()) { Text("Не сохранять", color = MaterialTheme.colorScheme.error) }
+            }
+        }
+    }
+}
