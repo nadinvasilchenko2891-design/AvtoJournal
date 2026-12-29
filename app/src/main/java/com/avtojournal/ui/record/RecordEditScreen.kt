@@ -925,10 +925,10 @@ private fun StockPoint(text: String) {
 @Composable
 private fun HintList(list: List<String>, currency: String, cost: (String) -> Double?, onPick: (String) -> Unit) {
     if (list.isEmpty()) return
-    Column(Modifier.padding(top = 2.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+    Column(Modifier.padding(top = 2.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.secondaryContainer)) {
         list.forEach { t ->
             Row(Modifier.fillMaxWidth().clickable { onPick(t) }.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(t, modifier = Modifier.weight(1f))
+                Text(t, color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.weight(1f))
                 cost(t)?.let { Text("было ${Fmt.money(it, currency)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp)) }
             }
         }
