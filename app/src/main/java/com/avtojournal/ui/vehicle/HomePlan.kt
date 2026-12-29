@@ -156,7 +156,6 @@ fun HomeTab(
     /** Название машины, если черновик от другой. */
     draftCar: (com.avtojournal.data.Draft) -> String? = { null },
     onDraft: (com.avtojournal.data.Draft) -> Unit = {},
-    onDropDraft: (com.avtojournal.data.Draft) -> Unit = {},
 ) {
     val container = LocalAppContainer.current
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
@@ -212,7 +211,7 @@ fun HomeTab(
 
         // ---------- незаконченные записи (V41) ----------
         items(drafts, key = { "draft_" + it.id }) { d ->
-            DraftCard(d, draftCar(d), if (d.currency.isBlank()) currency else symbolOf(d.currency), onOpen = { onDraft(d) }, onDrop = { onDropDraft(d) })
+            DraftCard(d, draftCar(d), Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) { onDraft(d) }
         }
 
         // ---------- вывод + что требует внимания: ОДНА карточка (V26) ----------
@@ -537,11 +536,19 @@ fun AddSheet(
 
 private fun com.avtojournal.data.Draft.recordType() = RecordType.entries.firstOrNull { it.name == type } ?: RecordType.OTHER
 
-/** «Незаконченная запись» на Главной: приложение закрыли на середине (V41). */
+/** «Незаконченная запись» — на «Мои машины» (с неё открывается приложение) и на Главной машины (V41). */
 @Composable
-private fun DraftCard(d: com.avtojournal.data.Draft, car: String?, currency: String, onOpen: () -> Unit, onDrop: () -> Unit) {
+fun DraftCard(d: com.avtojournal.data.Draft, car: String?, modifier: Modifier = Modifier, onOpen: () -> Unit) {
+    val container = LocalAppContainer.current
     val type = d.recordType()
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().softCard().padding(14.dp)) {
+    val currency = if (d.currency.isBlank()) container.settings.currency.value else container.settings.symbolOf(d.currency)
+    var askDrop by remember { mutableStateOf(false) }
+    if (askDrop) com.avtojournal.ui.ConfirmDialog(
+        title = "Удалить незаконченную?",
+        text = if (d.recordId == null) "«${d.title}» — набранное и снятые фото пропадут." else "Правки пропадут, сама запись «${d.title}» останется прежней.",
+        onConfirm = { askDrop = false; container.repository.dropDraft(d) }, onDismiss = { askDrop = false },
+    )
+    Column(modifier.fillMaxWidth().softCard().padding(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             com.avtojournal.ui.IconTile(type.icon, type.color, 40.dp)
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
@@ -558,7 +565,7 @@ private fun DraftCard(d: com.avtojournal.data.Draft, car: String?, currency: Str
         }
         Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = onOpen, modifier = Modifier.weight(1f)) { Text("Продолжить", fontWeight = FontWeight.Bold) }
-            com.avtojournal.ui.kit.OutlinedButton(onClick = onDrop) { Text("Удалить") }
+            com.avtojournal.ui.kit.OutlinedButton(onClick = { askDrop = true }) { Text("Удалить") }
         }
     }
 }

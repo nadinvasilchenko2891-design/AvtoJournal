@@ -145,7 +145,6 @@ fun VehicleDetailScreen(
     val allDrafts by container.drafts.all.collectAsStateWithLifecycle()
     val carNames by androidx.compose.runtime.remember { container.repository.observeVehicles() }.collectAsStateWithLifecycle(emptyList())
     val drafts = allDrafts.filter { d -> carNames.any { it.id == d.vehicleId } }.sortedByDescending { it.vehicleId == vehicleId }
-    var dropDraft by androidx.compose.runtime.remember { mutableStateOf<com.avtojournal.data.Draft?>(null) }
     val records by vm.records.collectAsStateWithLifecycle()
     val photoCounts by vm.photoCounts.collectAsStateWithLifecycle()
     val maintenance by vm.maintenance.collectAsStateWithLifecycle()
@@ -367,7 +366,7 @@ fun VehicleDetailScreen(
                     }
                     HomeTab(
                         drafts = drafts, draftCar = { d -> if (d.vehicleId == vehicleId) null else carNames.firstOrNull { it.id == d.vehicleId }?.name },
-                        onDraft = onDraft, onDropDraft = { dropDraft = it },
+                        onDraft = onDraft,
                         vehicle = v, odo = odo, estimated = estimated, range = range, signals = signals,
                         soon = soonItems(maintenance, documents, estimated, unit),
                         openComplaints = complaints.count { !it.resolved },
@@ -541,13 +540,6 @@ fun VehicleDetailScreen(
                 }
             }
         }
-    }
-
-    dropDraft?.let { d ->
-        com.avtojournal.ui.ConfirmDialog(
-            title = "Удалить незаконченную?", text = if (d.recordId == null) "«${d.title}» — набранное и снятые фото пропадут." else "Правки пропадут, сама запись «${d.title}» останется прежней.",
-            onConfirm = { container.repository.dropDraft(d); dropDraft = null }, onDismiss = { dropDraft = null },
-        )
     }
 
     // ---------- окно «+» ----------

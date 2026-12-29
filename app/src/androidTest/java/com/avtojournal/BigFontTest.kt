@@ -272,7 +272,7 @@ class BigFontTest {
         androidx.test.espresso.Espresso.closeSoftKeyboard(); Thread.sleep(800)
         click("Готово"); waitFor("Итого"); click("По-разному"); checkScreen("покупка_списком")
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
-        waitFor("Не сохранять"); check("вопрос_назад"); shot("вопрос_назад"); click("Не сохранять"); waitFor("Обновить")
+        waitFor("Не сохранять"); check("вопрос_назад"); shot("вопрос_назад"); click("Не сохранять"); click("Главная"); waitFor("Обновить")
         // V41: незаконченная запись на Главной и в «＋»
         run {
             val c = (ctx.applicationContext as AvtoApp).container

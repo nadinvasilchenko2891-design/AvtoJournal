@@ -188,6 +188,8 @@ fun AppNavHost(
                 onQuickStart = { nav.navigate(Routes.ONBOARDING) },
                 onRestore = { nav.navigate(Routes.SETTINGS) },
                 onGarage = { nav.navigate(Routes.GARAGE) { launchSingleTop = true } },
+                // под записью — её машина: сохранили и сразу видно, куда легло
+                onDraft = { d -> nav.navigate(Routes.vehicle(d.vehicleId)) { launchSingleTop = true }; nav.navigate(Routes.recordEdit(d.vehicleId, id = d.recordId, draft = d.id)) },
             )
         }
         composable(Routes.VEHICLE_EDIT, arguments = listOf(optional("id"), optional("focus"))) { entry ->

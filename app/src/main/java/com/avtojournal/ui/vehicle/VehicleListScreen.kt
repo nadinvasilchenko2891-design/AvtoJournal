@@ -175,12 +175,17 @@ class GarageViewModel(repo: CarRepository, private val unit: () -> String) : Vie
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VehicleListScreen(onOpen: (String) -> Unit, onAdd: () -> Unit, onSettings: () -> Unit, onQuickStart: () -> Unit = {}, onRestore: () -> Unit = onSettings, onGarage: () -> Unit = {}) {
+fun VehicleListScreen(onOpen: (String) -> Unit, onAdd: () -> Unit, onSettings: () -> Unit, onQuickStart: () -> Unit = {}, onRestore: () -> Unit = onSettings, onGarage: () -> Unit = {}, onDraft: (com.avtojournal.data.Draft) -> Unit = {}) {
     val container = LocalAppContainer.current
     val vm = appViewModel { c -> GarageViewModel(c.repository) { c.settings.distanceUnit.value } }
     val state by vm.state.collectAsStateWithLifecycle()
     val currency by container.settings.currency.collectAsStateWithLifecycle()
     val unit by container.settings.distanceUnit.collectAsStateWithLifecycle()
+
+    // незаконченные записи (V41): приложение открывается здесь — сразу видно, что осталось дописать
+    val allDrafts by container.drafts.all.collectAsStateWithLifecycle()
+    val ownCars by androidx.compose.runtime.remember { container.repository.observeVehicles() }.collectAsStateWithLifecycle(emptyList())
+    val drafts = allDrafts.mapNotNull { d -> ownCars.firstOrNull { it.id == d.vehicleId }?.let { d to it.name } }
 
     Scaffold { padding ->
         val st = state ?: return@Scaffold
@@ -202,6 +207,7 @@ fun VehicleListScreen(onOpen: (String) -> Unit, onAdd: () -> Unit, onSettings: (
                     IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, "Настройки") }
                 }
             }
+            items(drafts, key = { "draft_" + it.first.id }) { (d, car) -> DraftCard(d, car) { onDraft(d) } }
             if (st.items.isNotEmpty()) {
                 item {
                     Row(

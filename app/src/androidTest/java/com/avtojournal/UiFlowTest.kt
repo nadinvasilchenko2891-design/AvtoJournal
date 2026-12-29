@@ -891,6 +891,8 @@ class UiFlowTest {
             bg { repo.cleanupOrphanPhotos() }
             val d = com.avtojournal.data.DraftStore(File(ctx.filesDir, "drafts")).all.value.single()
             org.junit.Assert.assertTrue(d.newPhotos.single().let { app.container.photos.file(it).length() > 0 })
+            screen("draft_list")
+            click("Octavia белая"); waitFor("Обновить"); waitFor("Незаконченная запись")
             screen("draft_home")
             clickDesc("Новая запись"); waitFor("Продолжить незаконченную")
             screen("draft_plus")
