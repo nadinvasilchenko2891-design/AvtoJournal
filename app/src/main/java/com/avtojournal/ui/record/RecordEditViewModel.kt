@@ -629,7 +629,14 @@ class RecordEditViewModel(
     val partsTotal: Double get() = parts.sumOf { it.price ?: 0.0 }
     val total: Double get() = (parseDouble(form.amount) ?: 0.0) + (if (parts.isEmpty()) 0.0 else partsTotal)
 
-    fun partNameSuggestions(): List<String> = allPartNames
+    /** Подсказки названия детали: свои (частые выше), потом готовые. */
+    fun partHints(query: String): List<String> = com.avtojournal.data.TitleHints.find(query, allPartNames, RecordType.PARTS.name)
+    /** Сколько такая деталь стоила в прошлый раз — в валюте записи. */
+    fun lastPartCost(name: String): Double? {
+        val n = Installed.key(name)
+        val price = partHistory.firstOrNull { Installed.key(it.part.name) == n && (it.part.price ?: 0.0) > 0 }?.part?.price ?: return null
+        return if (form.currency.isBlank()) price else null
+    }
     fun brandSuggestions(): List<String> = allBrands
 
     /** Подсказки магазинов: справочник + история. */
@@ -654,12 +661,16 @@ class RecordEditViewModel(
         return history.filter { it.type == form.type && it.title.trim().lowercase() == t && it.cost > 0 }.take(3)
     }
 
-    /** Названия, которые уже вводили для этого типа записи. */
-    fun titleHistory(): List<String> = history.filter { it.type == form.type }.map { it.title }
+    /** Подсказки к «Что сделали» / «Что купили». У покупки свои — детали по одной, а не «Фильтр, масло, свечи». */
+    fun titleHints(query: String): List<String> {
+        val titles = history.filter { it.type == form.type }.map { it.title }
+        val own = if (form.type == RecordType.PARTS) allPartNames + titles.filter { ',' !in it } else titles
+        return com.avtojournal.data.TitleHints.find(query, own, form.type.name)
+    }
 
     /** Последняя цена такой же работы — для подсказки при наборе. */
     fun lastCostFor(title: String): Double? =
-        history.firstOrNull { it.title.trim().equals(title.trim(), ignoreCase = true) && it.cost > 0 }?.cost
+        (if (form.type == RecordType.PARTS) lastPartCost(title) else null) ?: history.firstOrNull { it.title.trim().equals(title.trim(), ignoreCase = true) && it.cost > 0 }?.cost
 
     // ---------- АЗС по геолокации ----------
     var nearStation by mutableStateOf<Pair<com.avtojournal.data.MapPlace, Int>?>(null)

@@ -87,9 +87,5 @@ class HomeLogicTest {
         val ant = MaintenanceItem(vehicleId = "v", title = "Антифриз", intervalKm = 60000)
         assertEquals(listOf(oil), HomeLogic.matchItems("Замена масла", listOf(air, ant, oil)))
         assertTrue(HomeLogic.matchItems("Мойка", listOf(air, ant, oil)).isEmpty())
-        // сначала ваше частое, потом типовое; набор фильтрует
-        val hist = listOf("Аккумулятор", "Мойка", "Мойка")
-        assertEquals(listOf("Мойка", "Аккумулятор", "Масло"), HomeLogic.titleSuggestions("", hist, listOf("Масло"), 3))
-        assertEquals(listOf("Аккумулятор"), HomeLogic.titleSuggestions("акк", hist, listOf("Масло")))
     }
 }

@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.SuggestionChip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -79,6 +78,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -119,15 +119,8 @@ import com.avtojournal.ui.openAttachment
 import com.avtojournal.ui.parseDouble
 import com.avtojournal.ui.parseInt
 
-/** Быстрые подсказки названий по типу записи. */
-private val suggestions = mapOf(
-    RecordType.REPAIR to listOf("Замена колодок", "Ремонт подвески", "Замена ремня ГРМ", "Ремонт двигателя", "Электрика"),
-    RecordType.SERVICE to listOf("Замена масла и фильтров", "Плановое ТО", "Замена воздушного фильтра", "Замена антифриза", "Развал-схождение"),
-    RecordType.PARTS to listOf("Масло", "Фильтры", "Аккумулятор", "Свечи", "Щётки стеклоочистителя"),
-    RecordType.DIAG to listOf("Компьютерная диагностика", "Проверка ошибок", "Диагностика ходовой"),
-    RecordType.TIRES to listOf("Сезонная смена шин", "Новые шины", "Балансировка", "Ремонт прокола"),
-    RecordType.INSURANCE to listOf("ОСАГО", "КАСКО", "Зелёная карта"),
-)
+/** Где поле названия — «Что сделали». */
+private val workTypes = setOf(RecordType.SERVICE, RecordType.REPAIR, RecordType.DIAG, RecordType.TIRES, RecordType.WASH)
 
 /** Типы записей, где бывают запчасти и работы по регламенту. */
 private val serviceTypes = setOf(
@@ -294,34 +287,15 @@ fun RecordEditScreen(
             Column(Modifier.padding(horizontal = 16.dp)) {
                 // ---------- Что сделано (у заправки не нужно — название подставится само) ----------
                 if (!isFuel && !(vm.many && vm.titleAuto)) {
+                    var typingTitle by remember { mutableStateOf(false) }
                     OutlinedTextField(
-                        value = f.title, onValueChange = { vm.form = vm.form.copy(title = it) },
-                        label = { Text(if (vm.many) "Название покупки" else if (f.type == RecordType.PARTS) "Что купили" else "Название работ / покупки") }, placeholder = { Text(f.type.title) },
-                        maxLines = 2, modifier = Modifier.fillMaxWidth(),
+                        value = f.title, onValueChange = { vm.form = vm.form.copy(title = it); typingTitle = true },
+                        label = { Text(if (vm.many) "Название покупки" else if (f.type == RecordType.PARTS) "Что купили" else if (f.type in workTypes) "Что сделали" else "Название") }, placeholder = { Text(f.type.title) },
+                        maxLines = 2, modifier = Modifier.fillMaxWidth().onFocusChanged { if (!it.isFocused) typingTitle = false },
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     )
-                    // подсказки при наборе: сначала ваше, потом типовые; пустое поле — ваши частые работы
-                    val tips = com.avtojournal.data.HomeLogic.titleSuggestions(f.title, vm.titleHistory(), suggestions[f.type].orEmpty(), if (f.title.isBlank()) 5 else 4)
-                    if (tips.isNotEmpty() && f.title.isBlank()) {
-                        FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            tips.forEach { t -> SuggestionChip(onClick = { vm.form = vm.form.copy(title = t) }, label = { Text(t) }) }
-                        }
-                    } else if (tips.isNotEmpty() && f.title.trim().length >= 2) {
-                        Column(
-                            Modifier.padding(top = 2.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        ) {
-                            tips.forEach { t ->
-                                Row(
-                                    Modifier.fillMaxWidth().clickable { vm.form = vm.form.copy(title = t) }.padding(horizontal = 12.dp, vertical = 9.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(t, modifier = Modifier.weight(1f))
-                                    vm.lastCostFor(t)?.let { Text("было ${Fmt.money(it, main)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                                }
-                            }
-                        }
-                    }
+                    // только пока набирают: под пустым полем и в готовой записи списка нет (владелец, 29.12)
+                    if (typingTitle) HintList(vm.titleHints(f.title), main, { vm.lastCostFor(it) }) { t -> vm.form = vm.form.copy(title = t); typingTitle = false }
                 }
 
                 // ---------- Сумма (+ литры у заправки; у остальных — сумма и пробег в одну строку) ----------
@@ -855,7 +829,7 @@ fun RecordEditScreen(
             currency = cur,
             places = vm.places,
             usage = vm.placeUsage,
-            nameSuggestions = vm.partNameSuggestions(),
+            hints = { vm.partHints(it) }, lastCost = { vm.lastPartCost(it) },
             brandSuggestions = vm.brandSuggestions(),
             history = { vm.partPriceHistory(it) },
             warranty = { vm.warrantyFor(it) },
@@ -944,6 +918,20 @@ private fun StockPoint(text: String) {
     Row {
         Icon(Icons.Filled.Check, null, Modifier.size(19.dp), tint = com.avtojournal.ui.StatusColors.fg(com.avtojournal.data.Health.OK))
         Text(text, Modifier.padding(start = 10.dp))
+    }
+}
+
+/** Подсказки под полем названия: нажали — подставилось; справа — сколько стоило в прошлый раз. */
+@Composable
+private fun HintList(list: List<String>, currency: String, cost: (String) -> Double?, onPick: (String) -> Unit) {
+    if (list.isEmpty()) return
+    Column(Modifier.padding(top = 2.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        list.forEach { t ->
+            Row(Modifier.fillMaxWidth().clickable { onPick(t) }.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(t, modifier = Modifier.weight(1f))
+                cost(t)?.let { Text("было ${Fmt.money(it, currency)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp)) }
+            }
+        }
     }
 }
 
@@ -1350,7 +1338,8 @@ private fun PartDialog(
     currency: String,
     places: List<Place>,
     usage: Map<String, Int>,
-    nameSuggestions: List<String>,
+    hints: (String) -> List<String>,
+    lastCost: (String) -> Double?,
     brandSuggestions: List<String>,
     history: (String) -> List<PartWithRecord>,
     warranty: (String) -> PartWithRecord?,
@@ -1385,6 +1374,7 @@ private fun PartDialog(
         )
     }
     val start = rememberSaveable { part().toString() }
+    var typingName by remember { mutableStateOf(false) }
     var askLeave by remember { mutableStateOf(false) }
     LaunchedEffect(part()) { onTyping(part()) }
 
@@ -1396,10 +1386,11 @@ private fun PartDialog(
             // отступ сверху — чтобы подпись первого поля не обрезалась
             Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    name, { name = it }, label = { Text("Название *") }, singleLine = true,
+                    name, { name = it; typingName = true }, label = { Text("Название *") }, singleLine = true,
+                    modifier = Modifier.onFocusChanged { if (!it.isFocused) typingName = false },
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 )
-                SuggestionList(name, nameSuggestions) { name = it }
+                if (typingName) HintList(hints(name), currency, lastCost) { name = it; typingName = false }
 
                 warranty(name)?.let { w ->
                     Card(colors = CardDefaults.cardColors(containerColor = com.avtojournal.ui.StatusColors.bg(com.avtojournal.data.Health.OK))) {

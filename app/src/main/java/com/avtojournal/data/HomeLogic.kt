@@ -259,21 +259,6 @@ object HomeLogic {
     }
 
     /**
-     * Подсказки названия: сначала то, что вы уже вводили (чаще — выше), потом типовые.
-     * Пустой запрос — ваши частые работы.
-     */
-    fun titleSuggestions(query: String, history: List<String>, defaults: List<String>, max: Int = 5): List<String> {
-        val q = query.trim().lowercase()
-        val mine = history.filter { it.isNotBlank() }.groupingBy { it.trim() }.eachCount()
-            .entries.sortedByDescending { it.value }.map { it.key }
-        val all = (mine + defaults).distinctBy { it.lowercase() }
-        if (q.isEmpty()) return all.take(max)
-        return all.filter { it.lowercase().contains(q) && it.lowercase() != q }
-            .sortedBy { if (it.lowercase().startsWith(q)) 0 else 1 }
-            .take(max)
-    }
-
-    /**
      * Документ на экране: крупно — что это (ОСАГО, Зелёная карта), мелко — название (страховая, своё имя).
      * Для «Другое» крупно — своё название.
      */
