@@ -611,20 +611,6 @@ fun RecordEditScreen(
                 // ---------- Куда детали (V40) ----------
                 if (vm.many || (vm.simple && vm.isNew && vm.startInGarage)) {
                     DestPicker(vm.dest, if (vm.many) Dest.entries else listOf(Dest.CAR, Dest.GARAGE)) { vm.chooseDest(it) }
-                    if (vm.toGarage > 0) {
-                        OutlinedTextField(vm.stockPlace, { vm.stockPlace = it }, label = { Text("Где лежит") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
-                        Row(Modifier.fillMaxWidth().clickable { vm.returnUntil = if (vm.returnUntil == null) f.date + 14 * com.avtojournal.data.DAY_MS else null }, verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(vm.returnUntil != null, { on -> vm.returnUntil = if (on) f.date + 14 * com.avtojournal.data.DAY_MS else null })
-                            Text("Можно вернуть в магазин")
-                        }
-                        vm.returnUntil?.let { DateTimeRow(it, { d -> vm.returnUntil = d }, showTime = false) }
-                        if (!vm.isNew) Text(
-                            if (vm.toCar == 0) "Покупка уйдёт из Журнала: ${Fmt.money(vm.garageSum, cur)} станут тратой гаража. Общая сумма не изменится."
-                            else "В гараж уйдёт ${Fmt.money(vm.garageSum, cur)}, в записи останется ${Fmt.money(vm.total - vm.garageSum, cur)}. Общая сумма не изменится.",
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 14.dp, vertical = 11.dp),
-                        )
-                    }
                 }
                 // ---------- Покупка: список деталей (V40) ----------
                 if (vm.simple) OutlinedButton(onClick = { vm.addMore() }, enabled = f.title.isNotBlank(), modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) { Text("+ Ещё деталь") }
@@ -661,6 +647,21 @@ fun RecordEditScreen(
                     }
                 }
 
+                // под списком: иначе переключатели деталей уезжают за край экрана
+                if (vm.toGarage > 0) {
+                    OutlinedTextField(vm.stockPlace, { vm.stockPlace = it }, label = { Text("Где лежит") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+                    Row(Modifier.fillMaxWidth().clickable { vm.returnUntil = if (vm.returnUntil == null) f.date + 14 * com.avtojournal.data.DAY_MS else null }, verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(vm.returnUntil != null, { on -> vm.returnUntil = if (on) f.date + 14 * com.avtojournal.data.DAY_MS else null })
+                        Text("Можно вернуть в магазин")
+                    }
+                    vm.returnUntil?.let { DateTimeRow(it, { d -> vm.returnUntil = d }, showTime = false) }
+                    if (!vm.isNew) Text(
+                        if (vm.toCar == 0) "Покупка уйдёт из Журнала: ${Fmt.money(vm.garageSum, cur)} станут тратой гаража. Общая сумма не изменится."
+                        else "В гараж уйдёт ${Fmt.money(vm.garageSum, cur)}, в записи останется ${Fmt.money(vm.total - vm.garageSum, cur)}. Общая сумма не изменится.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 14.dp, vertical = 11.dp),
+                    )
+                }
                 if (f.type in serviceTypes && !vm.simple && !vm.many) {
                     if (f.type != RecordType.PARTS) com.avtojournal.ui.garage.StockForRecord(
                         matching = vm.stockMatching(), all = vm.stockForCar(), left = { vm.stockLeft(it) }, onTake = { i, q -> vm.takeFromStock(i, q) },
@@ -1409,13 +1410,13 @@ private fun PartDialog(
                 }
                 val qtyField: @Composable (Modifier) -> Unit = { m ->
                     OutlinedTextField(
-                        qty, { qty = it.decimalInput() }, label = { Text("Сколько") }, suffix = { Text(com.avtojournal.data.PartUnits.of(name)) },
+                        qty, { qty = it.decimalInput() }, label = { Text(com.avtojournal.data.PartUnits.of(name).let { if (it == "шт.") "Сколько" else "Сколько, $it" }) },
                         singleLine = true, keyboardOptions = dec, modifier = m,
                     )
                 }
                 // крупный шрифт: подписи не помещаются рядом
                 if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f) { priceField(Modifier); qtyField(Modifier) }
-                else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { priceField(Modifier.weight(1.2f)); qtyField(Modifier.weight(1f)) }
+                else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { priceField(Modifier.weight(1f)); qtyField(Modifier.weight(1f)) }
                 OutlinedTextField(brand, { brand = it }, label = { Text("Производитель") }, singleLine = true)
                 SuggestionList(brand, brandSuggestions) { brand = it }
                 OutlinedTextField(number, { number = it }, label = { Text("Артикул") }, singleLine = true)
