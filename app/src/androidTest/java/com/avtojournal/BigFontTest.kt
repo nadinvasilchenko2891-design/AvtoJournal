@@ -274,6 +274,7 @@ class BigFontTest {
         click("Готово"); waitFor("Итого"); click("По-разному"); checkScreen("покупка_списком")
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         waitFor("Не сохранять"); check("вопрос_назад"); shot("вопрос_назад"); click("Не сохранять"); click("Главная"); waitFor("Обновить")
+        click("Обновить"); waitFor("Текущий пробег"); check("окно_пробега"); shot("окно_пробега"); click("Отмена")
         // V41: незаконченная запись на Главной и в «＋»
         run {
             val c = (ctx.applicationContext as AvtoApp).container

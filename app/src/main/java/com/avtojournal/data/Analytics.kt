@@ -6,6 +6,15 @@ import kotlin.math.roundToInt
 
 const val DAY_MS = 24L * 60 * 60 * 1000
 
+/** Где вписан показанный пробег. */
+sealed interface OdometerSource {
+    /** Вписан через «Обновить» или уведомление; [left] — что останется, если убрать. */
+    data class Reading(val id: String, val left: OdometerInfo) : OdometerSource
+    data class Record(val id: String, val title: String) : OdometerSource
+    /** Вписан при добавлении машины. */
+    data object Initial : OdometerSource
+}
+
 /**
  * Оценка пробега без GPS: берём все известные точки (записи, отдельные показания,
  * начальный пробег) и считаем средний пробег в день.
@@ -51,6 +60,18 @@ data class OdometerInfo(
     val hasData get() = lastOdometer > 0
 
     companion object {
+        /** Откуда взялся показанный пробег — чтобы неверный можно было убрать (4.51.0). */
+        fun source(info: OdometerInfo, vehicle: Vehicle?, records: List<CarRecord>, readings: List<OdometerReading>): OdometerSource? {
+            if (!info.hasData) return null
+            readings.firstOrNull { it.odometer == info.lastOdometer && it.date == info.lastDate }?.let { r ->
+                return OdometerSource.Reading(r.id, compute(vehicle, records, readings.filter { it.id != r.id }))
+            }
+            records.firstOrNull { it.odometer == info.lastOdometer && it.date == info.lastDate }?.let { r ->
+                return OdometerSource.Record(r.id, r.title.ifBlank { r.type.title })
+            }
+            return if (vehicle?.initialOdometer == info.lastOdometer) OdometerSource.Initial else null
+        }
+
         /** Дольше этого срока без новых данных пробег не прибавляем. */
         const val MAX_EXTRAPOLATION_DAYS = 60
 

@@ -37,6 +37,7 @@ class VehicleDetailViewModel(private val repo: CarRepository, val vehicleId: Str
     fun saveVehicle(v: Vehicle) = viewModelScope.launch { repo.saveVehicle(v) }
 
     // пробег
+    fun deleteReading(id: String) = viewModelScope.launch { repo.deleteReading(id) }
     fun addReading(odometer: Int) = viewModelScope.launch { repo.addReading(vehicleId, odometer) }
 
     // регламент

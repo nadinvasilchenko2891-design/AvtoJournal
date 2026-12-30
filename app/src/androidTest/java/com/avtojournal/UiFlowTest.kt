@@ -1006,6 +1006,16 @@ class UiFlowTest {
         waitFor("${n(204_100)} км"); waitFor("Замена масла и фильтра — 354\u00A0км")
         screen("odo_done")
 
+        // вписали лишнюю цифру и сохранили — убираем; число из записи ведёт в запись
+        click("Обновить"); type("Пробег с приборной панели", "2041000"); click("Сохранить"); waitFor("${n(2_041_000)} км")
+        click("Обновить"); waitFor("Вписан неверно? Убрать"); screen("odo_wrong")
+        click("Вписан неверно? Убрать"); waitFor("Последним станет ${n(204_100)} км", substring = true); screen("odo_remove")
+        click("Убрать"); waitFor("Последний: ${n(204_100)} км, вписан сегодня"); click("Отмена"); waitFor("${n(204_100)} км")
+        org.junit.Assert.assertEquals(listOf(203_900, 204_100), bg { repo.getReadings("r-a") }.map { it.odometer }.sorted())
+        bg { repo.getReadings("r-a").forEach { repo.deleteReading(it.id) } }; waitFor("${n(203_154)} км")
+        click("Обновить"); waitFor("Он из записи «Заправка»."); screen("odo_from_record"); click("Неверный? Открыть запись")
+        waitFor("203154"); clickDesc("Назад"); waitFor("Обновить")
+
         // Настройки: срок вопроса у машины
         clickDesc("Назад"); clickDesc("Настройки")
         fun days() = bg { repo.getVehicle("r-a") }!!.odometerPromptDays

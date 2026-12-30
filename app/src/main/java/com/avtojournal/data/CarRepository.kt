@@ -350,6 +350,12 @@ class CarRepository(
     suspend fun addReading(vehicleId: String, odometer: Int, date: Long = now()) =
         odometerDao.upsert(OdometerReading(vehicleId = vehicleId, date = date, odometer = odometer))
 
+    /** Убрать ошибочно вписанный пробег. Надгробие — чтобы «Объединить» из старой копии его не вернуло. */
+    suspend fun deleteReading(id: String) {
+        odometerDao.delete(id)
+        tomb(TombKind.READING, listOf(id))
+    }
+
     suspend fun odometerInfo(vehicleId: String): OdometerInfo =
         OdometerInfo.compute(vehicleDao.get(vehicleId), recordDao.getByVehicle(vehicleId), odometerDao.getByVehicle(vehicleId))
 

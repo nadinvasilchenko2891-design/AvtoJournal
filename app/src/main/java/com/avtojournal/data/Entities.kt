@@ -618,6 +618,7 @@ object TombKind {
     const val DOCUMENT = "document"
     const val DOC_PHOTO = "doc_photo"
     const val TIRE = "tire"
+    const val READING = "reading"
     const val PLACE = "place"
     const val POINT = "point"
     const val STOCK = "stock"

@@ -477,7 +477,7 @@ class BackupManager(
 
             val oDao = db.odometerDao()
             val existingReadings = oDao.getAll().map { it.id }.toSet()
-            val readingsToSave = b.odometerReadings.filter { it.vehicleId in allVehicleIds && it.id !in existingReadings }
+            val readingsToSave = b.odometerReadings.filter { it.vehicleId in allVehicleIds && it.id !in existingReadings && live(it.id, it.createdAt) }
             oDao.upsertAll(readingsToSave)
 
             // ---- v3 ----
@@ -546,6 +546,7 @@ class BackupManager(
         pick(TombKind.COMPLAINT, db.complaintDao().getAll(), { it.id }, { it.updatedAt }).forEach { repo.deleteComplaint(it.id); n++ }
         pick(TombKind.PLACE, db.placeDao().getAll(), { it.id }, { it.updatedAt }).forEach { repo.deletePlace(it.id); n++ }
         pick(TombKind.POINT, db.pointDao().getAll(), { it.id }, { it.updatedAt }).forEach { repo.deletePoint(it.id); n++ }
+        pick(TombKind.READING, db.odometerDao().getAll(), { it.id }, { it.createdAt }).forEach { repo.deleteReading(it.id); n++ }
         val g = db.garageDao()
         pick(TombKind.STOCK, g.getItems(), { it.id }, { it.updatedAt }).forEach { repo.deleteStock(it.id); n++ }
         pick(TombKind.STOCK_OUT, g.getOuts(), { it.id }, { it.updatedAt }).forEach { repo.deleteStockOut(it.id); n++ }

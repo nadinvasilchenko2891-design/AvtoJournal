@@ -587,6 +587,10 @@ fun VehicleDetailScreen(
     if (showOdometer) {
         OdometerDialog(
             info = odo, unit = unit,
+            source = remember(odo, v, records, readings) { com.avtojournal.data.OdometerInfo.source(odo, v, records, readings) },
+            onRemove = { vm.deleteReading(it) },
+            onRecord = { showOdometer = false; onOpenRecord(it) },
+            onVehicle = { showOdometer = false; onEdit(null) },
             onSave = { vm.addReading(it); showOdometer = false },
             onDismiss = { showOdometer = false },
         )
@@ -924,7 +928,17 @@ fun EmptyHint(text: String) {
 }
 
 @Composable
-private fun OdometerDialog(info: com.avtojournal.data.OdometerInfo, unit: String, onSave: (Int) -> Unit, onDismiss: () -> Unit) {
+private fun OdometerDialog(
+    info: com.avtojournal.data.OdometerInfo,
+    unit: String,
+    source: com.avtojournal.data.OdometerSource?,
+    onRemove: (String) -> Unit,
+    onRecord: (String) -> Unit,
+    onVehicle: () -> Unit,
+    onSave: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var askRemove by remember { mutableStateOf<com.avtojournal.data.OdometerSource.Reading?>(null) }
     val buzz = com.avtojournal.ui.kit.rememberSavedBuzz()
     var text by remember { mutableStateOf("") }
     val value = parseInt(text)
@@ -937,6 +951,18 @@ private fun OdometerDialog(info: com.avtojournal.data.OdometerInfo, unit: String
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (current > 0) Text("Последний: ${Fmt.number(current)} $unit, вписан ${com.avtojournal.data.OdometerAsk.ago(info.daysAgo())}", style = MaterialTheme.typography.bodySmall)
+                // ошибочное число убираем там, где оно вписано: здесь, в записи или в данных машины
+                when (source) {
+                    is com.avtojournal.data.OdometerSource.Reading ->
+                        TextButton(onClick = { askRemove = source }) { Text("Вписан неверно? Убрать") }
+                    is com.avtojournal.data.OdometerSource.Record -> {
+                        Text("Он из записи «${source.title}».", style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = { onRecord(source.id) }) { Text("Неверный? Открыть запись") }
+                    }
+                    com.avtojournal.data.OdometerSource.Initial ->
+                        TextButton(onClick = onVehicle) { Text("Неверный? Изменить данные машины") }
+                    null -> {}
+                }
                 OutlinedTextField(
                     text, { text = it.filter(Char::isDigit) },
                     label = { Text("Пробег с приборной панели") }, suffix = { Text(unit) }, singleLine = true,
@@ -956,6 +982,16 @@ private fun OdometerDialog(info: com.avtojournal.data.OdometerInfo, unit: String
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
     )
+    askRemove?.let { s ->
+        com.avtojournal.ui.ConfirmDialog(
+            title = "Убрать ${Fmt.number(current)} $unit?",
+            text = if (s.left.hasData) "Последним станет ${Fmt.number(s.left.lastOdometer)} $unit, вписан ${com.avtojournal.data.OdometerAsk.ago(s.left.daysAgo())}. Записи в Журнале не изменятся."
+            else "Другого пробега нет — впишите верный.",
+            confirmText = "Убрать",
+            onConfirm = { onRemove(s.id); askRemove = null },
+            onDismiss = { askRemove = null },
+        )
+    }
 }
 
 

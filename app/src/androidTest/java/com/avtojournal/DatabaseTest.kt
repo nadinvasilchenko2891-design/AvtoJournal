@@ -394,9 +394,11 @@ class DatabaseTest {
         // удалили заправку и шины, потом «Объединить» из старой копии — не возвращаются
         repoA.deleteRecord("fuel")
         repoA.deleteTire("tire")
+        repoA.deleteReading(a.odometerDao().getAll().single().id)
         BackupManager(ctx, a, photos, files).import(ByteArrayInputStream(old), ImportMode.MERGE)
         assertNull(a.recordDao().get("fuel"))
         assertTrue(a.tireDao().getAll().isEmpty())
+        assertTrue("убранный пробег не вернулся", a.odometerDao().getAll().isEmpty())
         assertEquals(2, a.recordDao().getAll().size)
 
         // второй телефон восстановлен из старой копии; копия с первого (с удалением) убирает заправку и там
@@ -407,6 +409,7 @@ class DatabaseTest {
         val res = BackupManager(ctx, b, photos, files).import(ByteArrayInputStream(fresh), ImportMode.MERGE)
         assertNull(b.recordDao().get("fuel"))
         assertTrue(b.tireDao().getAll().isEmpty())
+        assertTrue(b.odometerDao().getAll().isEmpty())
         assertTrue("удалено: ${res.deleted}", res.deleted >= 2)
 
         // пароль на копию

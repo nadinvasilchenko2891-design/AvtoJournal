@@ -29,7 +29,7 @@ class OdometerReceiver : BroadcastReceiver() {
                 if (info.lastOdometer > 0 && odometer < info.lastOdometer) {
                     Notifier.showSimple(
                         context, id, "Пробег не сохранён",
-                        "Он меньше последнего известного (${info.lastOdometer}). Исправьте в приложении.",
+                        "Он меньше последнего известного (${info.lastOdometer}). Если неверно то число — в приложении «Обновить», там его можно исправить.",
                     )
                     return@launch
                 }

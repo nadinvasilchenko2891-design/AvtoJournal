@@ -64,6 +64,18 @@ class OdometerAskTest {
         assertTrue(info().tooFar(2_031_540, t + DAY_MS)); assertFalse(info().tooFar(204_100, t + DAY_MS))
     }
 
+    @Test fun source_whereWrongNumberCameFrom() {
+        val v = com.avtojournal.data.Vehicle(id = "v", name = "А", createdAt = t, initialOdometer = 200_000)
+        val r = CarRecord(id = "r", vehicleId = "v", type = RecordType.FUEL, title = "", date = t + DAY_MS, odometer = 201_000)
+        val bad = com.avtojournal.data.OdometerReading(id = "x", vehicleId = "v", date = t + 2 * DAY_MS, odometer = 2_010_000)
+        fun src(recs: List<CarRecord>, rd: List<com.avtojournal.data.OdometerReading>) =
+            OdometerInfo.source(OdometerInfo.compute(v, recs, rd), v, recs, rd)
+        val s = src(listOf(r), listOf(bad)) as com.avtojournal.data.OdometerSource.Reading
+        assertEquals("x", s.id); assertEquals(201_000, s.left.lastOdometer)
+        assertEquals(com.avtojournal.data.OdometerSource.Record("r", "Заправка"), src(listOf(r), emptyList()))
+        assertEquals(com.avtojournal.data.OdometerSource.Initial, src(emptyList(), emptyList()))
+    }
+
     /** Поле «Пробег» теперь пустое: заправка без пробега не должна занижать расход. */
     @Test fun fuelWithoutOdometer_keepsLiters() {
         fun f(d: Int, odo: Int?, l: Double, missed: Boolean = false) =
