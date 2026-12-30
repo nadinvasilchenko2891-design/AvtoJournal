@@ -188,7 +188,7 @@ fun HomeTab(
                         if (odo.hasData) "вписан ${com.avtojournal.data.OdometerAsk.ago(odo.daysAgo())}" + (if (stale) ", обновите" else "") else vehicle.plate.ifBlank { null },
                         kmPerMonth?.takeIf { !stale }?.let { "≈ ${Fmt.number(it)} $unit в месяц" },
                     )
-                    sub.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = on.copy(alpha = 0.9f), maxLines = 2)
+                    sub.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = on.copy(alpha = 0.9f), maxLines = 2) }
                     // запас хода — строкой здесь, а не отдельной плиткой (V26: без повторов)
                     val rangeLine = when {
                         range.rangeKm != null -> "запас ~${Fmt.number(range.rangeKm!!)} $unit" + (range.nextFillDate?.let { " · заправка ≈ ${shortDate(it)}" } ?: "")
