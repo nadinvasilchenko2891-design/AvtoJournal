@@ -705,7 +705,7 @@ fun soonItems(
             val value = when {
                 m.oneTime && d.status == DueStatus.SOON -> "пора"
                 d.status == DueStatus.OVERDUE -> com.avtojournal.data.HomeLogic.overdueText(km, days, unit)
-                km != null && (days == null || km <= m.notifyKm) -> "${Fmt.number(km)} $unit"
+                km != null && (days == null || km <= m.notifyKm) -> "${Fmt.number(km)}\u00A0$unit"
                 days != null -> com.avtojournal.data.HomeLogic.shortDays(days)
                 else -> ""
             }

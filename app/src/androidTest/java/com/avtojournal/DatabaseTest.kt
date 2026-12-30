@@ -617,6 +617,26 @@ class DatabaseTest {
         a.close(); b.close()
     }
 
+    /** V42: масло отметили, а пробег не вписали — срок идёт от последнего вписанного на тот день, пункт не остаётся просроченным. */
+    @Test
+    fun doneWithoutOdometer_usesLastEntered() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).build()
+        val repo = CarRepository(db, PhotoStorage(ctx, "photos_done"), AttachmentStorage(ctx, "files_done"))
+        repo.saveVehicle(Vehicle(id = "veh", name = "BMW", createdAt = 500))
+        repo.saveMaintenance(MaintenanceItem(id = "oil", vehicleId = "veh", title = "Масло", intervalKm = 10_000, lastDoneOdometer = 190_000, lastDoneDate = 1000))
+        suspend fun rec(id: String, at: Long, odo: Int?, done: String = "") = repo.saveRecord(
+            CarRecord(id = id, vehicleId = "veh", type = RecordType.SERVICE, title = id, date = at, odometer = odo, cost = 0.0, doneItemIds = done),
+            emptyList(), emptyList(), emptyList(), emptyList(),
+        )
+        suspend fun last() = db.maintenanceDao().get("oil")!!.lastDoneOdometer
+        rec("a", 2000, 203_000); rec("later", 9000, 207_000)
+        rec("oil1", 5000, null, "oil"); assertEquals("пробег из будущего не берём", 203_000, last())
+        repo.saveMaintenance(db.maintenanceDao().get("oil")!!.copy(lastDoneOdometer = 203_400))
+        rec("oil1", 5000, null, "oil"); assertEquals("исправленное руками цело", 203_400, last())
+        rec("oil2", 9500, 208_000, "oil"); assertEquals("вписан — берём его", 208_000, last())
+        db.close()
+    }
+
     /** V39: покупка → склад: все фото, гарантия, пробег; на втором телефоне после «Объединить» фото тоже целы. */
     @Test
     fun recordToStock_keepsEverything() = runBlocking {

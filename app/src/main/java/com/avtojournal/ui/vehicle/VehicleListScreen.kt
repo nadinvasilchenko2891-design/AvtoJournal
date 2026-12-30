@@ -239,6 +239,7 @@ fun VehicleListScreen(onOpen: (String) -> Unit, onAdd: () -> Unit, onSettings: (
                                     if (st.soon > 0) Text("+${st.soon} скоро", style = MaterialTheme.typography.bodySmall, color = StatusColors.fg(Health.SOON))
                                 }
                                 st.soon > 0 -> Text("${st.soon} скоро", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = StatusColors.fg(Health.SOON))
+                                st.items.any { it.askOdometer } -> Text("впишите пробег", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = StatusColors.fg(Health.SOON))
                                 else -> Text("✓ всё в порядке", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = StatusColors.fg(Health.OK))
                             }
                         }
