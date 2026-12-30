@@ -168,6 +168,7 @@ class BigFontTest {
 
         waitFor("Демо · Октавия")
         checkScreen("гараж")
+        click("Настройки"); click("Спрашивать пробег"); waitFor("Не спрашивать"); checkScreen("настройки_пробег"); click("Назад"); waitFor("Демо · Октавия")
         // V34: «Мой гараж» с длинными названиями
         val gr = (ctx.applicationContext as AvtoApp).container.repository
         runBlocking {

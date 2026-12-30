@@ -190,10 +190,8 @@ class RecordEditViewModel(
         return com.avtojournal.data.MyMasters.whereAt(p, points, form.date).second
     }
 
-    /** Пробег: последний известный и оценка «сейчас» — для подстановки и предупреждения. */
+    /** Пробег: последний известный — для подсказки под полем и предупреждения. */
     var lastOdometer by mutableIntStateOf(0)
-        private set
-    var prefilledOdometer by mutableStateOf<String?>(null)
         private set
 
     val photos = mutableStateListOf<Photo>()
@@ -313,11 +311,7 @@ class RecordEditViewModel(
                 initialType?.let { t -> RecordType.entries.firstOrNull { it.name == t } }?.let { form = form.copy(type = it) }
                 history.firstOrNull { it.type == RecordType.FUEL }?.let { form = form.copy(fuelKind = it.fuelKind) }
             }
-            if (original == null && info.hasData) {
-                val est = info.estimate().toString()
-                prefilledOdometer = est
-                form = form.copy(odometer = est)
-            }
+            // пробег не подставляем: записываем только то, что человек увидел на приборе (V42)
             fromStock?.let { s ->
                 val item = garage.items.firstOrNull { it.id == s.substringBefore(':') } ?: return@let
                 form = form.copy(title = item.name)
@@ -550,7 +544,7 @@ class RecordEditViewModel(
         if (item != null) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) { onDone(item.id) }
     }
 
-    /** Пробег для сохранения: в новой покупке поля «Пробег» нет, примерный за человека не пишем. */
+    /** Пробег для сохранения: в новой покупке поля «Пробег» нет. */
     private fun odometerToSave(): Int? = if ((simple || many) && isNew) null else parseInt(form.odometer)
 
     /** Пробег меньше последнего. Для записи задним числом это нормально. */
@@ -780,6 +774,10 @@ class RecordEditViewModel(
             liters = parseDouble(f.liters), cost = total * rate, fuelKind = f.fuelKind,
             isNew = isNew, info = info, history = history, tankVolume = vehicle?.tankVolume,
             fmt = { Fmt.number(it) }, money = { Fmt.money2(it, settings.currency.value) },
+        ) + listOfNotNull(
+            maintenanceItems.firstOrNull { it.id in doneItems && !it.oneTime && it.intervalKm != null }
+                ?.takeIf { odometerToSave() == null }
+                ?.let { CheckIssue(com.avtojournal.data.CheckField.ODOMETER, "Пробег не вписан. Следующий срок («${it.title}») посчитаем от последнего известного пробега — напомним раньше, чем нужно.") },
         )
     }
 

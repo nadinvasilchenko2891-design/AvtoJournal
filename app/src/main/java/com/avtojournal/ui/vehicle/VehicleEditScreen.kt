@@ -86,8 +86,6 @@ data class VehicleForm(
     val hasLpg: Boolean = false,
     val secondFuel: String = "Газ",
     val baseConsumption: String = "",
-    val askOdometer: Boolean = true,
-    val odometerPromptDays: String = "14",
     val tankVolume: String = "",
 )
 
@@ -120,8 +118,6 @@ class VehicleEditViewModel(
                     notes = v.notes, photoFile = v.photoFile,
                     hasLpg = v.isBiFuel, secondFuel = v.secondFuel.ifBlank { "Газ" },
                     baseConsumption = v.baseConsumption?.asInput().orEmpty(),
-                    askOdometer = v.odometerPromptDays > 0,
-                    odometerPromptDays = (if (v.odometerPromptDays > 0) v.odometerPromptDays else 14).toString(),
                     tankVolume = v.tankVolume?.asInput().orEmpty(),
                 )
                 initialForm = form
@@ -188,7 +184,6 @@ class VehicleEditViewModel(
                 photoFile = f.photoFile,
                 secondFuel = if (f.hasLpg) f.secondFuel.trim().ifBlank { "Газ" } else "",
                 baseConsumption = if (f.hasLpg) parseDouble(f.baseConsumption) else null,
-                odometerPromptDays = if (f.askOdometer) (parseInt(f.odometerPromptDays) ?: 14).coerceAtLeast(1) else 0,
                 tankVolume = parseDouble(f.tankVolume)?.takeIf { it > 0 },
                 passportJson = com.avtojournal.data.Passport.encode(specs.toList()),
             )
@@ -378,29 +373,6 @@ fun VehicleEditScreen(vehicleId: String?, focus: String? = null, onDone: () -> U
 
             SectionTitle("Характеристики")
             SpecsEditor(vm.specs, specsFocus)
-
-            SectionTitle("Напоминание обновить пробег")
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().clickable { vm.form = vm.form.copy(askOdometer = !vm.form.askOdometer) },
-            ) {
-                Text("Спрашивать пробег, если давно не вносил данные", modifier = Modifier.weight(1f))
-                Switch(checked = f.askOdometer, onCheckedChange = { vm.form = vm.form.copy(askOdometer = it) })
-            }
-            if (f.askOdometer) {
-                OutlinedTextField(
-                    value = f.odometerPromptDays,
-                    onValueChange = { vm.form = vm.form.copy(odometerPromptDays = it.filter(Char::isDigit).take(3)) },
-                    label = { Text("Через сколько дней спрашивать") }, suffix = { Text("дней") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                )
-                Text(
-                    "Придёт уведомление с полем ввода — пробег можно вписать прямо в шторке.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
 
             SectionTitle("Заметки")
             OutlinedTextField(

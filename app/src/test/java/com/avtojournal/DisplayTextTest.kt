@@ -42,13 +42,13 @@ class DisplayTextTest {
 
     @Test fun dueShort() {
         val f = { _: Long -> "21.03.2027" }
-        assertEquals("через ~3\u00A0969\u00A0км" to "или до 21.03.2027", HomeLogic.dueShort(3969, 100, 1L, true, "км", f))
-        assertEquals("до 21.03.2027" to "или ~3\u00A0969\u00A0км", HomeLogic.dueShort(3969, 84, 1L, true, "км", f))
-        assertEquals("через 12 дней" to null, HomeLogic.dueShort(null, 12, 1L, false, "км", f))
-        assertEquals("на 380\u00A0км" to null, HomeLogic.dueShort(-380, 100, 1L, true, "км", f))
-        assertEquals("на 380\u00A0км" to "и на 5\u00A0дн.", HomeLogic.dueShort(-380, -5, 1L, true, "км", f))
-        assertEquals("на 5\u00A0дн." to null, HomeLogic.dueShort(900, -5, 1L, true, "км", f))
-        assertEquals("пора" to null, HomeLogic.dueShort(0, null, null, true, "км", f))
+        assertEquals("через 3\u00A0969\u00A0км" to "или до 21.03.2027", HomeLogic.dueShort(3969, 100, 1L, "км", f))
+        assertEquals("до 21.03.2027" to "или 3\u00A0969\u00A0км", HomeLogic.dueShort(3969, 84, 1L, "км", f))
+        assertEquals("через 12 дней" to null, HomeLogic.dueShort(null, 12, 1L, "км", f))
+        assertEquals("на 380\u00A0км" to null, HomeLogic.dueShort(-380, 100, 1L, "км", f))
+        assertEquals("на 380\u00A0км" to "и на 5\u00A0дн.", HomeLogic.dueShort(-380, -5, 1L, "км", f))
+        assertEquals("на 5\u00A0дн." to null, HomeLogic.dueShort(900, -5, 1L, "км", f))
+        assertEquals("пора" to null, HomeLogic.dueShort(0, null, null, "км", f))
     }
 
     @Test fun docLeft() {

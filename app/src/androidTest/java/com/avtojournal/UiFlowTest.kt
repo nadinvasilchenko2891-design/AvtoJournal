@@ -927,6 +927,95 @@ class UiFlowTest {
         } finally { again.close() }
     }
 
+    /** V42: пробег только вписанный; прикидка — лишь вопрос (карточка, уведомление); срок вопроса — в Настройках. */
+    @Test
+    fun realMileage() = dumpOnFailure {
+        val app = ctx.applicationContext as AvtoApp
+        val repo = app.container.repository
+        val day = 86_400_000L
+        val t = System.currentTimeMillis()
+        fun <T> bg(b: suspend () -> T): T = runBlocking { b() }
+        fun n(v: Int) = com.avtojournal.ui.Fmt.number(v)
+        fun until(what: String, ok: () -> Boolean) {
+            val end = System.currentTimeMillis() + 20_000
+            while (!ok()) { check(System.currentTimeMillis() < end) { "Не дождались: $what" }; rule.waitForIdle(); Thread.sleep(200) }
+        }
+        fun none(s: String) = rule.onAllNodes(hasText(s, substring = true)).assertCountEquals(0)
+        if (android.os.Build.VERSION.SDK_INT >= 33)
+            InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(ctx.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
+        bg {
+            // ~69 км в день, последняя запись 14 дней назад: по вписанному до масла 1 300 км, по расчёту — около 340
+            repo.saveVehicle(com.avtojournal.data.Vehicle(id = "r-a", name = "Octavia белая", createdAt = t - 90 * day))
+            repo.saveMaintenance(com.avtojournal.data.MaintenanceItem(id = "r-oil", vehicleId = "r-a", title = com.avtojournal.data.Maintenance.OIL_TITLE, intervalKm = 15_000, lastDoneOdometer = 189_454, lastDoneDate = t - 200 * day))
+            listOf(60 to 200_000, 14 to 203_154).forEach { (ago, km) ->
+                repo.saveRecord(
+                    com.avtojournal.data.CarRecord(id = "r-$ago", vehicleId = "r-a", type = com.avtojournal.data.RecordType.FUEL, title = "Заправка", date = t - ago * day, odometer = km, liters = 40.0, cost = 2000.0),
+                    emptyList(), emptyList(), emptyList(), emptyList(),
+                )
+            }
+        }
+        // список машин и Главная: настоящее число, когда вписано, и вопрос вместо «всё в порядке»
+        waitFor("${n(203_154)} км · вписан 14 дней назад"); waitFor("Впишите пробег")
+        screen("odo_list")
+        click("Octavia белая"); waitFor("${n(203_154)} км"); waitFor("вписан 14 дней назад, обновите")
+        waitFor("Возможно, скоро менять масло"); waitFor("ещё ${n(1300)} км", substring = true)
+        none("Всё в порядке"); none("~${n(204_000).take(3)}")
+        screen("odo_ask")
+        // План — от вписанного
+        tab("План"); waitFor("Сроки — от ${n(203_154)} км, вписан 14 дней назад"); waitFor("через 1\u00A0300\u00A0км")
+        screen("odo_plan"); tab("Главная")
+
+        // новая запись: поле пустое, подсказка «Последний»; отметили масло без пробега — предупредили
+        openAdd("работа, запчасти, коды ошибок"); waitFor("Последний: ${n(203_154)}")
+        org.junit.Assert.assertEquals("", rule.onNode(hasSetTextAction() and hasText("Пробег")).fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+        type("Что сделали", "Лампочка"); type("Сумма", "120")
+        androidx.test.espresso.Espresso.closeSoftKeyboard(); screen("odo_record")
+        save()
+        until("запись сохранена") { bg { repo.getRecords("r-a") }.any { it.title == "Лампочка" } }
+        org.junit.Assert.assertNull("прикидку в запись не пишем", bg { repo.getRecords("r-a") }.first { it.title == "Лампочка" }.odometer)
+        waitFor("Обновить")
+        // жалоба — без придуманного пробега
+        openAdd("стучит, тянет…"); type("Что беспокоит", "Стук справа"); click("Сохранить")
+        until("жалоба сохранена") { bg { repo.observeComplaints("r-a").first() }.isNotEmpty() }
+        org.junit.Assert.assertNull(bg { repo.observeComplaints("r-a").first() }.single().odometer)
+
+        // уведомление спрашивает раньше срока и объясняет зачем; ответ — прямо в нём
+        bg { repo.saveVehicle(repo.getVehicle("r-a")!!.copy(odometerPromptDays = 30)) }
+        val nm = ctx.getSystemService(android.app.NotificationManager::class.java)
+        com.avtojournal.notify.DailyWorker.runNow(ctx, force = false)
+        val id = com.avtojournal.notify.Notifier.odometerNotificationId("r-a")
+        until("вопрос о пробеге") { nm.activeNotifications.any { it.id == id } }
+        val x = nm.activeNotifications.first { it.id == id }.notification.extras
+        org.junit.Assert.assertEquals("Octavia белая: какой сейчас пробег?", x.getCharSequence("android.title").toString())
+        org.junit.Assert.assertTrue(x.getCharSequence("android.text").toString().startsWith("Возможно, скоро менять масло. Последний вписанный пробег: ${n(203_154)} км, 14 дней назад"))
+        shell("cmd statusbar expand-notifications"); screen("odo_note", 2500); shell("cmd statusbar collapse"); idle(1000)
+        fun answer(km: String) {
+            val i = android.content.Intent(ctx, com.avtojournal.notify.OdometerReceiver::class.java).putExtra(com.avtojournal.notify.Notifier.EXTRA_VEHICLE_ID, "r-a")
+            val input = androidx.core.app.RemoteInput.Builder(com.avtojournal.notify.Notifier.KEY_ODOMETER_INPUT).build()
+            androidx.core.app.RemoteInput.addResultsToIntent(arrayOf(input), i, android.os.Bundle().apply { putCharSequence(com.avtojournal.notify.Notifier.KEY_ODOMETER_INPUT, km) })
+            ctx.sendBroadcast(i)
+        }
+        answer("2039000"); idle(1500)
+        org.junit.Assert.assertTrue("лишняя цифра не сохраняется", bg { repo.getReadings("r-a") }.isEmpty())
+        answer("203900"); until("пробег из уведомления") { bg { repo.getReadings("r-a") }.any { it.odometer == 203_900 } }
+        waitFor("${n(203_900)} км"); waitFor("вписан сегодня"); none("Возможно")
+        // то же число — в окне «Обновить»; теперь масло действительно скоро
+        click("Обновить"); waitFor("Последний: ${n(203_900)} км, вписан сегодня")
+        type("Пробег с приборной панели", "2041000"); waitFor("Нет ли лишней цифры?", substring = true)
+        type("Пробег с приборной панели", "204100"); click("Сохранить")
+        waitFor("${n(204_100)} км"); waitFor("Замена масла и фильтра — ${n(354)} км")
+        screen("odo_done")
+
+        // Настройки: срок вопроса у машины
+        clickDesc("Назад"); clickDesc("Настройки")
+        fun days() = bg { repo.getVehicle("r-a") }!!.odometerPromptDays
+        click("Спрашивать пробег"); screen("odo_settings")
+        for ((chip, d) in listOf("7 дней" to 7, "Не спрашивать" to 0, "14 дней" to 14)) { click(chip); until(chip) { days() == d } }
+        click("Своё"); type("Через сколько дней", "21"); until("своё число") { days() == 21 }
+        waitFor("раз в 21 день")
+        androidx.test.espresso.Espresso.closeSoftKeyboard(); screen("odo_settings_own")
+    }
+
     /** V40: несколько деталей одной покупкой: общий магазин и сумма, у каждой детали свои фото, чек отдельно. */
     @Test
     fun purchaseList() = dumpOnFailure {

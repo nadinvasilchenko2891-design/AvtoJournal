@@ -29,7 +29,8 @@ object Range {
                 .sortedWith(compareBy<CarRecord> { it.odometer }.thenBy { it.date })
             val lastFull = sameKind.lastOrNull { it.fullTank }
             if (lastFull != null) {
-                val added = sameKind.filter { (it.odometer ?: 0) > (lastFull.odometer ?: 0) }.sumOf { it.liters ?: 0.0 }
+                val added = sameKind.filter { (it.odometer ?: 0) > (lastFull.odometer ?: 0) }.sumOf { it.liters ?: 0.0 } +
+                    fills.filter { it.fuelKind == kind && it.odometer == null && it.date > lastFull.date }.sumOf { it.liters ?: 0.0 }
                 val used = max(0, est - (lastFull.odometer ?: est)) * avg / 100.0
                 val left = (min(tank, tank - used + added)).coerceAtLeast(0.0)
                 rangeKm = (left / avg * 100.0).roundToInt()
@@ -75,7 +76,6 @@ object Signals {
         nowMs: Long = now(),
     ): List<Signal> {
         val out = ArrayList<Signal>()
-        val est = info.estimate(nowMs)
 
         // --- рост расхода: последние 3 участка против 5 до них ---
         val kinds = if (vehicle.isBiFuel) listOf(0, 1) else listOf(0)
@@ -115,7 +115,7 @@ object Signals {
         if (oil.isNotEmpty()) {
             val liters = oil.sumOf { it.liters ?: 0.0 }
             val fromOdo = oil.firstNotNullOfOrNull { it.odometer }
-            val km = if (fromOdo != null) est - fromOdo else null
+            val km = if (fromOdo != null) info.lastOdometer - fromOdo else null
             if (km != null && km >= 500 && liters >= 0.3) {
                 val per1000 = liters / km * 1000
                 if (per1000 >= 0.3) {

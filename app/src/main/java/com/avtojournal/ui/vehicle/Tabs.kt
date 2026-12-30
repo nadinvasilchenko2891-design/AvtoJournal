@@ -98,7 +98,6 @@ fun statusColor(s: DueStatus): Color = when (s) {
 fun MaintenanceTab(
     items: List<MaintenanceItem>,
     odometer: Int,
-    approx: Boolean,
     unit: String,
     onEdit: (MaintenanceItem) -> Unit,
     onHide: (MaintenanceItem) -> Unit,
@@ -106,6 +105,9 @@ fun MaintenanceTab(
     onToggleDone: (MaintenanceItem) -> Unit,
     onTemplate: () -> Unit,
     onAdd: () -> Unit,
+    /** От какого пробега считаем и когда он вписан; нажали — обновить. */
+    odometerNote: String? = null,
+    onOdometer: () -> Unit = {},
     recommended: List<com.avtojournal.data.Recommended> = emptyList(),
     onRecommended: (com.avtojournal.data.Recommended) -> Unit = {},
 ) {
@@ -120,6 +122,12 @@ fun MaintenanceTab(
             .thenBy { it.first.dueDate ?: Long.MAX_VALUE }
     )
     LazyColumn(contentPadding = PaddingValues(bottom = 88.dp), modifier = Modifier.fillMaxSize()) {  // место под строку «Пункт скрыт · Отменить»: она не должна закрывать «Скрытые»
+        if (odometerNote != null && items.isNotEmpty()) item {
+            Row(Modifier.fillMaxWidth().clickable(onClick = onOdometer).padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(odometerNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                Text("Обновить", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 10.dp))
+            }
+        }
         if (recommended.isNotEmpty()) item { RecommendedCards(recommended, onRecommended) }
         if (items.isEmpty()) {
             item {
@@ -201,7 +209,7 @@ fun MaintenanceTab(
                             if (kit.isNotEmpty()) com.avtojournal.ui.FitText(listOf("набор запчастей: ${kit.size}", "набор: ${kit.size}"), color = MaterialTheme.colorScheme.primary)
                         }
                         if (due.status == DueStatus.UNKNOWN) Box(Modifier.padding(start = 8.dp)) { StatusChipBlue("Когда делали? →") }
-                        else DueLabel(due, approx, unit)
+                        else DueLabel(due, unit)
                     }
                 }
             }
@@ -225,7 +233,7 @@ fun MaintenanceTab(
                             val plan = listOfNotNull(item.dueDate?.let { "до ${Fmt.date(it)}" }, item.dueOdometer?.let { "на пробеге ${Fmt.number(it)} $unit" })
                             if (plan.isNotEmpty()) com.avtojournal.ui.FitText(listOfNotNull(plan.joinToString(" · "), item.dueOdometer?.let { "${Fmt.number(it)} $unit" }, plan.first()).distinct())
                         }
-                        if (due.status == DueStatus.OK || due.status == DueStatus.SOON || due.status == DueStatus.OVERDUE) DueLabel(due, approx, unit, alt = false)
+                        if (due.status == DueStatus.OK || due.status == DueStatus.SOON || due.status == DueStatus.OVERDUE) DueLabel(due, unit, alt = false)
                     }
                 }
             }
@@ -283,8 +291,8 @@ private fun GroupTitle(text: String) {
 
 /** Срок справа: цветом — что наступит раньше, серым — второе условие. */
 @Composable
-private fun DueLabel(due: com.avtojournal.data.DueInfo, approx: Boolean, unit: String, alt: Boolean = true) {
-    val (main, second) = com.avtojournal.data.HomeLogic.dueShort(due.kmLeft, due.daysLeft, due.dueDate, approx, unit) { Fmt.date(it) }
+private fun DueLabel(due: com.avtojournal.data.DueInfo, unit: String, alt: Boolean = true) {
+    val (main, second) = com.avtojournal.data.HomeLogic.dueShort(due.kmLeft, due.daysLeft, due.dueDate, unit) { Fmt.date(it) }
     Column(Modifier.padding(start = 8.dp), horizontalAlignment = Alignment.End) {
         Text(main, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = statusColor(due.status), maxLines = 1)
         if (alt && second != null) Text(second, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)

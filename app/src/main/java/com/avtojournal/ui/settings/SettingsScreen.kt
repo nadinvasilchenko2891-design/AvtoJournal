@@ -413,10 +413,11 @@ fun SettingsScreen(onBack: () -> Unit, onDirectories: () -> Unit = {}, onTelegra
                     SettingFold(Icons.Filled.Schedule, "Время проверки", "каждый день в ${"%02d".format(notifHour)}:00", Color(0xFF7C3AED)) {
                         NumberField("Час уведомлений (0–23)", notifHour, Modifier.fillMaxWidth()) { vm.setHour(context, it.coerceIn(0, 23)) }
                         Text(
-                            "Раз в день в это время приложение проверяет сроки. Интервал вопроса о пробеге — в карточке каждой машины.",
+                            "Раз в день в это время приложение проверяет сроки.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    OdometerAskSetting()
                     SettingRow(Icons.Filled.Notifications, "Проверить сейчас", "покажет, есть ли что напомнить", color = Color(0xFFF97316)) { vm.checkNow(context) }
                     SettingRow(
                         Icons.Filled.BatteryAlert, "Не приходят уведомления?",
@@ -623,7 +624,7 @@ private fun SettingRow(
 
 /** Строка, которая раскрывается по нажатию (подробности — внутри, а не абзацами на экране). */
 @Composable
-private fun SettingFold(
+internal fun SettingFold(
     icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String,
     color: Color = com.avtojournal.ui.theme.Blue,
     content: @Composable () -> Unit,

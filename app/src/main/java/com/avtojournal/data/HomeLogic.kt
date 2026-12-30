@@ -162,13 +162,13 @@ object HomeLogic {
      * Срок пункта регламента для правого края строки: главное (что наступит раньше) и второе серым.
      * «на 380 км» / «через 3 969 км» + «или до 21.03.2027». Дальше двух месяцев — датой: «через 531 день» никто не считает.
      */
-    fun dueShort(kmLeft: Int?, daysLeft: Int?, dueDate: Long?, approx: Boolean, unit: String, date: (Long) -> String): Pair<String, String?> {
+    fun dueShort(kmLeft: Int?, daysLeft: Int?, dueDate: Long?, unit: String, date: (Long) -> String): Pair<String, String?> {
         fun n(v: Int) = v.toString().reversed().chunked(3).joinToString("\u00A0").reversed()
         val overKm = kmLeft != null && kmLeft <= 0
         val overDays = daysLeft != null && daysLeft < 0
         if (overKm || overDays) return overdueText(kmLeft, daysLeft, unit) to
             (if (overKm && kmLeft!! < 0 && overDays) "и на ${n(-daysLeft!!)}\u00A0дн." else null)
-        val km = kmLeft?.let { (if (approx) "~" else "") + n(it) + "\u00A0" + unit }
+        val km = kmLeft?.let { n(it) + "\u00A0" + unit }
         val time = daysLeft?.let { d -> if (d <= 60 || dueDate == null) inDays(d) else "до ${date(dueDate)}" }
         val kmFirst = kmLeft != null && (daysLeft == null || kmLeft / 40 <= daysLeft)
         return when {

@@ -81,7 +81,7 @@ object Notifier {
 
     /** «Какой сейчас пробег?» с полем ввода прямо в уведомлении. */
     @SuppressLint("MissingPermission")
-    fun showOdometerPrompt(context: Context, vehicleId: String, vehicleName: String, lastKnown: Int, unit: String) {
+    fun showOdometerPrompt(context: Context, vehicleId: String, vehicleName: String, info: com.avtojournal.data.OdometerInfo, unit: String, maybe: List<com.avtojournal.data.OdometerAsk.Maybe> = emptyList()) {
         if (!canNotify(context)) return
         val id = odometerNotificationId(vehicleId)
         val remoteInput = RemoteInput.Builder(KEY_ODOMETER_INPUT).setLabel("Пробег, $unit").build()
@@ -95,8 +95,9 @@ object Notifier {
         val action = NotificationCompat.Action.Builder(R.drawable.ic_notification, "Ввести пробег", replyPending)
             .addRemoteInput(remoteInput)
             .build()
-        val text = if (lastKnown > 0) "Последний известный: $lastKnown $unit. Введите текущий с приборной панели."
-        else "Введите текущий пробег с приборной панели."
+        val text = (if (maybe.isEmpty()) "" else com.avtojournal.data.OdometerAsk.title(maybe) + ". ") +
+            if (info.hasData) "Последний вписанный пробег: ${com.avtojournal.ui.Fmt.number(info.lastOdometer)} $unit, ${com.avtojournal.data.OdometerAsk.ago(info.daysAgo())}."
+            else "Впишите пробег с приборной панели."
         val n = NotificationCompat.Builder(context, CH_ODOMETER)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("$vehicleName: какой сейчас пробег?")

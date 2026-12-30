@@ -33,6 +33,13 @@ class OdometerReceiver : BroadcastReceiver() {
                     )
                     return@launch
                 }
+                if (info.tooFar(odometer)) {
+                    Notifier.showSimple(
+                        context, id, "Пробег не сохранён",
+                        "Намного больше последнего (${info.lastOdometer}). Если лишней цифры нет — впишите в приложении.",
+                    )
+                    return@launch
+                }
                 repo.addReading(vehicleId, odometer)
                 app.container.settings.setNotified("o_$vehicleId")
                 NotificationManagerCompat.from(context).cancel(id)

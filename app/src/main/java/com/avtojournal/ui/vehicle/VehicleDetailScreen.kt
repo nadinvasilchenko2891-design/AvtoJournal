@@ -185,7 +185,6 @@ fun VehicleDetailScreen(
     var editTire by remember { mutableStateOf<TireSet?>(null) }
 
     val v = vehicle
-    val estimated = odo.estimate()
     val menuInBar = CarSection.MENU in slots
     val foreignSymbol: (String) -> String = { container.settings.symbolOf(it) }
 
@@ -367,12 +366,13 @@ fun VehicleDetailScreen(
                     HomeTab(
                         drafts = drafts, draftCar = { d -> if (d.vehicleId == vehicleId) null else carNames.firstOrNull { it.id == d.vehicleId }?.name },
                         onDraft = onDraft,
-                        vehicle = v, odo = odo, estimated = estimated, range = range, signals = signals,
-                        soon = soonItems(maintenance, documents, estimated, unit),
+                        vehicle = v, odo = odo, range = range, signals = signals,
+                        soon = soonItems(maintenance, documents, odo.lastOdometer, unit),
+                        maybe = remember(maintenance, odo) { com.avtojournal.data.OdometerAsk.maybe(maintenance, odo) },
                         openComplaints = complaints.count { !it.resolved },
                         hasRecords = records.isNotEmpty(), unit = unit,
-                        health = remember(maintenance, documents, estimated, records.isNotEmpty()) {
-                            com.avtojournal.data.HomeLogic.health(maintenance, documents, estimated, records.isNotEmpty(), unit)
+                        health = remember(maintenance, documents, odo.lastOdometer, records.isNotEmpty()) {
+                            com.avtojournal.data.HomeLogic.health(maintenance, documents, odo.lastOdometer, records.isNotEmpty(), unit)
                         },
                         docs = remember(documents) { com.avtojournal.data.HomeLogic.documents(documents) },
                         month = remember(records, readings) { com.avtojournal.data.MonthSummaries.build(records, readings, 0) },
@@ -428,7 +428,9 @@ fun VehicleDetailScreen(
                                           runCatching { com.avtojournal.data.MastersApi().dismissRec(r.id, container.settings.tgDeviceId, container.settings.tgSecret) } } }
                                   })
                               Box(Modifier.weight(1f)) { MaintenanceTab(
-                                items = maintenance, odometer = estimated, approx = odo.kmPerDay != null, unit = unit,
+                                items = maintenance, odometer = odo.lastOdometer, unit = unit,
+                                odometerNote = if (odo.hasData && odo.daysAgo() > 0) "Сроки — от ${Fmt.number(odo.lastOdometer)} $unit, вписан ${com.avtojournal.data.OdometerAsk.ago(odo.daysAgo())}" else null,
+                                onOdometer = { showOdometer = true },
                                 onEdit = { editMaintenance = it },
                                 onHide = { hidePlanItem(it) },
                                 onRestore = { vm.saveMaintenance(it.copy(enabled = true)) },
@@ -449,7 +451,7 @@ fun VehicleDetailScreen(
                             }
                             PlanPage.COMPLAINTS -> ComplaintsView(
                                 complaints, unit,
-                                onAdd = { editComplaint = com.avtojournal.data.Complaint(vehicleId = vehicleId, text = "", odometer = estimated.takeIf { it > 0 }) },
+                                onAdd = { editComplaint = com.avtojournal.data.Complaint(vehicleId = vehicleId, text = "", odometer = odo.enteredToday()) },
                                 onEdit = { editComplaint = it },
                             )
                         }
@@ -460,10 +462,10 @@ fun VehicleDetailScreen(
                     SubTabs(PassportPage.entries.map { it.title }, page.ordinal) { passportPageName = PassportPage.entries[it].name }
                     Box(Modifier.weight(1f)) {
                         when (page) {
-                            PassportPage.DATA -> PassportTab(v, parts, unit, estimated, onEdit = onEdit, onDelete = { confirmDelete = true })
+                            PassportPage.DATA -> PassportTab(v, parts, unit, odo, onEdit = onEdit, onDelete = { confirmDelete = true })
                             PassportPage.PARTS -> PartsTab(parts, currency, unit, onAskParts = onAskParts, onOpenRequest = onOpenPartsRequest, vehicleId = vehicleId) { onOpenRecord(it) }
                             PassportPage.TIRES -> TiresTab(
-                                tires, estimated, unit,
+                                tires, odo.lastOdometer, unit,
                                 onEdit = { editTire = it },
                                 onInstall = { vm.installTire(it) },
                                 onRemove = { vm.removeTire(it) },
@@ -490,9 +492,9 @@ fun VehicleDetailScreen(
                     Box(Modifier.weight(1f)) {
                         when (page) {
                             SituationPage.INSPECTION -> InspectionTab(records) { checked, problems, comment, toC ->
-                                vm.saveInspection(checked, problems, comment, toC, estimated.takeIf { it > 0 })
+                                vm.saveInspection(checked, problems, comment, toC, odo.enteredToday())
                             }
-                            SituationPage.ACCIDENT -> AccidentTab(documents) { f, ph -> vm.saveAccident(f, ph, estimated.takeIf { it > 0 }) }
+                            SituationPage.ACCIDENT -> AccidentTab(documents) { f, ph -> vm.saveAccident(f, ph, odo.enteredToday()) }
                             SituationPage.BORDER -> BorderTab(
                                 vehicleId, documents,
                                 onAddDocument = { onOpenDocument(null) },
@@ -550,7 +552,7 @@ fun VehicleDetailScreen(
             draft = drafts.firstOrNull { it.vehicleId == vehicleId && it.recordId == null }, onDraft = { addSheet = false; onDraft(it) },
             onCost = { addSheet = false; costDialog = true },
             carName = v?.name.orEmpty(),
-            onComplaint = { addSheet = false; editComplaint = com.avtojournal.data.Complaint(vehicleId = vehicleId, text = "", odometer = estimated.takeIf { it > 0 }) },
+            onComplaint = { addSheet = false; editComplaint = com.avtojournal.data.Complaint(vehicleId = vehicleId, text = "", odometer = odo.enteredToday()) },
             onOil = { addSheet = false; oilDialog = true },
             onDismiss = { addSheet = false },
         )
@@ -565,7 +567,7 @@ fun VehicleDetailScreen(
         )
     }
     if (oilDialog) {
-        OilDialog(estimated, unit, currency, onSave = { l, c, o -> vm.addOil(l, c, o); oilDialog = false }, onDismiss = { oilDialog = false })
+        OilDialog(odo.lastOdometer, unit, currency, onSave = { l, c, o -> vm.addOil(l, c, o); oilDialog = false }, onDismiss = { oilDialog = false })
     }
 
     // ---------- диалоги ----------
@@ -584,7 +586,7 @@ fun VehicleDetailScreen(
     }
     if (showOdometer) {
         OdometerDialog(
-            current = odo.lastOdometer, unit = unit,
+            info = odo, unit = unit,
             onSave = { vm.addReading(it); showOdometer = false },
             onDismiss = { showOdometer = false },
         )
@@ -703,7 +705,7 @@ fun soonItems(
             val value = when {
                 m.oneTime && d.status == DueStatus.SOON -> "пора"
                 d.status == DueStatus.OVERDUE -> com.avtojournal.data.HomeLogic.overdueText(km, days, unit)
-                km != null && (days == null || km <= m.notifyKm) -> "~${Fmt.number(km)} $unit"
+                km != null && (days == null || km <= m.notifyKm) -> "${Fmt.number(km)} $unit"
                 days != null -> com.avtojournal.data.HomeLogic.shortDays(days)
                 else -> ""
             }
@@ -922,22 +924,24 @@ fun EmptyHint(text: String) {
 }
 
 @Composable
-private fun OdometerDialog(current: Int, unit: String, onSave: (Int) -> Unit, onDismiss: () -> Unit) {
+private fun OdometerDialog(info: com.avtojournal.data.OdometerInfo, unit: String, onSave: (Int) -> Unit, onDismiss: () -> Unit) {
     val buzz = com.avtojournal.ui.kit.rememberSavedBuzz()
     var text by remember { mutableStateOf("") }
     val value = parseInt(text)
+    val current = info.lastOdometer
     val tooLow = value != null && current > 0 && value < current
+    val tooFar = value != null && info.tooFar(value)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Текущий пробег") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (current > 0) Text("Последний известный: ${Fmt.number(current)} $unit", style = MaterialTheme.typography.bodySmall)
+                if (current > 0) Text("Последний: ${Fmt.number(current)} $unit, вписан ${com.avtojournal.data.OdometerAsk.ago(info.daysAgo())}", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
                     text, { text = it.filter(Char::isDigit) },
                     label = { Text("Пробег с приборной панели") }, suffix = { Text(unit) }, singleLine = true,
-                    isError = tooLow,
-                    supportingText = { if (tooLow) Text("Меньше последнего известного") },
+                    isError = tooLow || tooFar,
+                    supportingText = { if (tooLow) Text("Меньше последнего") else if (tooFar) Text("Намного больше последнего. Нет ли лишней цифры?") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
                 Text(

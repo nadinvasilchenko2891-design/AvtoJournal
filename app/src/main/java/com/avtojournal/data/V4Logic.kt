@@ -40,10 +40,7 @@ object Checks {
                     "Пробег ${fmt(odometer)} меньше последнего известного (${fmt(info.lastOdometer)}).",
                 )
             } else {
-                val days = max(1.0, (date - info.lastDate).toDouble() / DAY_MS)
-                val rate = max(info.kmPerDay ?: 100.0, 100.0)
-                val allowed = max(2000.0, days * rate * 3)
-                if (odometer - info.lastOdometer > allowed) {
+                if (info.tooFar(odometer, date)) {
                     list += CheckIssue(
                         CheckField.ODOMETER,
                         "Пробег ${fmt(odometer)} намного больше последнего (${fmt(info.lastOdometer)}). Возможно, лишняя цифра?",
@@ -119,7 +116,8 @@ object FillReports {
             if (prevFull != null) {
                 km = r.odometer - (prevFull.odometer ?: r.odometer)
                 days = ((r.date - prevFull.date) / DAY_MS).toInt()
-                val segCost = before.filter { (it.odometer ?: 0) > (prevFull.odometer ?: 0) }.sumOf { it.cost } + r.cost
+                val noOdo = records.filter { it.type == RecordType.FUEL && it.fuelKind == r.fuelKind && it.odometer == null && it.date > prevFull.date && it.date <= r.date }
+                val segCost = before.filter { (it.odometer ?: 0) > (prevFull.odometer ?: 0) }.sumOf { it.cost } + noOdo.sumOf { it.cost } + r.cost
                 if (km > 0) costPerKm = segCost / km
             }
         }

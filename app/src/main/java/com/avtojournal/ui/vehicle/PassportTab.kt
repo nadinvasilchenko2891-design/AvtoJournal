@@ -61,7 +61,7 @@ object PassportFocus {
  */
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-fun PassportTab(vehicle: Vehicle, parts: List<PartWithRecord>, unit: String, estimated: Int, onEdit: (focus: String?) -> Unit, onDelete: (() -> Unit)? = null) {
+fun PassportTab(vehicle: Vehicle, parts: List<PartWithRecord>, unit: String, odo: com.avtojournal.data.OdometerInfo, onEdit: (focus: String?) -> Unit, onDelete: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     val container = LocalAppContainer.current
     val fields = Passport.decode(vehicle.passportJson)
@@ -117,7 +117,7 @@ fun PassportTab(vehicle: Vehicle, parts: List<PartWithRecord>, unit: String, est
         item(key = "odo") {
             Block("Пробег") {
                 Cells(
-                    Cell("Сейчас", if (estimated > 0) "~${Fmt.number(estimated)} $unit" else ""),
+                    Cell(if (odo.hasData) "Вписан ${com.avtojournal.data.OdometerAsk.ago(odo.daysAgo())}" else "Последний", if (odo.hasData) "${Fmt.number(odo.lastOdometer)} $unit" else ""),
                     Cell("При добавлении", vehicle.initialOdometer?.let { "${Fmt.number(it)} $unit" }.orEmpty()),
                 )
             }

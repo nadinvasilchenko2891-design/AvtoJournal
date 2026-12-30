@@ -56,16 +56,17 @@ class CarWidget : AppWidgetProvider() {
             } else {
                 val records = repo.getRecords(v.id)
                 val info = repo.odometerInfo(v.id)
-                val est = info.estimate()
                 views.setTextViewText(R.id.w_name, v.name)
-                views.setTextViewText(R.id.w_odo, if (info.hasData) "~${Fmt.number(est)} $unit" else "Пробег не указан")
+                views.setTextViewText(R.id.w_odo, if (info.hasData) "${Fmt.number(info.lastOdometer)} $unit" else "Пробег не указан")
                 val range = Range.estimate(v, records, info)
-                val soon = repo.getMaintenance(v.id).map { it to Maintenance.due(it, est, now()) }
+                val soon = repo.getMaintenance(v.id).map { it to Maintenance.due(it, info.lastOdometer, now()) }
                     .filter { it.second.status == DueStatus.SOON || it.second.status == DueStatus.OVERDUE }
                     .minByOrNull { it.second.kmLeft ?: Int.MAX_VALUE }
+                val stale = com.avtojournal.data.OdometerAsk.isStale(v.odometerPromptDays, info)
                 val line = listOfNotNull(
+                    if (stale) "вписан ${com.avtojournal.data.OdometerAsk.ago(info.daysAgo())}" else null,
                     range.rangeKm?.let { "Запас хода ~${Fmt.number(it)} $unit" },
-                    soon?.let { (m, d) -> m.title + (d.kmLeft?.let { if (it > 0) ": ~${Fmt.number(it)} $unit" else ": просрочено ${com.avtojournal.data.HomeLogic.overdueText(it, null, unit)}".removeSuffix(" пора") } ?: "") },
+                    soon?.let { (m, d) -> m.title + (d.kmLeft?.let { if (it > 0) ": ${Fmt.number(it)} $unit" else ": просрочено ${com.avtojournal.data.HomeLogic.overdueText(it, null, unit)}".removeSuffix(" пора") } ?: "") },
                 ).joinToString(" · ")
                 views.setTextViewText(R.id.w_line, line)
             }

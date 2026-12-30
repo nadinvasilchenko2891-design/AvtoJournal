@@ -21,7 +21,8 @@ data class OdometerInfo(
     val lastEntryDate: Long,
 ) {
     /**
-     * Пробег сейчас: последний известный + средний пробег в день × прошедшие дни.
+     * ПРИКИДКА: последний известный + средний пробег в день × прошедшие дни. Только для вопроса о пробеге
+     * ([OdometerAsk]), запаса хода и бюджета. Как пробег не показывать, не сохранять, сроки от неё не считать (V42).
      * Прибавляем не больше [MAX_EXTRAPOLATION_DAYS] дней: если машина стояла или пробег давно не вписывали,
      * оценка не «уезжает» на тысячи км и не зажигает ложные просрочки ТО (приложение просит обновить пробег).
      */
@@ -33,6 +34,19 @@ data class OdometerInfo(
 
     /** Сколько дней пробег не вписывали (ни запись с пробегом, ни показание). */
     fun daysSinceEntry(at: Long = now()): Int = if (lastEntryDate <= 0L) 0 else (max(0L, at - lastEntryDate) / DAY_MS).toInt()
+
+    /** Сколько дней назад вписан показанный пробег — по календарю: вчера вечером = 1. */
+    fun daysAgo(at: Long = now()): Int = OdometerAsk.nights(lastDate, at)
+
+    /** Пробег, вписанный сегодня: его можно поставить в осмотр или ДТП. Старый — нельзя, машина уже уехала. */
+    fun enteredToday(at: Long = now()): Int? = lastOdometer.takeIf { hasData && daysAgo(at) == 0 }
+
+    /** Намного больше последнего — похоже на лишнюю цифру. */
+    fun tooFar(odometer: Int, at: Long = now()): Boolean {
+        if (!hasData) return false
+        val days = max(1.0, (at - lastDate).toDouble() / DAY_MS)
+        return odometer - lastOdometer > max(2000.0, days * max(kmPerDay ?: 100.0, 100.0) * 3)
+    }
 
     val hasData get() = lastOdometer > 0
 
@@ -183,6 +197,11 @@ object Fuel {
             .filter { it.type == RecordType.FUEL && it.fuelKind == kind && it.odometer != null && (it.liters ?: 0.0) > 0 }
             .sortedWith(compareBy<CarRecord> { it.odometer }.thenBy { it.date })
         val all = records.filter { it.type == RecordType.FUEL && it.fuelKind == kind }
+        // заправки без пробега: литры добавляем к следующей заправке с пробегом, иначе расход вышел бы меньше настоящего
+        val noOdo = HashMap<String, MutableList<CarRecord>>()
+        all.filter { it.odometer == null && (it.liters ?: 0.0) > 0 }.forEach { r ->
+            fills.firstOrNull { it.date >= r.date }?.let { noOdo.getOrPut(it.id) { ArrayList() } += r }
+        }
         val totalLiters = all.sumOf { it.liters ?: 0.0 }
         val totalCost = all.sumOf { it.cost }
 
@@ -193,7 +212,8 @@ object Fuel {
         var segKm = 0
         for (f in fills) {
             val odo = f.odometer ?: continue
-            if (f.missedPrevious) {
+            val between = noOdo[f.id].orEmpty()
+            if (f.missedPrevious || between.any { it.missedPrevious }) {
                 // прошлую заправку забыли записать: участок до этой заправки не считаем
                 lastFull = if (f.fullTank) odo else null
                 acc = 0.0
@@ -203,7 +223,7 @@ object Fuel {
                 if (f.fullTank) { lastFull = odo; acc = 0.0 }
                 continue
             }
-            acc += f.liters ?: 0.0
+            acc += (f.liters ?: 0.0) + between.sumOf { it.liters ?: 0.0 }
             if (f.fullTank) {
                 val dist = odo - lastFull
                 if (dist > 0) {
@@ -229,7 +249,10 @@ object Fuel {
         val fuelFills = records.filter { it.type == RecordType.FUEL && it.odometer != null }.sortedBy { it.odometer }
         val fuelDist = if (fuelFills.size >= 2) (fuelFills.last().odometer!! - fuelFills.first().odometer!!) else 0
         // стоимость топлива после первой заправки, на пройденную дистанцию
-        val fuelCost = if (fuelFills.size >= 2) fuelFills.drop(1).sumOf { it.cost } else 0.0
+        // (заправки без пробега между ними — тоже на этой дистанции)
+        val fuelCost = if (fuelFills.size >= 2) fuelFills.drop(1).sumOf { it.cost } + records.filter {
+            it.type == RecordType.FUEL && it.odometer == null && it.date > fuelFills.first().date && it.date <= fuelFills.last().date
+        }.sumOf { it.cost } else 0.0
         val fuelCostPerKm = if (fuelDist > 0 && fuelCost > 0) fuelCost / fuelDist else null
 
         val odo = (records.mapNotNull { it.odometer } + readings.map { it.odometer } +

@@ -76,16 +76,15 @@ object MonthDigest {
         nowMs: Long = now(),
         number: (Int) -> String = { it.toString() },
     ): List<String> {
-        val est = info.estimate(nowMs)
         val kmMonth = info.kmPerDay?.let { (it * 30).roundToInt() }
         val out = ArrayList<Pair<Int, String>>() // «срочность» (дней) → строка
         for (m in maintenance.filter { it.enabled && !(it.oneTime && it.done) }) {
-            val d = Maintenance.due(m, est, nowMs)
+            val d = Maintenance.due(m, info.lastOdometer, nowMs)
             val byDays = d.daysLeft?.takeIf { it <= 30 }
             val byKm = d.kmLeft?.takeIf { kmMonth != null && it <= kmMonth || it <= 0 }
             when {
                 (byDays != null && byDays < 0) || (byKm != null && byKm <= 0) -> out += -1 to "${m.title} — просрочено"
-                byKm != null -> out += ((byKm.toDouble() / (info.kmPerDay ?: 1.0)).roundToInt()) to "${m.title} — через ~${number(byKm)} $unit"
+                byKm != null -> out += ((byKm.toDouble() / (info.kmPerDay ?: 1.0)).roundToInt()) to "${m.title} — через ${number(byKm)} $unit"
                 byDays != null -> out += byDays to "${m.title} — ${HomeLogic.inDays(byDays)}"
             }
         }

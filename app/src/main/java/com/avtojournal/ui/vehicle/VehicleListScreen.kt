@@ -77,7 +77,7 @@ data class GarageItem(
     val vehicle: Vehicle,
     val odometer: Int,
     val monthTotal: Double,
-    /** Самое срочное: «Масло через ~1 200 км». null — всё в порядке. */
+    /** Самое срочное: «Масло через 1 200 км». null — всё в порядке. */
     val nextDue: String?,
     val overdue: Boolean,
     val attention: Int,
@@ -85,6 +85,10 @@ data class GarageItem(
     /** Есть записи или регламент — можно честно сказать «всё в порядке». */
     val hasData: Boolean = false,
     val planEmpty: Boolean = false,
+    /** Пробег вписан давно: «вписан 33 дня назад». */
+    val odometerAge: String? = null,
+    /** По расчёту подходит работа, а по вписанному пробегу ещё нет. */
+    val askOdometer: Boolean = false,
 )
 
 data class GarageState(
@@ -127,11 +131,10 @@ class GarageViewModel(repo: CarRepository, private val unit: () -> String) : Vie
         val items = vehicles.map { v ->
             val recs = records.filter { it.vehicleId == v.id }
             val info = OdometerInfo.compute(v, recs, ex.readings.filter { it.vehicleId == v.id })
-            val est = info.estimate(t)
             // Кандидаты «что скоро»: (порядок срочности, текст, просрочено)
             val due = ArrayList<Triple<Int, String, Boolean>>()
             ex.maintenance.filter { it.vehicleId == v.id }.forEach { m ->
-                val d = Maintenance.due(m, est, t)
+                val d = Maintenance.due(m, info.lastOdometer, t)
                 if (d.status == DueStatus.SOON || d.status == DueStatus.OVERDUE) {
                     val over = d.status == DueStatus.OVERDUE
                     val km = d.kmLeft
@@ -139,7 +142,7 @@ class GarageViewModel(repo: CarRepository, private val unit: () -> String) : Vie
                     val text = when {
                         over -> "${m.title}: просрочено"
                         m.oneTime -> m.title
-                        km != null && (days == null || km <= m.notifyKm) -> "${m.title} через ~${Fmt.number(km)} $u"
+                        km != null && (days == null || km <= m.notifyKm) -> "${m.title} через ${Fmt.number(km)} $u"
                         days != null -> "${m.title} ${com.avtojournal.data.HomeLogic.inDays(days)}"
                         else -> m.title
                     }
@@ -158,6 +161,8 @@ class GarageViewModel(repo: CarRepository, private val unit: () -> String) : Vie
             GarageItem(
                 vehicle = v,
                 odometer = info.lastOdometer,
+                odometerAge = if (com.avtojournal.data.OdometerAsk.isStale(v.odometerPromptDays, info, t)) "вписан ${com.avtojournal.data.OdometerAsk.ago(info.daysAgo(t))}" else null,
+                askOdometer = com.avtojournal.data.OdometerAsk.maybe(ex.maintenance.filter { it.vehicleId == v.id }, info, t).isNotEmpty(),
                 monthTotal = recs.filter { it.date >= from }.sumOf { it.cost },
                 nextDue = first?.second,
                 overdue = first?.third ?: false,
@@ -362,6 +367,7 @@ private fun GarageCard(item: GarageItem, photos: PhotoStorage, currency: String,
                 val sub = listOfNotNull(
                     v.plate.ifBlank { null },
                     if (item.odometer > 0) "${Fmt.number(item.odometer)} $unit" else null,
+                    item.odometerAge,
                 ).joinToString(" · ").ifBlank {
                     listOf(v.brand, v.model).filter { it.isNotBlank() }.joinToString(" ")
                 }
@@ -371,6 +377,7 @@ private fun GarageCard(item: GarageItem, photos: PhotoStorage, currency: String,
                     item.overdueCount > 1 -> "● ${item.overdueCount} просрочено" to Health.OVERDUE
                     item.overdueCount == 1 -> (item.nextDue ?: "● просрочено") to Health.OVERDUE
                     item.nextDue != null -> item.nextDue to Health.SOON
+                    item.askOdometer -> "Впишите пробег" to Health.SOON
                     item.planEmpty -> "Регламент не заполнен" to Health.EMPTY
                     item.hasData -> "✓ Всё в порядке" to Health.OK
                     else -> null

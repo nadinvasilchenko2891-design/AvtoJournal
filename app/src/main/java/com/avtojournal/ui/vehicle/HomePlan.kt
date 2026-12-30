@@ -1,5 +1,6 @@
 package com.avtojournal.ui.vehicle
 
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.ShoppingCart
@@ -127,10 +128,11 @@ private fun whenText(t: Long): String {
 fun HomeTab(
     vehicle: Vehicle,
     odo: OdometerInfo,
-    estimated: Int,
     range: RangeInfo,
     signals: List<Signal>,
     soon: List<SoonItem>,
+    /** Что, возможно, уже подошло — просим вписать пробег. */
+    maybe: List<com.avtojournal.data.OdometerAsk.Maybe>,
     openComplaints: Int,
     hasRecords: Boolean,
     unit: String,
@@ -177,16 +179,16 @@ fun HomeTab(
                     Text("Пробег", style = MaterialTheme.typography.labelMedium, color = on.copy(alpha = 0.85f))
                     AutoSizeText(
                         if (!odo.hasData) "не указан"
-                        else if (estimated - odo.lastOdometer >= 50) "~${Fmt.number(estimated)} $unit"
                         else "${Fmt.number(odo.lastOdometer)} $unit",
                         style = MaterialTheme.typography.headlineSmall, maxSize = 27.sp, fontWeight = FontWeight.ExtraBold, color = on, minSize = 14.sp,
                     )
-                    val stale = odo.hasData && odo.daysSinceEntry() > 30
+                    // только вписанный человеком пробег и когда он вписан (V42)
+                    val stale = com.avtojournal.data.OdometerAsk.isStale(vehicle.odometerPromptDays, odo)
                     val sub = listOfNotNull(
-                        if (stale) "вписан ${com.avtojournal.data.HomeLogic.daysText(odo.daysSinceEntry())} назад — обновите" else null,
+                        if (odo.hasData) "вписан ${com.avtojournal.data.OdometerAsk.ago(odo.daysAgo())}" + (if (stale) ", обновите" else "") else vehicle.plate.ifBlank { null },
                         kmPerMonth?.takeIf { !stale }?.let { "≈ ${Fmt.number(it)} $unit в месяц" },
-                    ).joinToString(" · ").ifBlank { vehicle.plate }
-                    if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = on.copy(alpha = 0.9f), maxLines = 2)
+                    )
+                    sub.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = on.copy(alpha = 0.9f), maxLines = 2)
                     // запас хода — строкой здесь, а не отдельной плиткой (V26: без повторов)
                     val rangeLine = when {
                         range.rangeKm != null -> "запас ~${Fmt.number(range.rangeKm!!)} $unit" + (range.nextFillDate?.let { " · заправка ≈ ${shortDate(it)}" } ?: "")
@@ -214,10 +216,17 @@ fun HomeTab(
             DraftCard(d, draftCar(d), Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) { onDraft(d) }
         }
 
+        // ---------- возможно, скоро: просим пробег, а не пугаем просрочкой (V42) ----------
+        // «Всё в порядке» рядом с этим вопросом было бы неправдой — тогда показываем только вопрос
+        val onlyAsk = maybe.isNotEmpty() && soon.isEmpty() && openComplaints == 0
+        if (maybe.isNotEmpty()) item(key = "ask_odo") {
+            AskOdometerCard(maybe, unit, (if (onlyAsk) Modifier.tourTarget("attention") else Modifier).padding(horizontal = 16.dp, vertical = 6.dp), onOdometer)
+        }
+
         // ---------- вывод + что требует внимания: ОДНА карточка (V26) ----------
         // наверху — одна строка-вывод («Всё в порядке» / «Масло — через 300 км» / «Просрочено: 2»),
         // под ней — список; раньше просрочки показывались трижды: плашкой, списком и плиткой «Сроки»
-        if (hasRecords || health.level != com.avtojournal.data.Health.EMPTY || soon.isNotEmpty() || openComplaints > 0) item(key = "status") {
+        if (!onlyAsk && (hasRecords || health.level != com.avtojournal.data.Health.EMPTY || soon.isNotEmpty() || openComplaints > 0)) item(key = "status") {
             val noPlan = health.level == com.avtojournal.data.Health.OK && health.planEmpty && soon.isEmpty()
             val firstSoon = soon.firstOrNull { !it.overdue }
             val overdueCount = soon.count { it.overdue }
@@ -357,6 +366,24 @@ fun HomeTab(
         if (!hasRecords) {
             item { EmptyHint("Нажмите «+» внизу, чтобы записать первую заправку или ТО. Здесь появятся пробег, запас хода и подсказки.") }
         }
+    }
+}
+
+/** «Возможно, скоро менять масло» + «Вписать пробег» (V42). */
+@Composable
+private fun AskOdometerCard(maybe: List<com.avtojournal.data.OdometerAsk.Maybe>, unit: String, modifier: Modifier, onOdometer: () -> Unit) {
+    Column(modifier.fillMaxWidth().softCard().padding(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            com.avtojournal.ui.IconTile(Icons.Filled.Speed, Warn, 38.dp)
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(com.avtojournal.data.OdometerAsk.title(maybe), fontWeight = FontWeight.Bold)
+                Text(
+                    "По вписанному пробегу ещё ${Fmt.number(maybe.first().kmLeft)} $unit. Уточните, сколько на приборе сейчас.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        com.avtojournal.ui.kit.OutlinedButton(onClick = onOdometer, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) { Text("Вписать пробег") }
     }
 }
 
@@ -658,10 +685,10 @@ fun ComplaintDialog(initial: Complaint, exists: Boolean, unit: String, onSave: (
 }
 
 @Composable
-fun OilDialog(estimated: Int, unit: String, currency: String, onSave: (Double, Double, Int?) -> Unit, onDismiss: () -> Unit) {
+fun OilDialog(lastOdometer: Int, unit: String, currency: String, onSave: (Double, Double, Int?) -> Unit, onDismiss: () -> Unit) {
     var liters by remember { mutableStateOf("") }
     var cost by remember { mutableStateOf("") }
-    var odo by remember { mutableStateOf(if (estimated > 0) estimated.toString() else "") }
+    var odo by remember { mutableStateOf("") }
     val dec = KeyboardOptions(keyboardType = KeyboardType.Decimal)
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -669,7 +696,8 @@ fun OilDialog(estimated: Int, unit: String, currency: String, onSave: (Double, D
         text = {
             Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(liters, { liters = it.filter { c -> c.isDigit() || c == ',' || c == '.' } }, label = { Text("Сколько долили") }, suffix = { Text("л") }, singleLine = true, keyboardOptions = dec)
-                OutlinedTextField(odo, { odo = it.filter(Char::isDigit) }, label = { Text("Пробег") }, suffix = { Text(unit) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                OutlinedTextField(odo, { odo = it.filter(Char::isDigit) }, label = { Text("Пробег") }, suffix = { Text(unit) }, singleLine = true,
+                    supportingText = if (lastOdometer > 0) ({ Text("Последний: ${Fmt.number(lastOdometer)}") }) else null, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                 OutlinedTextField(cost, { cost = it.filter { c -> c.isDigit() || c == ',' || c == '.' } }, label = { Text("Стоимость (необязательно)") }, suffix = { Text(currency) }, singleLine = true, keyboardOptions = dec)
                 Text(
                     "Приложение посчитает расход масла на 1000 $unit и подскажет, если он растёт.",

@@ -325,7 +325,6 @@ fun RecordEditScreen(
                 // ---------- Пробег ----------
                 val odo = parseInt(f.odometer)
                 val tooLow = vm.odometerTooLow(odo)
-                val untouched = vm.prefilledOdometer != null && f.odometer == vm.prefilledOdometer
                 val odoField: @Composable (Modifier) -> Unit = { m ->
                 OutlinedTextField(
                     value = f.odometer, onValueChange = { vm.form = vm.form.copy(odometer = it.filter(Char::isDigit)) },
@@ -336,8 +335,7 @@ fun RecordEditScreen(
                     supportingText = {
                         when {
                             tooLow -> Text("Меньше последнего (${Fmt.number(vm.lastOdometer)}) — проверьте")
-                            untouched && isFuel -> Text("Примерный — для точного расхода впишите с приборки")
-                            untouched -> Text("Примерный — поправьте")
+                            vm.isNew && vm.lastOdometer > 0 -> Text("Последний: ${Fmt.number(vm.lastOdometer)}" + if (isFuel && f.odometer.isBlank()) ". Нужен, чтобы считать расход" else "")
                         }
                     },
                 )

@@ -189,7 +189,7 @@ class CarRepository(
                     maintenanceDao.upsert(
                         item.copy(
                             lastDoneDate = if (newer) record.date else item.lastDoneDate,
-                            lastDoneOdometer = if (newer) record.odometer ?: item.lastDoneOdometer else item.lastDoneOdometer,
+                            lastDoneOdometer = if (newer) record.odometer ?: doneWithoutOdometer(item, record) else item.lastDoneOdometer,
                             kitJson = if (kit != null && kit.isNotEmpty() && newer) Kits.encode(kit) else item.kitJson,
                             updatedAt = now(),
                         )
@@ -201,6 +201,20 @@ class CarRepository(
         }
         removedPhotos.forEach { photos.delete(it.fileName) }
         removedAttachments.forEach { files?.delete(it.fileName) }
+    }
+
+    /**
+     * Работу отметили, а пробег не вписали (поле больше не подставляется, V42). Старый lastDoneOdometer оставил бы пункт
+     * «просроченным» сразу после замены — берём последний ВПИСАННЫЙ пробег на день записи: напомним чуть раньше, но не соврём.
+     */
+    private suspend fun doneWithoutOdometer(item: MaintenanceItem, record: CarRecord): Int? {
+        if (item.intervalKm == null || (item.lastDoneDate == record.date && item.lastDoneOdometer != null)) return item.lastDoneOdometer
+        val known = OdometerInfo.compute(
+            vehicleDao.get(record.vehicleId)?.let { v -> if (v.createdAt > record.date) v.copy(initialOdometer = null) else v },
+            recordDao.getByVehicle(record.vehicleId).filter { it.date <= record.date },
+            odometerDao.getByVehicle(record.vehicleId).filter { it.date <= record.date },
+        ).lastOdometer.takeIf { it > 0 }
+        return listOfNotNull(known, item.lastDoneOdometer).maxOrNull()
     }
 
     suspend fun deleteRecord(id: String) {

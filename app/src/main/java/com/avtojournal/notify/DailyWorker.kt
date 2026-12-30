@@ -67,8 +67,6 @@ class DailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
 
         for (v in repo.getVehicles()) {
             val info = repo.odometerInfo(v.id)
-            val est = info.estimate(t)
-            val approx = if (info.kmPerDay != null && est != info.lastOdometer) "~" else ""
             val lines = ArrayList<String>()
             val keys = ArrayList<String>()
             var monthLine: String? = null
@@ -77,12 +75,12 @@ class DailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
 
             // --- регламент ---
             for (item in maintenance.filter { it.vehicleId == v.id && it.enabled && !(it.oneTime && it.done) }) {
-                val due = Maintenance.due(item, est, t)
+                val due = Maintenance.due(item, info.lastOdometer, t)
                 if (due.status != DueStatus.SOON && due.status != DueStatus.OVERDUE) continue
                 val key = "m_${item.id}_${item.lastDoneDate}"
                 if (!shouldNotify(key)) continue
                 val parts = ArrayList<String>()
-                due.kmLeft?.let { parts += if (it > 0) "осталось $approx$it $unit" else "просрочено на $approx${-it} $unit" }
+                due.kmLeft?.let { parts += if (it > 0) "осталось $it $unit" else "просрочено на ${-it} $unit" }
                 due.daysLeft?.let { parts += if (it >= 0) "через $it дн." else "просрочено на ${-it} дн." }
                 lines += "${item.title}: ${parts.joinToString(", ")}"
                 keys += key
@@ -172,15 +170,12 @@ class DailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             }
 
             // --- просьба обновить пробег ---
-            val promptDays = v.odometerPromptDays
-            if (promptDays > 0) {
-                val key = "o_${v.id}"
-                val stale = t - info.lastEntryDate >= promptDays * DAY_MS
-                val notAsked = t - s.lastNotified(key) >= promptDays * DAY_MS
-                if (stale && (notAsked || force)) {
-                    Notifier.showOdometerPrompt(app, v.id, v.name, info.lastOdometer, unit)
-                    s.setNotified(key, t)
-                }
+            // по сроку из Настроек или раньше — если по расчёту подходит работа из Плана (V42)
+            val maybe = com.avtojournal.data.OdometerAsk.maybe(maintenance.filter { it.vehicleId == v.id }, info, t)
+            val key = "o_${v.id}"
+            if (com.avtojournal.data.OdometerAsk.shouldAsk(v.odometerPromptDays, info, maybe.isNotEmpty(), s.lastNotified(key), t, force)) {
+                Notifier.showOdometerPrompt(app, v.id, v.name, info, unit, maybe)
+                s.setNotified(key, t)
             }
         }
     }
